@@ -135,6 +135,27 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.page,
+            10,
+            AppSpace.page,
+            10,
+          ),
+          child: BrandSegmentedControl<String>(
+            groupValue: status.defaultChannel,
+            onValueChanged: (value) {
+              if (value != null && value != status.defaultChannel) {
+                _setReplyChannel(app, value);
+              }
+            },
+            labels: const {
+              'sms': 'SMS',
+              'whatsapp': 'WhatsApp',
+              'both': 'Both',
+            },
+          ),
+        ),
         if (status.isTimedPaused)
           InsetTile(
             title: 'Resume now',
@@ -437,6 +458,15 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _setReplyChannel(AppController app, String channel) async {
+    try {
+      await app.set('default_channel', channel);
+      await app.refreshRules();
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
+  }
+
   Future<void> _openTimeSheet(
     BuildContext context,
     AppController app,
@@ -444,7 +474,10 @@ class _HomePageState extends State<HomePage> {
   ) async {
     final changed = await showCupertinoModalPopup<bool>(
       context: context,
-      builder: (_) => _TimeScheduleSheet(rule: existing),
+      builder: (_) => _TimeScheduleSheet(
+        rule: existing,
+        defaultChannel: app.status?.defaultChannel ?? 'sms',
+      ),
     );
     if (changed == true) await app.refreshRules();
   }
@@ -470,28 +503,6 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
-        if (status.defaultSmsEnabled)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.page,
-              10,
-              AppSpace.page,
-              10,
-            ),
-            child: BrandSegmentedControl<String>(
-              groupValue: status.defaultChannel,
-              onValueChanged: (value) {
-                if (value != null) {
-                  app.set('default_channel', value);
-                }
-              },
-              labels: const {
-                'sms': 'SMS',
-                'whatsapp': 'WhatsApp',
-                'both': 'Both',
-              },
-            ),
-          ),
         InsetTile(
           title: message.isEmpty ? 'Write default message' : message,
           maxTitleLines: 3,
@@ -792,9 +803,10 @@ class _MessageEditorSheetState extends State<_MessageEditorSheet> {
 }
 
 class _TimeScheduleSheet extends StatefulWidget {
-  const _TimeScheduleSheet({this.rule});
+  const _TimeScheduleSheet({this.rule, this.defaultChannel = 'sms'});
 
   final Rule? rule;
+  final String defaultChannel;
 
   @override
   State<_TimeScheduleSheet> createState() => _TimeScheduleSheetState();
@@ -817,7 +829,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
     _startMinute = widget.rule?.timeStart ?? 9 * 60;
     _endMinute = widget.rule?.timeEnd ?? 17 * 60;
     _days = {...(widget.rule?.daysOfWeek ?? const <int>[])};
-    final rawChannel = widget.rule?.channel ?? 'sms';
+    final rawChannel = widget.rule?.channel ?? widget.defaultChannel;
     _channel =
         rawChannel == 'whatsapp' || rawChannel == 'both' ? rawChannel : 'sms';
     _messageController = TextEditingController(

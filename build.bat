@@ -181,16 +181,22 @@ if not defined DEVICE_ID (
 echo Using device: %DEVICE_ID%
 
 echo [3/4] Installing ReplyX.apk on %DEVICE_ID%...
-set "INSTALL_LOG=%TEMP%\replyx_adb_install.log"
+set "INSTALL_LOG=%TEMP%\replyx_adb_install_%RANDOM%_%RANDOM%.log"
 "%ADB_BIN%" -s %DEVICE_ID% install -r "%APK_OUT%" > "%INSTALL_LOG%" 2>&1
 set "INSTALL_RC=%ERRORLEVEL%"
-type "%INSTALL_LOG%"
+if exist "%INSTALL_LOG%" type "%INSTALL_LOG%"
+findstr /C:"Success" "%INSTALL_LOG%" >nul 2>&1
+if errorlevel 1 (
+    if "%INSTALL_RC%"=="0" set "INSTALL_RC=1"
+)
 if not "%INSTALL_RC%"=="0" (
-    findstr /C:"INSTALL_FAILED_UPDATE_INCOMPATIBLE" "%INSTALL_LOG%" >nul 2>&1
-    if not errorlevel 1 (
-        echo.
-        echo Install blocked: existing cc.ubermensch.ctm on %DEVICE_ID% uses a different signing key.
-        echo Preserving existing app data; back up your rules/settings and uninstall manually before installing this build.
+    if exist "%INSTALL_LOG%" (
+        findstr /C:"INSTALL_FAILED_UPDATE_INCOMPATIBLE" "%INSTALL_LOG%" >nul 2>&1
+        if not errorlevel 1 (
+            echo.
+            echo Install blocked: existing cc.ubermensch.ctm on %DEVICE_ID% uses a different signing key.
+            echo Preserving existing app data; back up your rules/settings and uninstall manually before installing this build.
+        )
     )
     del /f /q "%INSTALL_LOG%" >nul 2>&1
     echo Install failed.

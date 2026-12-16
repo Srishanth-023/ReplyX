@@ -90,10 +90,9 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
   List<Widget> _deviceMode(AppStatus status, AppColors colors) => [
         InsetSection(
           margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          header: 'On-device delivery',
-          footer: 'This mode opens WhatsApp on screen and taps Send. It needs the phone '
-              'unlocked at that moment, so it will not work while the device is in your '
-              'pocket. Switch to the server bridge in Settings for silent delivery.',
+          header: 'Your WhatsApp on this phone',
+          footer:
+              'Opens your WhatsApp chat for the caller and taps Send automatically. Keep the screen unlocked when calls arrive.',
           children: [
             InsetTile(
               title: 'WhatsApp installed',
@@ -106,16 +105,14 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
             InsetTile(
               title: 'Accessibility service',
               subtitle: status.accessibilityEnabled
-                  ? 'ReplyX can tap Send for you'
-                  : 'Tap to enable in Android settings',
+                  ? 'Enabled — ReplyX can tap Send in WhatsApp'
+                  : 'Tap to enable ReplyX in Android Accessibility settings',
               leading: GlyphBadge(
                 icon: CupertinoIcons.hand_draw_fill,
                 color: status.accessibilityEnabled ? colors.success : colors.warning,
               ),
-              showChevron: !status.accessibilityEnabled,
-              onTap: status.accessibilityEnabled
-                  ? null
-                  : () => Native.openSystemPage('accessibility'),
+              showChevron: true,
+              onTap: () => Native.openSystemPage('accessibility'),
             ),
           ],
         ),

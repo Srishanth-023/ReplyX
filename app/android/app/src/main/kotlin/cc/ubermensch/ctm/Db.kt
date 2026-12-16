@@ -20,7 +20,7 @@ class Db private constructor(context: Context) :
 
     companion object {
         private const val NAME = "autoreply.db"
-        const val VERSION = 5
+        const val VERSION = 6
 
         @Volatile
         private var instance: Db? = null
@@ -313,6 +313,24 @@ class Db private constructor(context: Context) :
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_missed_cb_time ON missed_calls(callback_done, occurred_at DESC)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_dedupe ON outbox(to_e164, status, sent_at DESC)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_retry ON outbox(status, next_retry_at) WHERE next_retry_at IS NOT NULL")
+        }
+        if (oldVersion < 6) {
+            seedNewV4Settings(db)
+            db.execSQL(
+                """
+                UPDATE settings SET value = ?
+                WHERE key = ? AND value = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM settings WHERE key = ? AND TRIM(value) != ''
+                  )
+                """.trimIndent(),
+                arrayOf(
+                    Settings.WA_MODE_DEVICE,
+                    Settings.WHATSAPP_MODE,
+                    Settings.WA_MODE_BRIDGE,
+                    Settings.BRIDGE_TOKEN,
+                ),
+            )
         }
     }
 

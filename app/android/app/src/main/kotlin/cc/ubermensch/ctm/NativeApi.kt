@@ -388,6 +388,13 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 ReplyXWidgetProvider.refreshAll(context)
             }
 
+            Settings.DEFAULT_CHANNEL -> {
+                if (value !in setOf(Db.CHANNEL_SMS, Db.CHANNEL_WHATSAPP, Db.CHANNEL_BOTH)) {
+                    throw IllegalArgumentException("Unsupported reply channel: $value")
+                }
+                db.writableDatabase.execSQL("UPDATE rules SET channel = ?", arrayOf(value))
+            }
+
             Settings.DAILY_SUMMARY_ENABLED, Settings.DAILY_SUMMARY_MINUTE ->
                 AlarmScheduler.scheduleDailySummary(context)
 
