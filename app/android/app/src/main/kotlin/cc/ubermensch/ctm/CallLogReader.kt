@@ -18,6 +18,7 @@ object CallLogReader {
         val type: Int,
         val duration: Long,
         val subscriptionId: Int?,
+        val presentationRestricted: Boolean = false,
     )
 
     private fun canRead(context: Context): Boolean =
@@ -25,11 +26,17 @@ object CallLogReader {
             PackageManager.PERMISSION_GRANTED
 
     /**
-     * Resolves the newest missed/rejected call logged at or after [since], including
-     * the incoming SIM subscription ID when available.
+     * Resolves the newest missed/rejected call logged at or after [since].
+     * When [expectedNumber] is non-blank, only matches rows representing that same caller,
+     * preventing a delayed CallLog write from attributing a previous caller's row.
      */
-    fun latestMissedEntry(context: Context, since: Long): LoggedCall? {
+    fun latestMissedEntry(
+        context: Context,
+        since: Long,
+        expectedNumber: String? = null,
+    ): LoggedCall? {
         if (!canRead(context)) return null
+        val cc = Settings.countryCode(context)
         return try {
             context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
@@ -39,6 +46,7 @@ object CallLogReader {
                     CallLog.Calls.TYPE,
                     CallLog.Calls.DURATION,
                     CallLog.Calls.PHONE_ACCOUNT_ID,
+                    CallLog.Calls.NUMBER_PRESENTATION,
                 ),
                 "${CallLog.Calls.DATE} >= ? AND ${CallLog.Calls.TYPE} IN (?, ?)",
                 arrayOf(
@@ -46,16 +54,31 @@ object CallLogReader {
                     CallLog.Calls.MISSED_TYPE.toString(),
                     CallLog.Calls.REJECTED_TYPE.toString(),
                 ),
-                "${CallLog.Calls.DATE} DESC LIMIT 1",
+                "${CallLog.Calls.DATE} DESC",
             )?.use { c ->
-                if (!c.moveToFirst()) null
-                else LoggedCall(
-                    number = c.getString(0),
-                    date = c.getLong(1),
-                    type = c.getInt(2),
-                    duration = c.getLong(3),
-                    subscriptionId = parseSubscriptionId(context, c.getString(4)),
-                )
+                while (c.moveToNext()) {
+                    val presentation = c.getInt(5)
+                    val restricted = presentation == CallLog.Calls.PRESENTATION_RESTRICTED ||
+                        presentation == CallLog.Calls.PRESENTATION_UNKNOWN ||
+                        presentation == CallLog.Calls.PRESENTATION_PAYPHONE
+                    val rawNumber = if (restricted) null else c.getString(0)
+
+                    if (!expectedNumber.isNullOrBlank()) {
+                        if (rawNumber == null || !PhoneNumbers.sameNumber(rawNumber, expectedNumber, cc)) {
+                            continue
+                        }
+                    }
+
+                    return@use LoggedCall(
+                        number = rawNumber,
+                        date = c.getLong(1),
+                        type = c.getInt(2),
+                        duration = c.getLong(3),
+                        subscriptionId = parseSubscriptionId(context, c.getString(4)),
+                        presentationRestricted = restricted,
+                    )
+                }
+                null
             }
         } catch (e: Exception) {
             AppLog.w(TAG, "call log lookup failed", e)
@@ -90,7 +113,7 @@ object CallLogReader {
                 val cc = Settings.countryCode(context)
                 while (c.moveToNext()) {
                     val logged = PhoneNumbers.toE164(c.getString(0), cc, context) ?: continue
-                    if (!PhoneNumbers.sameNumber(logged, e164)) continue
+                    if (!PhoneNumbers.sameNumber(logged, e164, cc)) continue
                     return@use when (c.getInt(2)) {
                         CallLog.Calls.MISSED_TYPE -> Db.OUTCOME_MISSED
                         CallLog.Calls.REJECTED_TYPE -> Db.OUTCOME_REJECTED
@@ -123,7 +146,7 @@ object CallLogReader {
                 val countryCode = Settings.countryCode(context)
                 while (c.moveToNext()) {
                     val logged = PhoneNumbers.toE164(c.getString(0), countryCode, context) ?: continue
-                    if (!PhoneNumbers.sameNumber(logged, e164)) continue
+                    if (!PhoneNumbers.sameNumber(logged, e164, countryCode)) continue
                     when (c.getInt(2)) {
                         CallLog.Calls.OUTGOING_TYPE -> return@use "you called them back"
                         CallLog.Calls.INCOMING_TYPE -> return@use "you answered a later call"
@@ -158,7 +181,7 @@ object CallLogReader {
                 while (c.moveToNext() && scanned < 1000) {
                     scanned++
                     val logged = PhoneNumbers.toE164(c.getString(0), countryCode, context) ?: continue
-                    if (!PhoneNumbers.sameNumber(logged, e164)) continue
+                    if (!PhoneNumbers.sameNumber(logged, e164, countryCode)) continue
                     if (c.getLong(3) <= 0L && c.getInt(2) == CallLog.Calls.OUTGOING_TYPE) continue
                     return@use c.getLong(1)
                 }
@@ -179,7 +202,7 @@ object CallLogReader {
         return try {
             val sm = context.getSystemService(SubscriptionManager::class.java) ?: return null
             sm.activeSubscriptionInfoList?.firstOrNull { info ->
-                phoneAccountId.contains(info.iccId ?: "") ||
+                (!info.iccId.isNullOrBlank() && phoneAccountId.contains(info.iccId)) ||
                     phoneAccountId == info.subscriptionId.toString()
             }?.subscriptionId
         } catch (_: Exception) {

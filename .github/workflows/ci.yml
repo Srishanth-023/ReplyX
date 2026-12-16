@@ -22,6 +22,13 @@ jobs:
           channel: stable
           flutter-version: '3.44.5'
 
+      - name: Check for committed signing keys or secret files
+        run: |
+          if find . -maxdepth 4 \( -name "key.properties" -o -name "*.jks" -o -name "*.keystore" \) | grep -q .; then
+            echo "Forbidden signing key or keystore found in workspace!"
+            exit 1
+          fi
+
       - name: Flutter format check
         working-directory: app
         run: dart format --output=none --set-exit-if-changed $(find lib test -name '*.dart' ! -path 'lib/pages/whatsapp_link_page.dart')
@@ -30,19 +37,29 @@ jobs:
         working-directory: app
         run: flutter analyze
 
-      - name: Flutter widget tests
+      - name: Flutter widget tests with coverage
         working-directory: app
-        run: flutter test
+        run: flutter test --coverage
 
-      - name: Android Kotlin unit tests
+      - name: Android Kotlin & Robolectric tests with JaCoCo coverage
         working-directory: app/android
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest :app:createDebugUnitTestCoverageReport --no-daemon
 
-      - name: Verify release build (dev-signed CI smoke build)
+      - name: Verify release build fails without signing key
+        working-directory: app
+        run: |
+          if flutter build apk --release --split-per-abi --no-tree-shake-icons >/dev/null 2>&1; then
+            echo "Release build succeeded unexpectedly without key.properties!"
+            exit 1
+          fi
+
+      - name: Verify release build (dev-signed CI smoke build + SHA-256)
         working-directory: app
         env:
           REPLYX_ALLOW_DEBUG_SIGNING: '1'
-        run: flutter build apk --release --split-per-abi --split-debug-info=build/app/outputs/symbols
+        run: |
+          flutter build apk --release --split-per-abi --split-debug-info=build/app/outputs/symbols
+          sha256sum build/app/outputs/flutter-apk/app-*-release.apk
 
   server:
     runs-on: ubuntu-latest

@@ -8,4 +8,5 @@
 -keep class cc.ubermensch.ctm.SmsResultReceiver { *; }
 -keep class cc.ubermensch.ctm.WatchdogService { *; }
 -keep class cc.ubermensch.ctm.ReplyXTileService { *; }
+-keep class cc.ubermensch.ctm.ReplyXWidgetProvider { *; }
 -keep class cc.ubermensch.ctm.WhatsAppAutomationService { *; }

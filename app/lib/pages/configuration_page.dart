@@ -271,7 +271,7 @@ class _RuleSimulatorSheet extends StatefulWidget {
 
 class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
   final TextEditingController _numberController = TextEditingController(
-    text: '+15550101234',
+    text: '+12125550100',
   );
   int _attempt = 1;
   bool _known = false;

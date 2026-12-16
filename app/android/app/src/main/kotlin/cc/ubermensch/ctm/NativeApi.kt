@@ -50,6 +50,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     WatchdogService.stop(context)
                 }
                 WatchdogService.requestTileRefresh(context)
+                ReplyXWidgetProvider.refreshAll(context)
                 status()
             }
 
@@ -136,6 +137,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     logEntries(
                         limit = call.argument<Int>("limit") ?: 100,
                         offset = call.argument<Int>("offset") ?: 0,
+                        beforeOccurredAt = call.argument<Number>("beforeOccurredAt")?.toLong(),
+                        beforeId = call.argument<Number>("beforeId")?.toLong(),
                         dayStart = call.argument<Number>("dayStart")?.toLong(),
                         statusFilter = call.argument<String>("status"),
                         channelFilter = call.argument<String>("channel"),
@@ -205,9 +208,16 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
 
             // ---- backup & diagnostics ---------------------------------------------
-            "exportConfig" -> reply(result) { exportConfig() }
-            "importConfig" -> reply(result) {
-                importConfig(JSONObject(call.argument<String>("json")!!))
+            "exportConfig" -> replyAsync(result) {
+                val passphrase = call.argument<String>("passphrase") ?: ""
+                exportEncryptedConfig(passphrase)
+            }
+            "importConfig" -> replyAsync(result) {
+                val raw = call.argument<String>("json")
+                    ?: throw IllegalArgumentException("Missing backup payload")
+                val passphrase = call.argument<String>("passphrase")
+                val allowPlaintext = call.argument<Boolean>("allowPlaintext") == true
+                importBackupPayload(raw, passphrase, allowPlaintext)
                 status()
             }
             "exportDiagnostics" -> reply(result) { exportDiagnostics() }
@@ -242,6 +252,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 WatchdogService.ensureRunning(context)
                 AlarmScheduler.scheduleDailySummary(context)
                 WatchdogService.requestTileRefresh(context)
+                ReplyXWidgetProvider.refreshAll(context)
                 status()
             }
 
@@ -339,18 +350,21 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         val today = Stats.today(context)
         val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
         val now = System.currentTimeMillis()
+        val rawCc = Settings.str(context, Settings.DEFAULT_COUNTRY_CODE, "auto").trim()
+        val detectedCc = PhoneNumbers.detectDeviceCountryCode(context)
         return JSONObject()
             .put("appVersion", pkg.versionName ?: "?")
             .put("settings", Db.get(context).allSettings())
             .put("today", Stats.asJson(today))
             .put("health", Stats.health(context))
             .put("resolvedCountryCode", Settings.countryCode(context))
+            .put("legacyCountryWarning", rawCc == "90" && detectedCc != "90")
             .put("pauseUntil", Settings.pauseUntilMs(context, now))
             .put("bridgeLinked", BridgeClient.isLinked(context))
             .put("whatsappInstalled", WhatsAppAutomationService.isWhatsAppInstalled(context))
             .put("accessibilityEnabled", WhatsAppAutomationService.isEnabled(context))
             .put("setupComplete", Settings.bool(context, Settings.SETUP_COMPLETE))
-            .put("recent", logEntries(limit = 5, offset = 0, dayStart = null, statusFilter = null, channelFilter = null, search = null, pendingCallbacksOnly = false))
+            .put("recent", logEntries(limit = 5, offset = 0, beforeOccurredAt = null, beforeId = null, dayStart = null, statusFilter = null, channelFilter = null, search = null, pendingCallbacksOnly = false))
     }
 
     private fun applySetting(key: String, value: String) {
@@ -365,11 +379,13 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     WatchdogService.stop(context)
                 }
                 WatchdogService.requestTileRefresh(context)
+                ReplyXWidgetProvider.refreshAll(context)
             }
 
             Settings.PAUSE_UNTIL -> {
                 WatchdogService.ensureRunning(context)
                 WatchdogService.requestTileRefresh(context)
+                ReplyXWidgetProvider.refreshAll(context)
             }
 
             Settings.DAILY_SUMMARY_ENABLED, Settings.DAILY_SUMMARY_MINUTE ->
@@ -434,11 +450,32 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }.distinct().joinToString(",").ifEmpty { null }
         }
 
+        val channel = json.optString("channel", Db.CHANNEL_SMS)
+        if (channel !in setOf(Db.CHANNEL_SMS, Db.CHANNEL_WHATSAPP, Db.CHANNEL_BOTH)) {
+            throw IllegalArgumentException("Unsupported rule channel: $channel")
+        }
+        val contactFilter = json.optString("contactFilter", "any")
+        if (contactFilter !in setOf("any", "known", "unknown")) {
+            throw IllegalArgumentException("Unsupported contact filter: $contactFilter")
+        }
+        val attemptMin = if (json.isNull("attemptMin")) null else json.getInt("attemptMin")
+        val attemptMax = if (json.isNull("attemptMax")) null else json.getInt("attemptMax")
+        if (attemptMin != null && attemptMin < 1) {
+            throw IllegalArgumentException("Minimum call attempt must be at least 1")
+        }
+        if (attemptMin != null && attemptMax != null && attemptMax < attemptMin) {
+            throw IllegalArgumentException("Maximum attempt cannot be below minimum attempt")
+        }
+        val delaySeconds = if (json.isNull("delaySeconds")) null else json.getInt("delaySeconds")
+        if (delaySeconds != null && delaySeconds !in 0..86_400) {
+            throw IllegalArgumentException("Delay must be between 0 and 86400 seconds")
+        }
+
         val values = ContentValues().apply {
-            put("name", json.optString("name", "Rule"))
+            put("name", json.optString("name", "Rule").trim().take(120).ifEmpty { "Rule" })
             put("enabled", if (json.optBoolean("enabled", true)) 1 else 0)
-            put("contact_filter", json.optString("contactFilter", "any"))
-            put("channel", json.optString("channel", Db.CHANNEL_SMS))
+            put("contact_filter", contactFilter)
+            put("channel", channel)
             put("allow_in_quiet_hours", if (json.optBoolean("allowInQuietHours", false)) 1 else 0)
             if (daysStr == null) putNull("days_of_week") else put("days_of_week", daysStr)
             if (numbersStr == null) putNull("specific_numbers") else put("specific_numbers", numbersStr)
@@ -524,6 +561,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
     private fun logEntries(
         limit: Int,
         offset: Int,
+        beforeOccurredAt: Long?,
+        beforeId: Long?,
         dayStart: Long?,
         statusFilter: String?,
         channelFilter: String?,
@@ -533,6 +572,12 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         val where = StringBuilder("1 = 1")
         val args = mutableListOf<String>()
 
+        if (beforeOccurredAt != null && beforeId != null) {
+            where.append(" AND (mc.occurred_at < ? OR (mc.occurred_at = ? AND mc.id < ?))")
+            args.add(beforeOccurredAt.toString())
+            args.add(beforeOccurredAt.toString())
+            args.add(beforeId.toString())
+        }
         if (dayStart != null) {
             where.append(" AND mc.occurred_at >= ? AND mc.occurred_at < ?")
             args.add(dayStart.toString())
@@ -569,6 +614,14 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             args.add(q); args.add(q); args.add(q); args.add(q)
         }
 
+        val useKeyset = beforeOccurredAt != null && beforeId != null
+        val tailClause = if (useKeyset) "LIMIT ?" else "LIMIT ? OFFSET ?"
+        val queryArgs = if (useKeyset) {
+            (args + listOf(limit.coerceIn(1, 500).toString())).toTypedArray()
+        } else {
+            (args + listOf(limit.coerceIn(1, 500).toString(), offset.coerceAtLeast(0).toString())).toTypedArray()
+        }
+
         val out = JSONArray()
         Db.get(context).readableDatabase.rawQuery(
             """
@@ -578,10 +631,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                    (SELECT GROUP_CONCAT(DISTINCT o.channel) FROM outbox o WHERE o.missed_call_id = mc.id) AS channels
             FROM missed_calls mc
             WHERE $where
-            ORDER BY mc.occurred_at DESC
-            LIMIT ? OFFSET ?
+            ORDER BY mc.occurred_at DESC, mc.id DESC
+            $tailClause
             """.trimIndent(),
-            (args + listOf(limit.coerceIn(1, 500).toString(), offset.coerceAtLeast(0).toString())).toTypedArray(),
+            queryArgs,
         ).use { c ->
             while (c.moveToNext()) {
                 out.put(
@@ -675,7 +728,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         return out
     }
 
-    private fun exportConfig(): JSONObject {
+    private fun exportPlainConfig(): JSONObject {
         val allSettings = Db.get(context).allSettings()
         val safeSettings = JSONObject()
         val excluded = setOf(
@@ -695,6 +748,35 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             .put("numbers", numberList())
     }
 
+    internal fun exportEncryptedConfig(passphrase: String): JSONObject =
+        BackupCrypto.encrypt(exportPlainConfig().toString(), passphrase)
+
+    internal fun importBackupPayload(rawJson: String, passphrase: String?, allowPlaintext: Boolean) {
+        if (rawJson.toByteArray(Charsets.UTF_8).size > BackupCrypto.MAX_PAYLOAD_BYTES) {
+            throw IllegalArgumentException("Backup payload exceeds 2 MiB safety limit")
+        }
+        val parsed = try {
+            JSONObject(rawJson)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Backup is not valid JSON")
+        }
+
+        if (BackupCrypto.isEncryptedEnvelope(parsed)) {
+            val plain = BackupCrypto.decrypt(parsed, passphrase ?: "")
+            val inner = try {
+                JSONObject(plain)
+            } catch (_: Exception) {
+                throw IllegalArgumentException("Decrypted backup is corrupted")
+            }
+            importConfig(inner)
+        } else {
+            if (!allowPlaintext) {
+                throw IllegalStateException("UNENCRYPTED_LEGACY_BACKUP")
+            }
+            importConfig(parsed)
+        }
+    }
+
     private fun importConfig(payload: JSONObject) {
         val settingsObj = payload.optJSONObject("settings")
         val rulesArr = payload.optJSONArray("rules")
@@ -703,24 +785,40 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         if (settingsObj == null && rulesArr == null && templatesArr == null && numbersArr == null) {
             throw IllegalArgumentException("Backup file contains no ReplyX configuration data")
         }
+        if (rulesArr != null && rulesArr.length() > 200) {
+            throw IllegalArgumentException("Too many rules in backup (max 200)")
+        }
+        if (templatesArr != null && templatesArr.length() > 200) {
+            throw IllegalArgumentException("Too many templates in backup (max 200)")
+        }
+        if (numbersArr != null && numbersArr.length() > 2000) {
+            throw IllegalArgumentException("Too many numbers in backup (max 2000)")
+        }
 
-        val excluded = setOf(
-            Settings.BRIDGE_TOKEN,
-            Settings.BRIDGE_DEVICE_ID,
-            Settings.BRIDGE_SESSION_ID,
-            Settings.SETUP_COMPLETE,
+        val allowedSettings = setOf(
+            Settings.MASTER_ENABLED, Settings.PAUSE_UNTIL, Settings.DEFAULT_DELAY_SECONDS,
+            Settings.DEFAULT_SMS_MESSAGE, Settings.DEFAULT_SMS_ENABLED, Settings.COUNTER_RESET_MODE,
+            Settings.QUIET_ENABLED, Settings.QUIET_START, Settings.QUIET_END,
+            Settings.DAILY_SUMMARY_ENABLED, Settings.DAILY_SUMMARY_MINUTE, Settings.THEME,
+            Settings.WHATSAPP_MODE, Settings.BRIDGE_URL, Settings.DEFAULT_COUNTRY_CODE,
+            Settings.DEDUPE_MINUTES, Settings.LIST_MODE, Settings.SIM_SUBSCRIPTION_ID,
+            Settings.REPLY_ON_REJECTED, Settings.REPLY_EXPIRY_MINUTES, Settings.RULE_PRIORITY_MODE,
+            Settings.AVAILABILITY_REASON, Settings.CALLBACK_ETA_MINUTES,
+            Settings.MAX_REPLIES_PER_NUMBER_DAY, Settings.MAX_SMS_PER_DAY,
+            Settings.AUTO_RETRY_SMS, Settings.NOTIFICATION_PRIVACY, Settings.HISTORY_RETENTION_DAYS,
         )
 
         val db = Db.get(context).writableDatabase
         db.beginTransaction()
         try {
             settingsObj?.keys()?.forEach { key ->
-                if (key !in excluded) {
+                if (key in allowedSettings) {
+                    val v = settingsObj.optString(key, "").take(2000)
                     db.insertWithOnConflict(
                         "settings", null,
                         ContentValues().apply {
                             put("key", key)
-                            put("value", settingsObj.optString(key, ""))
+                            put("value", v)
                         },
                         android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE,
                     )
@@ -740,7 +838,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             if (templatesArr != null) {
                 db.delete("message_templates", null, null)
                 for (i in 0 until templatesArr.length()) {
-                    val body = templatesArr.getJSONObject(i).optString("body", "").trim()
+                    val body = templatesArr.getJSONObject(i).optString("body", "").trim().take(2000)
                     if (body.isNotEmpty()) {
                         db.insert("message_templates", null, ContentValues().apply {
                             put("body", body)
@@ -760,7 +858,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                         "number_list", null,
                         ContentValues().apply {
                             put("e164", e164)
-                            if (!obj.isNull("note")) put("note", obj.optString("note"))
+                            if (!obj.isNull("note")) put("note", obj.optString("note").take(200))
                         },
                         android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE,
                     )
@@ -773,21 +871,23 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
 
         AlarmScheduler.rescheduleAll(context)
         WatchdogService.ensureRunning(context)
+        ReplyXWidgetProvider.refreshAll(context)
     }
 
     /** Produces a PII-redacted diagnostics JSON snapshot for troubleshooting. */
     private fun exportDiagnostics(): JSONObject {
         val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
         val recentEvents = JSONArray()
+        val phoneLike = Regex("\\+?\\d[\\d\\s\\-()]{5,}\\d")
         Db.get(context).readableDatabase.rawQuery(
             "SELECT kind, detail, created_at FROM health_events ORDER BY created_at DESC LIMIT 30",
             null,
         ).use { c ->
             while (c.moveToNext()) {
                 val rawDetail = c.getString(1)
-                val safeDetail = if (rawDetail != null && rawDetail.all { it.isDigit() } && rawDetail.length > 6) {
-                    AppLog.redactNumber(rawDetail)
-                } else rawDetail
+                val safeDetail = rawDetail?.let { d ->
+                    phoneLike.replace(d) { m -> AppLog.redactNumber(m.value) }
+                }
                 recentEvents.put(
                     JSONObject()
                         .put("kind", c.getString(0))
@@ -800,6 +900,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         return JSONObject()
             .put("app", "ReplyX")
             .put("version", pkg.versionName ?: "?")
+            .put("dbVersion", Db.VERSION)
+            .put("backupEncryption", "${BackupCrypto.CIPHER_NAME} / ${BackupCrypto.KDF_NAME}")
             .put("manufacturer", Build.MANUFACTURER)
             .put("model", Build.MODEL)
             .put("android", Build.VERSION.RELEASE)

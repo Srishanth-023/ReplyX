@@ -55,6 +55,8 @@ class _HomePageState extends State<HomePage> {
                 _autoReply(context, app, status, activeTimeRule, now),
                 if (!status.health.looksHealthy)
                   _readinessWarning(context, status.health),
+                if (status.legacyCountryWarning)
+                  _legacyCountryBanner(context, app, status),
                 if (status.health.pendingCallbacks > 0)
                   _pendingCallbacksBanner(
                     context,
@@ -275,6 +277,29 @@ class _HomePageState extends State<HomePage> {
           ),
           showChevron: true,
           onTap: () => widget.onOpenTab(2),
+        ),
+      ],
+    );
+  }
+
+  Widget _legacyCountryBanner(
+    BuildContext context,
+    AppController app,
+    AppStatus status,
+  ) {
+    final colors = AppColors.of(context);
+    return InsetSection(
+      children: [
+        InsetTile(
+          title: 'Country code fixed to Turkey (+90)',
+          subtitle:
+              'Inherited from an older version. Tap to switch to SIM/network auto-detect.',
+          leading: GlyphBadge(
+            icon: CupertinoIcons.globe,
+            color: colors.warning,
+          ),
+          showChevron: true,
+          onTap: () => app.set('default_country_code', 'auto'),
         ),
       ],
     );

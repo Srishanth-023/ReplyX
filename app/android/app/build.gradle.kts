@@ -5,6 +5,7 @@ import org.gradle.api.GradleException
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
+    id("jacoco")
 }
 
 // Production release signing is read from android/key.properties (not in version control).
@@ -52,6 +53,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            enableUnitTestCoverage = true
+        }
         release {
             signingConfig = when {
                 hasReleaseKey -> signingConfigs.getByName("release")
@@ -84,7 +88,8 @@ android {
     }
 
     testOptions {
-        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.isReturnDefaultValues = false
     }
 }
 
@@ -99,5 +104,20 @@ flutter {
 }
 
 dependencies {
+    implementation("com.googlecode.libphonenumber:libphonenumber:9.0.45")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+}
+
+tasks.withType<Test> {
+    configure<JacocoTaskExtension> {
+        isIncludeNoLocationClasses = true
+        excludes = listOf("jdk.internal.*")
+    }
+}
+
+afterEvaluate {
+    tasks.matching { it.name.startsWith("package") && it.name.endsWith("UnitTestForUnitTest") }.configureEach {
+        dependsOn(tasks.matching { t -> t.name.startsWith("copyFlutterAssets") })
+    }
 }

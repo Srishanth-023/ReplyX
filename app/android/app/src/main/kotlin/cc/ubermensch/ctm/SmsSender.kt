@@ -11,13 +11,23 @@ import android.telephony.SmsMessage
 import android.telephony.SubscriptionManager
 
 /**
- * Silent SMS transport via Android's [SmsManager] with multipart tracking and SIM routing.
+ * Silent SMS transport via Android's [SmsManager] with multipart tracking, collision-free
+ * PendingIntent identities, and SIM routing.
  */
 object SmsSender {
 
     private const val TAG = "SmsSender"
+    private const val NS_SENT = 0x3000_0000
+    private const val NS_DELIVERED = 0x4000_0000
 
     class SmsFailure(message: String, val retriable: Boolean = false) : Exception(message)
+
+    internal fun partRequestCode(outboxId: Long, part: Int, action: String): Int {
+        val ns = if (action == SmsResultReceiver.ACTION_SENT) NS_SENT else NS_DELIVERED
+        val safeRow = (outboxId and 0x000F_FFFFL).toInt()
+        val safePart = part and 0xFF
+        return ns or (safeRow shl 8) or safePart
+    }
 
     fun canSend(context: Context): Boolean =
         context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
@@ -121,7 +131,33 @@ object SmsSender {
             AppLog.i(TAG, "sms handed to radio: outbox=$outboxId parts=${parts.size}")
             return parts.size
         } catch (e: Exception) {
-            throw SmsFailure(e.message ?: "SmsManager rejected the message")
+            val reason = e.message ?: "SmsManager rejected the message"
+            db.beginTransaction()
+            try {
+                db.update(
+                    "outbox",
+                    ContentValues().apply {
+                        put("status", Db.STATUS_FAILED)
+                        put("error", reason)
+                    },
+                    "id = ?",
+                    arrayOf(outboxId.toString()),
+                )
+                db.update(
+                    "outbox_parts",
+                    ContentValues().apply {
+                        put("status", Db.STATUS_FAILED)
+                        put("error", reason)
+                        put("updated_at", System.currentTimeMillis())
+                    },
+                    "outbox_id = ?",
+                    arrayOf(outboxId.toString()),
+                )
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            throw SmsFailure(reason)
         }
     }
 
@@ -130,12 +166,11 @@ object SmsSender {
             this.action = action
             putExtra(SmsResultReceiver.EXTRA_OUTBOX_ID, outboxId)
             putExtra(SmsResultReceiver.EXTRA_PART, part)
-            data = android.net.Uri.parse("autoreply://sms/$action/$outboxId/$part")
+            data = android.net.Uri.parse("replyx://sms/$action/$outboxId/$part")
         }
-        val uniqueRequestCode = "$action:$outboxId:$part".hashCode()
         return PendingIntent.getBroadcast(
             context,
-            uniqueRequestCode,
+            partRequestCode(outboxId, part, action),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -149,12 +184,11 @@ object SmsSender {
         return try {
             @Suppress("DEPRECATION")
             val calc = SmsMessage.calculateLength(body, false)
-            // calc = [msgCount, codeUnitCount, codeUnitsRemaining, encoding]
             val parts = calc.getOrNull(0)?.coerceAtLeast(1) ?: 1
             val encoding = calc.getOrNull(3) ?: SmsMessage.ENCODING_7BIT
             val unicode = encoding == SmsMessage.ENCODING_16BIT
             Triple(body.length, parts, unicode)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             val unicode = body.any { it.code > 127 }
             val perPart = if (unicode) 70 else 160
             val parts = ((body.length - 1) / perPart) + 1

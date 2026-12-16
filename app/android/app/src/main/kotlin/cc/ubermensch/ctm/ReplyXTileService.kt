@@ -30,6 +30,7 @@ class ReplyXTileService : TileService() {
             WatchdogService.stop(this)
         }
         syncTile()
+        ReplyXWidgetProvider.refreshAll(this)
     }
 
     private fun syncTile() {

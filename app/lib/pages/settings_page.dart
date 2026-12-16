@@ -580,17 +580,97 @@ class _SettingsPageState extends State<SettingsPage> {
   );
 
   Future<void> _exportConfig() async {
+    final pass1 = TextEditingController();
+    final pass2 = TextEditingController();
+    final errorNotifier = ValueNotifier<String?>(null);
+    final passphrase = await showAppDialog<String>(
+      context: context,
+      title: 'Encrypt backup',
+      content: Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Choose a passphrase (at least 6 characters). AES-256-GCM protects exported rules, numbers, and settings.',
+              style: TextStyle(fontFamily: 'Inter', fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            CupertinoTextField(
+              controller: pass1,
+              placeholder: 'Passphrase (min 6 chars)',
+              obscureText: true,
+              onChanged: (_) => errorNotifier.value = null,
+              style: const TextStyle(fontFamily: 'Inter'),
+            ),
+            const SizedBox(height: 8),
+            CupertinoTextField(
+              controller: pass2,
+              placeholder: 'Confirm passphrase',
+              obscureText: true,
+              onChanged: (_) => errorNotifier.value = null,
+              style: const TextStyle(fontFamily: 'Inter'),
+            ),
+            ValueListenableBuilder<String?>(
+              valueListenable: errorNotifier,
+              builder: (ctx, err, _) {
+                if (err == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    err,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      color: AppColors.of(ctx).danger,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        CupertinoDialogAction(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        CupertinoDialogAction(
+          isDefaultAction: true,
+          onPressed: () {
+            final a = pass1.text;
+            final b = pass2.text;
+            if (a.trim().length < 6) {
+              errorNotifier.value = 'Passphrase must be at least 6 characters.';
+              return;
+            }
+            if (a != b) {
+              errorNotifier.value = 'Passphrases do not match.';
+              return;
+            }
+            Navigator.of(context).pop(a);
+          },
+          child: const Text('Encrypt & copy'),
+        ),
+      ],
+    );
+    errorNotifier.dispose();
+    pass1.dispose();
+    pass2.dispose();
+    if (passphrase == null) return;
+
     try {
-      final data = await Native.exportConfig();
+      final data = await Native.exportConfig(passphrase: passphrase);
       await Clipboard.setData(ClipboardData(text: jsonEncode(data)));
       if (mounted) {
         await showAppDialog<void>(
           context: context,
-          title: 'Backup copied',
+          title: 'Encrypted backup copied',
           content: const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(
-              'Your rules, templates, number list, and settings were copied as JSON.',
+              'Your AES-256-GCM encrypted backup envelope was copied to clipboard.',
             ),
           ),
           actions: [
@@ -608,14 +688,14 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _importConfig(AppController app) async {
-    final controller = TextEditingController();
-    final confirmed = await showAppDialog<bool>(
+    final payloadController = TextEditingController();
+    final raw = await showAppDialog<String>(
       context: context,
       title: 'Restore backup',
       content: Padding(
         padding: const EdgeInsets.only(top: 10),
         child: CupertinoTextField(
-          controller: controller,
+          controller: payloadController,
           placeholder: 'Paste ReplyX JSON backup',
           maxLines: 4,
           style: const TextStyle(fontFamily: 'Inter'),
@@ -623,25 +703,99 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       actions: [
         CupertinoDialogAction(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
         CupertinoDialogAction(
           isDestructiveAction: true,
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Restore'),
+          onPressed: () => Navigator.of(context).pop(payloadController.text),
+          child: const Text('Continue'),
         ),
       ],
     );
-    if (confirmed == true && controller.text.trim().isNotEmpty) {
-      try {
-        await Native.importConfig(controller.text.trim());
-        await app.refresh();
-      } catch (e) {
-        if (mounted) await showError(context, e, title: 'Restore failed');
-      }
+    payloadController.dispose();
+    if (!mounted || raw == null || raw.trim().isEmpty) return;
+
+    final trimmed = raw.trim();
+    Map<String, dynamic> envelope;
+    try {
+      envelope = jsonDecode(trimmed) as Map<String, dynamic>;
+    } catch (e) {
+      if (mounted) await showError(context, 'Invalid JSON backup payload.');
+      return;
     }
-    controller.dispose();
+
+    final isEncrypted = envelope['format'] == 'replyx-backup';
+    String? passphrase;
+    var allowPlaintext = false;
+
+    if (isEncrypted) {
+      if (!mounted) return;
+      final passController = TextEditingController();
+      passphrase = await showAppDialog<String>(
+        context: context,
+        title: 'Enter backup passphrase',
+        content: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: CupertinoTextField(
+            controller: passController,
+            placeholder: 'Passphrase',
+            obscureText: true,
+            autofocus: true,
+            style: const TextStyle(fontFamily: 'Inter'),
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.of(context).pop(passController.text),
+            child: const Text('Decrypt & restore'),
+          ),
+        ],
+      );
+      passController.dispose();
+      if (passphrase == null || passphrase.isEmpty) return;
+    } else {
+      if (!mounted) return;
+      final confirmed = await showAppDialog<bool>(
+        context: context,
+        title: 'Unencrypted legacy backup',
+        content: const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'This backup is not encrypted (legacy v1 format). Restore it anyway?',
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Restore unencrypted'),
+          ),
+        ],
+      );
+      if (confirmed != true) return;
+      allowPlaintext = true;
+    }
+
+    try {
+      await Native.importConfig(
+        trimmed,
+        passphrase: passphrase,
+        allowPlaintext: allowPlaintext,
+      );
+      await app.refresh();
+    } catch (e) {
+      if (mounted) await showError(context, e, title: 'Restore failed');
+    }
   }
 
   Future<void> _exportDiagnostics() async {

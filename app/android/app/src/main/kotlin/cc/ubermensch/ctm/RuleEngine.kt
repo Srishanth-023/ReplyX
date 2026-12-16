@@ -128,6 +128,7 @@ object RuleEngine {
         inQuietHoursNow: Boolean = false,
     ): MatchedRule? {
         val known = knownOverride ?: Contacts.isKnown(context, e164)
+        val cc = Settings.countryCode(context)
         val cal = Calendar.getInstance().apply { timeInMillis = at }
         val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val isoWeekday = calendarToIsoWeekday(cal.get(Calendar.DAY_OF_WEEK))
@@ -142,7 +143,7 @@ object RuleEngine {
                 !Settings.inMinuteWindow(minuteOfDay, rule.timeStart, rule.timeEnd)
             ) continue
             if (rule.specificNumbers.isNotEmpty() &&
-                rule.specificNumbers.none { PhoneNumbers.sameNumber(it, e164) }
+                rule.specificNumbers.none { PhoneNumbers.sameNumber(it, e164, cc) }
             ) continue
 
             when (rule.contactFilter) {
@@ -190,13 +191,14 @@ object RuleEngine {
         val mode = Settings.str(context, Settings.LIST_MODE, Settings.LIST_OFF)
         if (mode == Settings.LIST_OFF) return null
 
+        val cc = Settings.countryCode(context)
         val listed = Db.get(context).readableDatabase.rawQuery(
             "SELECT e164 FROM number_list",
             null,
         ).use { c ->
             var match = false
             while (c.moveToNext()) {
-                if (PhoneNumbers.sameNumber(c.getString(0), e164)) {
+                if (PhoneNumbers.sameNumber(c.getString(0), e164, cc)) {
                     match = true
                     break
                 }
@@ -219,13 +221,15 @@ object RuleEngine {
         val recent = Db.get(context).readableDatabase.rawQuery(
             """
             SELECT COUNT(*) FROM outbox
-            WHERE to_e164 = ? AND status IN (?, ?, ?, ?) AND sent_at >= ?
+            WHERE to_e164 = ? AND status IN (?, ?, ?, ?, ?, ?) AND sent_at >= ?
             """.trimIndent(),
             arrayOf(
                 e164,
+                Db.STATUS_DISPATCHING,
                 Db.STATUS_SUBMITTED,
                 Db.STATUS_PARTIALLY_SENT,
                 Db.STATUS_SENT,
+                Db.STATUS_PARTIALLY_DELIVERED,
                 Db.STATUS_DELIVERED,
                 since.toString(),
             ),
@@ -303,7 +307,7 @@ object RuleEngine {
                 !Settings.inMinuteWindow(minuteOfDay, rule.timeStart, rule.timeEnd)
             ) skipReasons.add("outside time window")
             if (rule.specificNumbers.isNotEmpty() &&
-                rule.specificNumbers.none { PhoneNumbers.sameNumber(it, e164) }
+                rule.specificNumbers.none { PhoneNumbers.sameNumber(it, e164, cc) }
             ) skipReasons.add("not in specific numbers")
             if (rule.contactFilter == "known" && !known) skipReasons.add("not in contacts")
             if (rule.contactFilter == "unknown" && known) skipReasons.add("caller is in contacts")
@@ -385,6 +389,9 @@ object RuleEngine {
             if (a.timeStart != null && a.timeEnd != null && a.timeStart == a.timeEnd) {
                 warnings.add("'${a.name}' has identical start and end times and will never match.")
             }
+            if (a.attemptMin != null && a.attemptMax != null && a.attemptMax < a.attemptMin) {
+                warnings.add("'${a.name}' has max attempt (${a.attemptMax}) lower than min attempt (${a.attemptMin}) and will never match.")
+            }
             for (j in i + 1 until enabled.size) {
                 val b = enabled[j]
                 if (shadows(a, b)) {
@@ -396,7 +403,6 @@ object RuleEngine {
     }
 
     private fun shadows(higher: StoredRule, lower: StoredRule): Boolean {
-        // Specific numbers don't shadow general rules unless both share numbers or lower is empty.
         if (higher.specificNumbers.isNotEmpty()) return false
         if (higher.contactFilter != "any" && higher.contactFilter != lower.contactFilter) return false
         if (higher.daysOfWeek != null &&
@@ -404,11 +410,22 @@ object RuleEngine {
         ) return false
         if (higher.timeStart != null && higher.timeEnd != null) {
             if (lower.timeStart == null || lower.timeEnd == null) return false
-            if (higher.timeStart != lower.timeStart || higher.timeEnd != lower.timeEnd) return false
+            if (!windowContains(higher.timeStart, higher.timeEnd, lower.timeStart, lower.timeEnd)) return false
         }
         val minOk = higher.attemptMin == null || (lower.attemptMin != null && higher.attemptMin <= lower.attemptMin)
         val maxOk = higher.attemptMax == null || (lower.attemptMax != null && higher.attemptMax >= lower.attemptMax)
         return minOk && maxOk
+    }
+
+    private fun windowContains(outerStart: Int, outerEnd: Int, innerStart: Int, innerEnd: Int): Boolean {
+        if (outerStart == outerEnd || innerStart == innerEnd) return false
+        // Sample inner boundaries and midpoint for overnight-safe containment check.
+        val probePoints = if (innerStart < innerEnd) {
+            listOf(innerStart, (innerStart + innerEnd) / 2, innerEnd - 1)
+        } else {
+            listOf(innerStart, (innerStart + 1) % 1440, 0, (innerEnd - 1 + 1440) % 1440)
+        }
+        return probePoints.all { Settings.inMinuteWindow(it, outerStart, outerEnd) }
     }
 
     fun calendarToIsoWeekday(calendarDayOfWeek: Int): Int = when (calendarDayOfWeek) {

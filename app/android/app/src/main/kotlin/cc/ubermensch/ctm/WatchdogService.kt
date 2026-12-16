@@ -61,6 +61,7 @@ class WatchdogService : Service() {
                 }
                 Notifications.updateWatchdog(this, statusLine())
                 requestTileRefresh(this)
+                ReplyXWidgetProvider.refreshAll(this)
             }
 
             ACTION_REFRESH -> Notifications.updateWatchdog(this, statusLine())
@@ -173,6 +174,7 @@ class WatchdogService : Service() {
         fun stop(context: Context) {
             context.stopService(Intent(context, WatchdogService::class.java))
             requestTileRefresh(context)
+            ReplyXWidgetProvider.refreshAll(context)
         }
 
         fun dispatch(context: Context, callId: Long) {

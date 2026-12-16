@@ -11,10 +11,13 @@ import android.os.UserManager
 class TimeChangeReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action
+        if (action != Intent.ACTION_TIME_CHANGED && action != Intent.ACTION_TIMEZONE_CHANGED) return
+
         val um = context.getSystemService(UserManager::class.java)
         if (um != null && !um.isUserUnlocked) return
 
-        AppLog.i(TAG, "clock/timezone changed (${intent.action}); rescheduling alarms")
+        AppLog.i(TAG, "clock/timezone changed ($action); rescheduling alarms")
         AlarmScheduler.rescheduleAll(context)
         WatchdogService.ensureRunning(context)
     }

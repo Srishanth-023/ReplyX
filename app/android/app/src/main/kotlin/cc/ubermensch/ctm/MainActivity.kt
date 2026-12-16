@@ -20,12 +20,12 @@ class MainActivity : FlutterActivity() {
         if (Settings.bool(this, Settings.MASTER_ENABLED, true)) {
             WatchdogService.ensureRunning(this)
         }
-        pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
+        pendingRoute = sanitizeRoute(intent?.getStringExtra(EXTRA_ROUTE))
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val route = intent.getStringExtra(EXTRA_ROUTE) ?: return
+        val route = sanitizeRoute(intent.getStringExtra(EXTRA_ROUTE)) ?: return
         channel?.invokeMethod("navigate", route) ?: run { pendingRoute = route }
     }
 
@@ -77,5 +77,14 @@ class MainActivity : FlutterActivity() {
     companion object {
         const val EXTRA_ROUTE = "route"
         const val PERMISSION_REQUEST_CODE = 4201
+
+        internal fun sanitizeRoute(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val trimmed = raw.trim()
+            if (trimmed == "/log" || trimmed == "/log?callbacks=1") return trimmed
+            if (Regex("^/log\\?day=\\d{1,16}$").matches(trimmed)) return trimmed
+            if (Regex("^/log/outbox/\\d{1,12}$").matches(trimmed)) return trimmed
+            return null
+        }
     }
 }

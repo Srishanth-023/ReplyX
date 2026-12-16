@@ -20,7 +20,7 @@ class Db private constructor(context: Context) :
 
     companion object {
         private const val NAME = "autoreply.db"
-        const val VERSION = 4
+        const val VERSION = 5
 
         @Volatile
         private var instance: Db? = null
@@ -30,6 +30,13 @@ class Db private constructor(context: Context) :
                 instance ?: Db(context).also { instance = it }
             }
 
+        internal fun resetForTest() {
+            synchronized(this) {
+                instance?.close()
+                instance = null
+            }
+        }
+
         const val STATE_SCHEDULED = "scheduled"
         const val STATE_DISPATCHING = "dispatching"
         const val STATE_CANCELLED = "cancelled"
@@ -37,6 +44,7 @@ class Db private constructor(context: Context) :
         const val STATE_SKIPPED = "skipped"
 
         const val STATUS_PENDING = "pending"
+        const val STATUS_DISPATCHING = "dispatching"
         const val STATUS_SUBMITTED = "submitted"
         const val STATUS_PARTIALLY_SENT = "partially_sent"
         const val STATUS_SENT = "sent"
@@ -44,6 +52,7 @@ class Db private constructor(context: Context) :
         const val STATUS_DELIVERED = "delivered"
         const val STATUS_FAILED = "failed"
         const val STATUS_CANCELLED = "cancelled"
+        const val STATUS_EXPIRED = "expired"
 
         const val CHANNEL_SMS = "sms"
         const val CHANNEL_WHATSAPP = "whatsapp"
@@ -113,6 +122,7 @@ class Db private constructor(context: Context) :
               call_outcome    TEXT,
               subscription_id INTEGER,
               expires_at      INTEGER,
+              dispatch_due_at INTEGER,
               callback_done   INTEGER NOT NULL DEFAULT 0,
               explanation     TEXT
             )
@@ -121,6 +131,7 @@ class Db private constructor(context: Context) :
         db.execSQL("CREATE INDEX idx_missed_time ON missed_calls(occurred_at DESC)")
         db.execSQL("CREATE INDEX idx_missed_number ON missed_calls(e164, occurred_at DESC)")
         db.execSQL("CREATE INDEX idx_missed_state_time ON missed_calls(state, occurred_at)")
+        db.execSQL("CREATE INDEX idx_missed_cb_time ON missed_calls(callback_done, occurred_at DESC)")
         db.execSQL("CREATE UNIQUE INDEX idx_missed_event_key ON missed_calls(event_key) WHERE event_key IS NOT NULL")
 
         db.execSQL(
@@ -152,6 +163,8 @@ class Db private constructor(context: Context) :
         db.execSQL("CREATE INDEX idx_outbox_time ON outbox(scheduled_at DESC)")
         db.execSQL("CREATE INDEX idx_outbox_status_sent ON outbox(status, sent_at)")
         db.execSQL("CREATE INDEX idx_outbox_dest_time ON outbox(to_e164, scheduled_at DESC)")
+        db.execSQL("CREATE INDEX idx_outbox_dedupe ON outbox(to_e164, status, sent_at DESC)")
+        db.execSQL("CREATE INDEX idx_outbox_retry ON outbox(status, next_retry_at) WHERE next_retry_at IS NOT NULL")
 
         createOutboxPartsTable(db)
 
@@ -295,6 +308,12 @@ class Db private constructor(context: Context) :
 
             seedNewV4Settings(db)
         }
+        if (oldVersion < 5) {
+            addColumnIfMissing(db, "missed_calls", "dispatch_due_at", "INTEGER")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_missed_cb_time ON missed_calls(callback_done, occurred_at DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_dedupe ON outbox(to_e164, status, sent_at DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_retry ON outbox(status, next_retry_at) WHERE next_retry_at IS NOT NULL")
+        }
     }
 
     private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, definition: String) {
@@ -416,7 +435,7 @@ class Db private constructor(context: Context) :
             put("detail", detail)
             put("created_at", System.currentTimeMillis())
         })
-        // O(1) indexed prune by primary key keeping at most 500 recent diagnostics events.
+        // Bounded prune keeping at most 500 recent diagnostics events (indexed scan with OFFSET 500).
         db.execSQL(
             """
             DELETE FROM health_events

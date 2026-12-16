@@ -183,6 +183,8 @@ class Native {
   static Future<List<LogEntry>> log({
     int limit = 100,
     int offset = 0,
+    int? beforeOccurredAt,
+    int? beforeId,
     int? dayStart,
     String? status,
     String? channel,
@@ -192,6 +194,8 @@ class Native {
     final json = await _call('getLog', {
       'limit': limit,
       'offset': offset,
+      'beforeOccurredAt': ?beforeOccurredAt,
+      'beforeId': ?beforeId,
       'dayStart': ?dayStart,
       'status': ?status,
       'channel': ?channel,
@@ -247,10 +251,21 @@ class Native {
 
   // ---- backup & diagnostics -----------------------------------------------------
 
-  static Future<Map<String, dynamic>> exportConfig() => _call('exportConfig');
+  static Future<Map<String, dynamic>> exportConfig({
+    required String passphrase,
+  }) => _call('exportConfig', {'passphrase': passphrase});
 
-  static Future<AppStatus> importConfig(String json) async =>
-      AppStatus.fromJson(await _call('importConfig', {'json': json}));
+  static Future<AppStatus> importConfig(
+    String json, {
+    String? passphrase,
+    bool allowPlaintext = false,
+  }) async => AppStatus.fromJson(
+    await _call('importConfig', {
+      'json': json,
+      'passphrase': ?passphrase,
+      'allowPlaintext': allowPlaintext,
+    }),
+  );
 
   static Future<Map<String, dynamic>> exportDiagnostics() =>
       _call('exportDiagnostics');
@@ -343,6 +358,7 @@ class AppStatus {
     required this.recent,
     required this.appVersion,
     this.resolvedCountryCode = '1',
+    this.legacyCountryWarning = false,
     this.pauseUntil = 0,
   });
 
@@ -356,6 +372,7 @@ class AppStatus {
   final bool setupComplete;
   final List<LogEntry> recent;
   final String resolvedCountryCode;
+  final bool legacyCountryWarning;
   final int pauseUntil;
 
   factory AppStatus.fromJson(Map<String, dynamic> json) => AppStatus(
@@ -371,6 +388,7 @@ class AppStatus {
         .toList(),
     appVersion: json['appVersion'] as String? ?? '?',
     resolvedCountryCode: json['resolvedCountryCode'] as String? ?? '1',
+    legacyCountryWarning: json['legacyCountryWarning'] as bool? ?? false,
     pauseUntil: json['pauseUntil'] as int? ?? 0,
   );
 

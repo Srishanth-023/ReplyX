@@ -5,6 +5,7 @@ import 'package:ctm/native.dart';
 import 'package:ctm/pages/configuration_page.dart';
 import 'package:ctm/pages/detail_page.dart';
 import 'package:ctm/pages/numbers_page.dart';
+import 'package:ctm/pages/settings_page.dart';
 import 'package:ctm/pages/setup_page.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -458,4 +459,127 @@ void main() {
     expect(find.text('+1 (212) 555-0101'), findsOneWidget);
     expect(find.text('Office'), findsOneWidget);
   });
+
+  testWidgets(
+    'SettingsPage requires passphrase for AES-GCM backup export and HomePage flags legacy +90',
+    (tester) async {
+      String? exportedPassphrase;
+      String? updatedCountrySetting;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        return switch (call.method) {
+          'getStatus' => jsonEncode({
+            'appVersion': '1.0.2',
+            'settings': {
+              'master_enabled': '1',
+              'default_country_code': updatedCountrySetting ?? '90',
+            },
+            'legacyCountryWarning': updatedCountrySetting == null,
+            'resolvedCountryCode': '91',
+            'today': {
+              'missed': 0,
+              'sent': 0,
+              'failed': 0,
+              'cancelled': 0,
+              'skipped': 0,
+            },
+            'health': {
+              'smsReady': true,
+              'permissionsGranted': true,
+              'batteryUnrestricted': true,
+              'exactAlarms': true,
+            },
+            'setupComplete': true,
+          }),
+          'getRules' => '{"rules": [], "conflicts": []}',
+          'getTemplates' => '{"templates": []}',
+          'getSims' => '{"sims": []}',
+          'takeInitialRoute' => null,
+          'setSetting' => () {
+            final args = jsonDecode(call.arguments as String? ?? '{}');
+            if (args['key'] == 'default_country_code') {
+              updatedCountrySetting = args['value'] as String?;
+            }
+            return jsonEncode({
+              'appVersion': '1.0.2',
+              'settings': {
+                'master_enabled': '1',
+                'default_country_code': updatedCountrySetting ?? 'auto',
+              },
+              'legacyCountryWarning': false,
+              'resolvedCountryCode': '91',
+              'today': {
+                'missed': 0,
+                'sent': 0,
+                'failed': 0,
+                'cancelled': 0,
+                'skipped': 0,
+              },
+              'health': {
+                'smsReady': true,
+                'permissionsGranted': true,
+                'batteryUnrestricted': true,
+                'exactAlarms': true,
+              },
+              'setupComplete': true,
+            });
+          }(),
+          'exportConfig' => () {
+            final args = call.arguments as Map?;
+            exportedPassphrase = args?['passphrase'] as String?;
+            return jsonEncode({
+              'format': 'replyx-backup',
+              'version': 2,
+              'cipher': 'AES/GCM/NoPadding',
+              'ciphertext': 'abc',
+            });
+          }(),
+          _ => '{}',
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      final ctrl = AppController();
+      await ctrl.refresh();
+
+      await tester.pumpWidget(
+        AppScope(
+          notifier: ctrl,
+          child: CupertinoApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+                child: const SettingsPage(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Export configuration backup'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export configuration backup'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Encrypt backup'), findsOneWidget);
+      final fields = find.byType(CupertinoTextField);
+      await tester.enterText(fields.at(0), 'short');
+      await tester.enterText(fields.at(1), 'short');
+      await tester.tap(find.text('Encrypt & copy'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Passphrase must be at least 6 characters.'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(fields.at(0), 'strong-pass-1');
+      await tester.enterText(fields.at(1), 'strong-pass-1');
+      await tester.tap(find.text('Encrypt & copy'));
+      await tester.pumpAndSettle();
+      expect(exportedPassphrase, 'strong-pass-1');
+    },
+  );
 }

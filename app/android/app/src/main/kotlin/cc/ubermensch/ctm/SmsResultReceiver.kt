@@ -6,14 +6,29 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.telephony.SmsManager
+import android.telephony.SmsMessage
+import java.util.concurrent.Executors
 
 /**
- * Reconciles per-part SMS transmission and delivery reports into durable [outbox] states,
- * distinguishing submitted, partially sent, sent, partially delivered, delivered, and failed.
+ * Reconciles per-part SMS transmission and delivery reports into durable [outbox] states on a
+ * background worker, distinguishing submitted, partially sent, sent, partially delivered,
+ * delivered, and failed without blindly retrying partially transmitted multipart messages.
  */
 class SmsResultReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        val code = resultCode
+        val pending = goAsync()
+        worker.execute {
+            try {
+                processIntent(context.applicationContext, intent, code)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    internal fun processIntent(context: Context, intent: Intent, sentResultCode: Int) {
         val outboxId = intent.getLongExtra(EXTRA_OUTBOX_ID, -1L)
         if (outboxId < 0) return
         val partIndex = intent.getIntExtra(EXTRA_PART, 0)
@@ -21,6 +36,8 @@ class SmsResultReceiver : BroadcastReceiver() {
         val now = System.currentTimeMillis()
 
         var notifyFailureReason: String? = null
+        var transientFailureCode: Int? = null
+        var currentAttempts = 0
         var scheduleRetryDelayMs: Long? = null
 
         db.beginTransaction()
@@ -34,6 +51,7 @@ class SmsResultReceiver : BroadcastReceiver() {
             } ?: return
 
             val (partsTotal, attemptCount, currentStatus) = outboxMeta
+            currentAttempts = attemptCount
             if (currentStatus == Db.STATUS_CANCELLED) {
                 db.setTransactionSuccessful()
                 return
@@ -41,23 +59,26 @@ class SmsResultReceiver : BroadcastReceiver() {
 
             when (intent.action) {
                 ACTION_SENT -> {
-                    if (resultCode == Activity.RESULT_OK) {
+                    if (sentResultCode == Activity.RESULT_OK) {
                         upsertPart(db, outboxId, partIndex, Db.STATUS_SENT, null, now, onlyIfNot = Db.STATUS_DELIVERED)
                     } else {
-                        val reason = describeFailure(resultCode)
+                        val reason = describeFailure(sentResultCode)
                         upsertPart(db, outboxId, partIndex, Db.STATUS_FAILED, reason, now, onlyIfNot = null)
                         notifyFailureReason = reason
-                        if (isSafeTransientFailure(resultCode) &&
-                            Settings.bool(context, Settings.AUTO_RETRY_SMS, true) &&
-                            attemptCount < MAX_AUTO_RETRIES
-                        ) {
-                            scheduleRetryDelayMs = (attemptCount.coerceAtLeast(1)) * 60_000L
+                        if (isSafeTransientFailure(sentResultCode)) {
+                            transientFailureCode = sentResultCode
                         }
                     }
                 }
 
                 ACTION_DELIVERED -> {
-                    upsertPart(db, outboxId, partIndex, Db.STATUS_DELIVERED, null, now, onlyIfNot = Db.STATUS_FAILED)
+                    val deliveryError = inspectDeliveryPduFailure(intent)
+                    if (deliveryError != null) {
+                        upsertPart(db, outboxId, partIndex, Db.STATUS_FAILED, deliveryError, now, onlyIfNot = null)
+                        notifyFailureReason = deliveryError
+                    } else {
+                        upsertPart(db, outboxId, partIndex, Db.STATUS_DELIVERED, null, now, onlyIfNot = Db.STATUS_FAILED)
+                    }
                 }
             }
 
@@ -94,6 +115,18 @@ class SmsResultReceiver : BroadcastReceiver() {
                 else -> Db.STATUS_SUBMITTED
             }
 
+            // CRITICAL: Only auto-retry if ZERO parts succeeded; never re-transmit already-sent
+            // multipart prefixes automatically.
+            if (nextStatus == Db.STATUS_FAILED &&
+                transientFailureCode != null &&
+                sentCount == 0 &&
+                deliveredCount == 0 &&
+                Settings.bool(context, Settings.AUTO_RETRY_SMS, true) &&
+                currentAttempts < MAX_AUTO_RETRIES
+            ) {
+                scheduleRetryDelayMs = (currentAttempts.coerceAtLeast(1)) * 60_000L
+            }
+
             val update = ContentValues().apply {
                 put("status", nextStatus)
                 put("parts_sent", sentCount)
@@ -112,6 +145,8 @@ class SmsResultReceiver : BroadcastReceiver() {
                     put("error", firstError ?: notifyFailureReason ?: "SMS delivery failed")
                     if (scheduleRetryDelayMs != null) {
                         put("next_retry_at", now + scheduleRetryDelayMs)
+                    } else {
+                        putNull("next_retry_at")
                     }
                 }
             }
@@ -126,6 +161,19 @@ class SmsResultReceiver : BroadcastReceiver() {
         } else if (notifyFailureReason != null) {
             AppLog.w(TAG, "sms failed for outbox=$outboxId: $notifyFailureReason")
             Notifications.replyFailed(context, outboxId, notifyFailureReason)
+        }
+    }
+
+    private fun inspectDeliveryPduFailure(intent: Intent): String? {
+        val pdu = intent.getByteArrayExtra("pdu") ?: return null
+        val format = intent.getStringExtra("format")
+        return try {
+            @Suppress("DEPRECATION")
+            val msg = if (format != null) SmsMessage.createFromPdu(pdu, format) else SmsMessage.createFromPdu(pdu)
+            val status = msg?.status ?: 0
+            if (status >= 64) "carrier delivery error (status $status)" else null
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -174,6 +222,7 @@ class SmsResultReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "SmsResultReceiver"
         private const val MAX_AUTO_RETRIES = 2
+        private val worker = Executors.newSingleThreadExecutor()
         const val ACTION_SENT = "cc.ubermensch.ctm.SMS_SENT"
         const val ACTION_DELIVERED = "cc.ubermensch.ctm.SMS_DELIVERED"
         const val EXTRA_OUTBOX_ID = "outbox_id"

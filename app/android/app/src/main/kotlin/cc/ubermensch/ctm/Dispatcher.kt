@@ -149,8 +149,23 @@ object Dispatcher {
                         return
                     }
                     // Revalidate before subsequent bursts in case user paused or called back.
-                    if (Settings.isEffectivelyPaused(context)) return
-                    if (CallLogReader.handledSince(context, e164, call.occurredAt) != null) return
+                    val pauseAbort = Settings.isEffectivelyPaused(context)
+                    val callbackAbort = if (!pauseAbort) {
+                        CallLogReader.handledSince(context, e164, call.occurredAt)
+                    } else null
+                    if (pauseAbort || callbackAbort != null) {
+                        val reason = if (pauseAbort) "paused mid-burst" else callbackAbort!!
+                        db.writableDatabase.update(
+                            "missed_calls",
+                            ContentValues().apply {
+                                put("explanation", "$explanation · remaining messages stopped ($reason)")
+                            },
+                            "id = ?",
+                            arrayOf(callId.toString()),
+                        )
+                        AppLog.i(TAG, "burst aborted on call $callId: $reason")
+                        return
+                    }
                 }
                 isFirst = false
                 sendOne(
@@ -187,7 +202,7 @@ object Dispatcher {
             put("channel", channel)
             put("to_e164", toE164)
             put("body", body)
-            put("status", Db.STATUS_PENDING)
+            put("status", Db.STATUS_DISPATCHING)
             put("scheduled_at", System.currentTimeMillis())
             put("dispatch_uid", UUID.randomUUID().toString())
             put("attempt_count", 1)
@@ -248,9 +263,23 @@ object Dispatcher {
         )
     }
 
-    /** Re-sends a single outbox row on demand from the Detail screen. */
+    /** Re-sends a single failed/pending outbox row with atomic claim to prevent concurrent double-send. */
     fun retry(context: Context, outboxId: Long) {
         val db = Db.get(context)
+        val claimed = db.writableDatabase.update(
+            "outbox",
+            ContentValues().apply {
+                put("status", Db.STATUS_DISPATCHING)
+                putNull("error")
+                putNull("next_retry_at")
+            },
+            "id = ? AND status IN (?, ?)",
+            arrayOf(outboxId.toString(), Db.STATUS_FAILED, Db.STATUS_PENDING),
+        )
+        if (claimed == 0) {
+            throw IllegalStateException("Message is already dispatching or cannot be retried")
+        }
+
         val row = db.readableDatabase.rawQuery(
             "SELECT channel, to_e164, body, attempt_count, missed_call_id FROM outbox WHERE id = ?",
             arrayOf(outboxId.toString()),
@@ -269,12 +298,7 @@ object Dispatcher {
 
         db.writableDatabase.update(
             "outbox",
-            ContentValues().apply {
-                put("status", Db.STATUS_PENDING)
-                put("attempt_count", row.attemptCount + 1)
-                putNull("error")
-                putNull("next_retry_at")
-            },
+            ContentValues().apply { put("attempt_count", row.attemptCount + 1) },
             "id = ?",
             arrayOf(outboxId.toString()),
         )

@@ -95,6 +95,18 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".ReplyXWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/replyx_widget_info"/>
+        </receiver>
+
         <receiver android:name=".MissedCallAlarmReceiver" android:exported="false"/>
         <receiver android:name=".DailySummaryReceiver" android:exported="false"/>
         <receiver android:name=".SmsResultReceiver" android:exported="false"/>

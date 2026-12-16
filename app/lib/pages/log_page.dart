@@ -94,9 +94,11 @@ class _LogPageState extends State<LogPage> {
           ? null
           : _filter;
       final search = _searchController.text.trim();
+      final last = _entries!.last;
       final next = await Native.log(
         limit: _pageSize,
-        offset: _entries!.length,
+        beforeOccurredAt: last.occurredAt,
+        beforeId: last.id,
         dayStart: _dayFilter,
         status: statusParam,
         search: search.isEmpty ? null : search,

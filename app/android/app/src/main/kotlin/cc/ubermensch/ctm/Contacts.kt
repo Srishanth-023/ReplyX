@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
-import android.util.Log
 
 /** Resolves a number to a contact name, and tells rules whether the caller is known at all. */
 object Contacts {
@@ -20,7 +19,7 @@ object Contacts {
         return try {
             val uri = Uri.withAppendedPath(
                 ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-                Uri.encode(e164),
+                Uri.encode("+$e164"),
             )
             context.contentResolver.query(
                 uri,
@@ -28,7 +27,7 @@ object Contacts {
                 null, null, null,
             )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         } catch (e: Exception) {
-            Log.w(TAG, "contact lookup failed", e)
+            AppLog.w(TAG, "contact lookup failed", e)
             null
         }
     }

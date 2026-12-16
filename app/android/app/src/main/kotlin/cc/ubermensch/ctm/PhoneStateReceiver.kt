@@ -6,12 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.telephony.TelephonyManager
+import java.util.concurrent.Executors
 
 /**
  * Statically registered in the manifest so it keeps firing after the app is swiped away.
  *
  * Missed call = the phone reached RINGING and returned to IDLE without going OFFHOOK,
- * reconciled against Android's CallLog to distinguish missed vs rejected vs answered calls.
+ * reconciled against Android's CallLog on a background worker via [goAsync].
  */
 class PhoneStateReceiver : BroadcastReceiver() {
 
@@ -27,8 +28,15 @@ class PhoneStateReceiver : BroadcastReceiver() {
         when (state) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
                 CallState.onRinging(context, number)
-                Db.get(context).logHealth("ringing")
                 WatchdogService.ensureRunning(context)
+                val pending = goAsync()
+                worker.execute {
+                    try {
+                        Db.get(context).logHealth("ringing")
+                    } finally {
+                        pending.finish()
+                    }
+                }
             }
 
             TelephonyManager.EXTRA_STATE_OFFHOOK -> {
@@ -39,12 +47,19 @@ class PhoneStateReceiver : BroadcastReceiver() {
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 CallState.rememberNumber(context, number)
                 val missed = CallState.onIdle(context) ?: return
-                handleMissedCall(context, missed)
+                val pending = goAsync()
+                worker.execute {
+                    try {
+                        processMissedCall(context.applicationContext, missed)
+                    } finally {
+                        pending.finish()
+                    }
+                }
             }
         }
     }
 
-    private fun handleMissedCall(context: Context, missed: CallState.Missed) {
+    internal fun processMissedCall(context: Context, missed: CallState.Missed) {
         val db = Db.get(context)
 
         if (Settings.isEffectivelyPaused(context, missed.endedAt)) {
@@ -52,8 +67,28 @@ class PhoneStateReceiver : BroadcastReceiver() {
             return
         }
 
-        // Resolve number and SIM subscription from broadcast or recent CallLog.
-        val callLogEntry = CallLogReader.latestMissedEntry(context, since = missed.endedAt - 60_000L)
+        // Anchor CallLog window strictly to this ring session so withheld calls cannot hijack an
+        // earlier missed call from a different caller.
+        val windowSince = (if (missed.ringStartedAt > 0L) missed.ringStartedAt else missed.endedAt) - 2_000L
+        var callLogEntry = CallLogReader.latestMissedEntry(
+            context,
+            since = windowSince,
+            expectedNumber = missed.number,
+        )
+        if (missed.number == null && callLogEntry == null) {
+            try {
+                Thread.sleep(300L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            callLogEntry = CallLogReader.latestMissedEntry(context, since = windowSince)
+        }
+
+        if (callLogEntry?.presentationRestricted == true) {
+            db.logHealth("missed_ignored", "caller presentation restricted")
+            return
+        }
+
         val resolved = missed.number ?: callLogEntry?.number
         val subId = callLogEntry?.subscriptionId
         val countryCode = Settings.countryCode(context, subId ?: -1)
@@ -92,11 +127,6 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
         val defaultDelay = Settings.int(context, Settings.DEFAULT_DELAY_SECONDS, 0).coerceAtLeast(0)
         val expiryMinutes = Settings.int(context, Settings.REPLY_EXPIRY_MINUTES, 60)
-        val expiresAt: Long? = if (expiryMinutes > 0) {
-            missed.endedAt + defaultDelay * 1000L + expiryMinutes * 60_000L
-        } else {
-            null
-        }
 
         val values = ContentValues().apply {
             put("number", resolved)
@@ -107,7 +137,6 @@ class PhoneStateReceiver : BroadcastReceiver() {
             put("event_key", eventKey)
             put("call_outcome", outcome)
             if (subId != null) put("subscription_id", subId)
-            if (expiresAt != null) put("expires_at", expiresAt)
         }
 
         val callId = db.writableDatabase.insertWithOnConflict(
@@ -123,20 +152,25 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
         db.logHealth("missed_recorded", AppLog.redactNumber(e164))
 
-        // Check if a matching rule overrides the global delay.
         val attempt = RuleEngine.attemptIndex(context, e164, missed.endedAt)
         val previewRule = RuleEngine.match(context, e164, attempt, missed.endedAt)
         val effectiveDelaySeconds = (previewRule?.delaySeconds ?: defaultDelay).coerceAtLeast(0)
-
-        if (effectiveDelaySeconds != defaultDelay && expiresAt != null) {
-            val adjustedExpiry = missed.endedAt + effectiveDelaySeconds * 1000L + expiryMinutes * 60_000L
-            db.writableDatabase.update(
-                "missed_calls",
-                ContentValues().apply { put("expires_at", adjustedExpiry) },
-                "id = ?",
-                arrayOf(callId.toString()),
-            )
+        val dispatchDueAt = missed.endedAt + effectiveDelaySeconds * 1000L
+        val expiresAt: Long? = if (expiryMinutes > 0) {
+            dispatchDueAt + expiryMinutes * 60_000L
+        } else {
+            null
         }
+
+        db.writableDatabase.update(
+            "missed_calls",
+            ContentValues().apply {
+                put("dispatch_due_at", dispatchDueAt)
+                if (expiresAt != null) put("expires_at", expiresAt) else putNull("expires_at")
+            },
+            "id = ?",
+            arrayOf(callId.toString()),
+        )
 
         if (effectiveDelaySeconds <= 0) {
             WatchdogService.dispatch(context, callId)
@@ -149,5 +183,6 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "PhoneStateReceiver"
+        private val worker = Executors.newSingleThreadExecutor()
     }
 }

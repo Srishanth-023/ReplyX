@@ -21,7 +21,8 @@ object Notifications {
     const val ID_WATCHDOG = 1
     const val ID_SUMMARY = 2
     private const val ID_FAILURE_BASE = 1000
-    private const val REQUEST_TOGGLE_PAUSE = 9001
+    private const val REQUEST_TOGGLE_PAUSE = 0x5000_0001
+    private const val NS_NAV_REQUEST = 0x5100_0000
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -69,11 +70,19 @@ object Notifications {
     private fun openApp(context: Context, route: String?): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            route?.let { putExtra(MainActivity.EXTRA_ROUTE, it) }
+            if (route != null) {
+                putExtra(MainActivity.EXTRA_ROUTE, route)
+                data = android.net.Uri.parse("replyx://nav/${route.trimStart('/')}")
+            }
+        }
+        val code = if (route == null) {
+            NS_NAV_REQUEST
+        } else {
+            NS_NAV_REQUEST or (route.hashCode() and 0x00FF_FFFF)
         }
         return PendingIntent.getActivity(
             context,
-            route?.hashCode() ?: 0,
+            code,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
