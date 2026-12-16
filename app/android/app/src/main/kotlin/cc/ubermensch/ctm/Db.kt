@@ -20,7 +20,7 @@ class Db private constructor(context: Context) :
 
     companion object {
         private const val NAME = "autoreply.db"
-        private const val VERSION = 1
+        private const val VERSION = 3
 
         @Volatile
         private var instance: Db? = null
@@ -145,59 +145,107 @@ class Db private constructor(context: Context) :
         )
         db.execSQL("CREATE INDEX idx_health_time ON health_events(created_at DESC)")
 
+        createTemplatesTable(db)
         seedDefaults(db)
     }
 
+    private fun createTemplatesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS message_templates (
+              id         INTEGER PRIMARY KEY AUTOINCREMENT,
+              body       TEXT NOT NULL,
+              created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun seedDefaultTemplatesIfEmpty(db: SQLiteDatabase, activeMessage: String) {
+        val count = db.rawQuery("SELECT COUNT(*) FROM message_templates", null)
+            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        if (count > 0) return
+
+        val starters = linkedSetOf(
+            activeMessage,
+            "In a meeting right now — I'll call you back soon.",
+            "Driving at the moment. I'll get back to you once I stop.",
+        ).filter { it.isNotBlank() }
+
+        val now = System.currentTimeMillis()
+        starters.forEachIndexed { i, body ->
+            db.insert("message_templates", null, ContentValues().apply {
+                put("body", body)
+                put("created_at", now + i)
+            })
+        }
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Version 1 is the first release; nothing to migrate yet.
+        if (oldVersion < 2) {
+            val fallbackMsg = "Sorry, I missed your call. I'll get back to you shortly."
+            db.insertWithOnConflict(
+                "settings", null,
+                ContentValues().apply {
+                    put("key", Settings.DEFAULT_SMS_MESSAGE)
+                    put("value", fallbackMsg)
+                },
+                SQLiteDatabase.CONFLICT_IGNORE,
+            )
+            db.insertWithOnConflict(
+                "settings", null,
+                ContentValues().apply {
+                    put("key", Settings.DEFAULT_SMS_ENABLED)
+                    put("value", "1")
+                },
+                SQLiteDatabase.CONFLICT_IGNORE,
+            )
+            db.execSQL(
+                """
+                DELETE FROM rules WHERE name IN ('First call', 'Second call', 'Third call onwards')
+                AND time_start IS NULL AND time_end IS NULL
+                AND id IN (
+                    SELECT rule_id FROM rule_messages WHERE body IN (
+                        'Sorry, I can''t take calls right now. I''ll get back to you shortly.',
+                        'Still tied up — is it urgent? Text me here and I''ll read it.',
+                        'Looks urgent. I''ll call you back within 15 minutes.'
+                    )
+                )
+                """.trimIndent()
+            )
+        }
+        if (oldVersion < 3) {
+            createTemplatesTable(db)
+            val currentMsg = db.rawQuery(
+                "SELECT value FROM settings WHERE key = ?",
+                arrayOf(Settings.DEFAULT_SMS_MESSAGE),
+            ).use { c ->
+                if (c.moveToFirst()) c.getString(0)
+                else "Sorry, I missed your call. I'll get back to you shortly."
+            }
+            seedDefaultTemplatesIfEmpty(db, currentMsg)
+            db.execSQL(
+                "UPDATE settings SET value = '0' WHERE key = ? AND value = '60'",
+                arrayOf(Settings.DEFAULT_DELAY_SECONDS),
+            )
+        }
     }
 
     /** A working configuration out of the box, so the app does something useful on day one. */
     private fun seedDefaults(db: SQLiteDatabase) {
-        fun rule(
-            position: Int,
-            name: String,
-            min: Int?,
-            max: Int?,
-            channel: String,
-            messages: List<String>,
-        ) {
-            val values = ContentValues().apply {
-                put("position", position)
-                put("enabled", 1)
-                put("name", name)
-                if (min != null) put("attempt_min", min) else putNull("attempt_min")
-                if (max != null) put("attempt_max", max) else putNull("attempt_max")
-                put("contact_filter", "any")
-                put("channel", channel)
-            }
-            val id = db.insert("rules", null, values)
-            messages.forEachIndexed { index, body ->
-                db.insert("rule_messages", null, ContentValues().apply {
-                    put("rule_id", id)
-                    put("position", index)
-                    put("body", body)
-                })
-            }
-        }
-
-        rule(0, "First call", 1, 1, CHANNEL_SMS,
-            listOf("Sorry, I can't take calls right now. I'll get back to you shortly."))
-        rule(1, "Second call", 2, 2, CHANNEL_SMS,
-            listOf("Still tied up — is it urgent? Text me here and I'll read it."))
-        rule(2, "Third call onwards", 3, null, CHANNEL_SMS,
-            listOf("Looks urgent. I'll call you back within 15 minutes."))
-
+        val defaultMessage = "Sorry, I missed your call. I'll get back to you shortly."
         val defaults = mapOf(
             Settings.MASTER_ENABLED to "1",
-            Settings.DEFAULT_DELAY_SECONDS to "60",
+            Settings.DEFAULT_DELAY_SECONDS to "0",
+            Settings.DEFAULT_SMS_MESSAGE to defaultMessage,
+            Settings.DEFAULT_SMS_ENABLED to "1",
             Settings.COUNTER_RESET_MODE to Settings.RESET_ON_ANSWERED,
             Settings.QUIET_ENABLED to "0",
             Settings.QUIET_START to "1380",
             Settings.QUIET_END to "480",
             Settings.DAILY_SUMMARY_ENABLED to "1",
             Settings.DAILY_SUMMARY_MINUTE to "1260",
-            Settings.THEME to Settings.THEME_SYSTEM,
+            Settings.THEME to Settings.THEME_DARK,
             Settings.WHATSAPP_MODE to Settings.WA_MODE_BRIDGE,
             Settings.BRIDGE_URL to "https://ctm.ubermensch.cc",
             Settings.DEFAULT_COUNTRY_CODE to "90",
@@ -212,6 +260,7 @@ class Db private constructor(context: Context) :
                 put("value", value)
             })
         }
+        seedDefaultTemplatesIfEmpty(db, defaultMessage)
     }
 
     // ---- small helpers used across the native layer -------------------------------

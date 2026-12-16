@@ -93,15 +93,16 @@ class WhatsAppAutomationService : AccessibilityService() {
             return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
         }
 
-        fun isWhatsAppInstalled(context: Context): Boolean = WHATSAPP_PACKAGES.any { pkg ->
+        fun installedPackage(context: Context): String? = WHATSAPP_PACKAGES.firstOrNull { pkg ->
             runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
         }
 
+        fun isWhatsAppInstalled(context: Context): Boolean = installedPackage(context) != null
+
         /** Blocking; throws with a readable reason so the failure notification can quote it. */
         fun send(context: Context, toE164: String, body: String) {
-            if (!isWhatsAppInstalled(context)) {
-                throw IllegalStateException("WhatsApp is not installed on this phone")
-            }
+            val waPackage = installedPackage(context)
+                ?: throw IllegalStateException("WhatsApp is not installed on this phone")
             if (!isEnabled(context)) {
                 throw IllegalStateException("on-device WhatsApp delivery needs the accessibility service enabled")
             }
@@ -113,7 +114,7 @@ class WhatsAppAutomationService : AccessibilityService() {
                 data = Uri.parse(
                     "https://api.whatsapp.com/send?phone=$toE164&text=${Uri.encode(body)}"
                 )
-                setPackage("com.whatsapp")
+                setPackage(waPackage)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
 

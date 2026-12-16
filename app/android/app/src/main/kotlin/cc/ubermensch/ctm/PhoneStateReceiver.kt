@@ -76,9 +76,14 @@ class PhoneStateReceiver : BroadcastReceiver() {
         val callId = db.writableDatabase.insert("missed_calls", null, values)
         db.logHealth("missed_recorded", e164)
 
-        val delaySeconds = Settings.int(context, Settings.DEFAULT_DELAY_SECONDS, 60)
-        AlarmScheduler.scheduleDispatch(context, callId, delaySeconds * 1000L)
-        Log.i(TAG, "missed call #$callId recorded, dispatch in ${delaySeconds}s")
+        val delaySeconds = Settings.int(context, Settings.DEFAULT_DELAY_SECONDS, 0)
+        if (delaySeconds <= 0) {
+            WatchdogService.dispatch(context, callId)
+            Log.i(TAG, "missed call #$callId recorded, dispatching immediately")
+        } else {
+            AlarmScheduler.scheduleDispatch(context, callId, delaySeconds * 1000L)
+            Log.i(TAG, "missed call #$callId recorded, dispatch in ${delaySeconds}s")
+        }
     }
 
     companion object {

@@ -106,7 +106,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
             InsetTile(
               title: 'Accessibility service',
               subtitle: status.accessibilityEnabled
-                  ? 'Autoreply can tap Send for you'
+                  ? 'ReplyX can tap Send for you'
                   : 'Tap to enable in Android settings',
               leading: GlyphBadge(
                 icon: CupertinoIcons.hand_draw_fill,
@@ -167,7 +167,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
               onPressed: () => _run(() async {
                 final updated = await Native.bridgeRegister(
                   _inviteController.text.trim(),
-                  'Autoreply phone',
+                  'ReplyX phone',
                 );
                 if (mounted) AppScope.of(context).adopt(updated);
               }),

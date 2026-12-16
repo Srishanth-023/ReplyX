@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 
+import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -29,6 +30,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     try {
       final rules = await Native.rules();
       if (!mounted) return;
+      AppScope.of(context).adoptRules(rules);
       setState(() {
         _rules = rules;
         _error = null;
@@ -183,7 +185,10 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       final saved = await Native.reorderRules(
         reordered.map((r) => r.id!).toList(),
       );
-      if (mounted) setState(() => _rules = saved);
+      if (mounted) {
+        AppScope.of(context).adoptRules(saved);
+        setState(() => _rules = saved);
+      }
     } catch (e) {
       if (mounted) await showError(context, e);
       await _load();

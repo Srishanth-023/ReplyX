@@ -1,20 +1,20 @@
 import 'package:flutter/cupertino.dart';
 
-/// The visual vocabulary: iOS grouped-table semantics, resolved for light and dark.
-///
-/// Flutter's Cupertino library gives us the controls but not the surface colours a
-/// Settings-style app needs, so the handful that matter are defined once here rather
-/// than being guessed at in each screen.
+/// ReplyX visual system: obsidian black (#02030A) as the primary canvas with
+/// crisp white (#F0F1F4) for foreground typography, controls, and primary actions.
 class AppColors {
   const AppColors({
     required this.background,
     required this.card,
     required this.cardPressed,
+    required this.border,
     required this.label,
     required this.secondaryLabel,
     required this.tertiaryLabel,
     required this.separator,
     required this.tint,
+    required this.onTint,
+    required this.switchOffTrack,
     required this.success,
     required this.warning,
     required this.danger,
@@ -24,44 +24,56 @@ class AppColors {
   final Color background;
   final Color card;
   final Color cardPressed;
+  final Color border;
   final Color label;
   final Color secondaryLabel;
   final Color tertiaryLabel;
   final Color separator;
   final Color tint;
+  final Color onTint;
+  final Color switchOffTrack;
   final Color success;
   final Color warning;
   final Color danger;
   final Color fill;
 
-  static const AppColors light = AppColors(
-    background: Color(0xFFF2F2F7),
-    card: Color(0xFFFFFFFF),
-    cardPressed: Color(0xFFE5E5EA),
-    label: Color(0xFF1C1C1E),
-    secondaryLabel: Color(0xFF8E8E93),
-    tertiaryLabel: Color(0xFFC7C7CC),
-    separator: Color(0x333C3C43),
-    tint: Color(0xFF007AFF),
-    success: Color(0xFF34C759),
-    warning: Color(0xFFFF9500),
-    danger: Color(0xFFFF3B30),
-    fill: Color(0x1F767680),
-  );
+  static const Color obsidian = Color(0xFF02030A);
+  static const Color cloud = Color(0xFFF0F1F4);
 
   static const AppColors dark = AppColors(
-    background: Color(0xFF000000),
-    card: Color(0xFF1C1C1E),
-    cardPressed: Color(0xFF2C2C2E),
-    label: Color(0xFFF2F2F7),
-    secondaryLabel: Color(0xFF8E8E93),
-    tertiaryLabel: Color(0xFF48484A),
-    separator: Color(0x99545458),
-    tint: Color(0xFF0A84FF),
-    success: Color(0xFF30D158),
-    warning: Color(0xFFFF9F0A),
+    background: obsidian,
+    card: Color(0xFF0A0C15),
+    cardPressed: Color(0xFF141726),
+    border: Color(0xFF1A1E2E),
+    label: cloud,
+    secondaryLabel: Color(0xFF8C92A4),
+    tertiaryLabel: Color(0xFF4D5366),
+    separator: Color(0xFF1A1E2E),
+    tint: cloud,
+    onTint: obsidian,
+    switchOffTrack: Color(0xFF1C2030),
+    success: Color(0xFF32D74B),
+    warning: Color(0xFFFFB020),
     danger: Color(0xFFFF453A),
-    fill: Color(0x3D767680),
+    fill: Color(0xFF131624),
+  );
+
+  static const AppColors light = AppColors(
+    background: cloud,
+    card: Color(0xFFFFFFFF),
+    cardPressed: Color(0xFFE6E8EF),
+    border: Color(0xFFDCDFE8),
+    label: obsidian,
+    secondaryLabel: Color(0xFF5D6375),
+    tertiaryLabel: Color(0xFF9EA4B3),
+    separator: Color(0xFFE2E4EC),
+    tint: obsidian,
+    onTint: cloud,
+    switchOffTrack: Color(0xFFD0D4DF),
+    success: Color(0xFF1FA83A),
+    warning: Color(0xFFD98200),
+    danger: Color(0xFFD92B20),
+    fill: Color(0xFFE4E6EE),
   );
 
   static AppColors of(BuildContext context) =>
@@ -70,24 +82,24 @@ class AppColors {
 
 class AppText {
   static const TextStyle largeTitle =
-      TextStyle(fontSize: 34, fontWeight: FontWeight.w700, letterSpacing: -0.6, height: 1.1);
+      TextStyle(fontSize: 32, fontWeight: FontWeight.w700, letterSpacing: -0.7, height: 1.1);
   static const TextStyle title =
-      TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3);
+      TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.4);
   static const TextStyle headline =
       TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2);
-  static const TextStyle body = TextStyle(fontSize: 17, letterSpacing: -0.2, height: 1.35);
-  static const TextStyle callout = TextStyle(fontSize: 16, letterSpacing: -0.2);
-  static const TextStyle subhead = TextStyle(fontSize: 15, letterSpacing: -0.1);
+  static const TextStyle body = TextStyle(fontSize: 16, letterSpacing: -0.15, height: 1.38);
+  static const TextStyle callout = TextStyle(fontSize: 15, letterSpacing: -0.15);
+  static const TextStyle subhead = TextStyle(fontSize: 14.5, letterSpacing: -0.1);
   static const TextStyle footnote = TextStyle(fontSize: 13, height: 1.35);
   static const TextStyle caption = TextStyle(fontSize: 12);
   static const TextStyle sectionHeader = TextStyle(
-    fontSize: 13,
-    fontWeight: FontWeight.w400,
-    letterSpacing: 0.4,
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.7,
   );
 }
 
-/// The one place that decides which brightness the app runs at.
+/// Resolves theme brightness from user preference (`dark` by default).
 CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
   final brightness = switch (preference) {
     'light' => Brightness.light,
@@ -99,21 +111,20 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
   return CupertinoThemeData(
     brightness: brightness,
     primaryColor: colors.tint,
+    primaryContrastingColor: colors.onTint,
     scaffoldBackgroundColor: colors.background,
-    barBackgroundColor: brightness == Brightness.dark
-        ? const Color(0xF01C1C1E)
-        : const Color(0xF0F9F9F9),
+    barBackgroundColor: colors.background.withValues(alpha: 0.94),
     textTheme: CupertinoTextThemeData(
       primaryColor: colors.tint,
       textStyle: AppText.body.copyWith(color: colors.label),
       navTitleTextStyle: AppText.headline.copyWith(color: colors.label),
       navLargeTitleTextStyle: AppText.largeTitle.copyWith(color: colors.label),
+      actionTextStyle: AppText.body.copyWith(color: colors.tint, fontWeight: FontWeight.w600),
     ),
   );
 }
 
-/// Clock helpers used across the screens. Formatting a handful of dates does not justify
-/// pulling in `intl` and its locale data.
+/// Clock helpers used across the screens.
 class When {
   static String time(int epochMs) {
     final d = DateTime.fromMillisecondsSinceEpoch(epochMs);
@@ -159,6 +170,7 @@ class When {
   }
 
   static String duration(int seconds) {
+    if (seconds <= 0) return 'Immediate';
     if (seconds < 60) return '$seconds seconds';
     if (seconds % 60 == 0) {
       final m = seconds ~/ 60;

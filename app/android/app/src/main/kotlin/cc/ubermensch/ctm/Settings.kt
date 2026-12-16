@@ -6,6 +6,8 @@ import android.content.Context
 object Settings {
     const val MASTER_ENABLED = "master_enabled"
     const val DEFAULT_DELAY_SECONDS = "default_delay_seconds"
+    const val DEFAULT_SMS_MESSAGE = "default_sms_message"
+    const val DEFAULT_SMS_ENABLED = "default_sms_enabled"
     const val COUNTER_RESET_MODE = "counter_reset_mode"
     const val QUIET_ENABLED = "quiet_enabled"
     const val QUIET_START = "quiet_start"

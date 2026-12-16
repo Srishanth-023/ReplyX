@@ -3,19 +3,20 @@ import 'package:flutter/services.dart';
 
 import 'theme.dart';
 
-/// An iOS inset-grouped section: rounded card, optional header and footer, hairline
-/// separators that stop short of the leading edge the way the system does.
+/// A clean, high-contrast grouped section with crisp hairline borders.
 class InsetSection extends StatelessWidget {
   const InsetSection({
     super.key,
     required this.children,
     this.header,
+    this.headerTrailing,
     this.footer,
-    this.margin = const EdgeInsets.fromLTRB(16, 22, 16, 0),
+    this.margin = const EdgeInsets.fromLTRB(16, 20, 16, 0),
   });
 
   final List<Widget> children;
   final String? header;
+  final Widget? headerTrailing;
   final String? footer;
   final EdgeInsets margin;
 
@@ -30,10 +31,7 @@ class InsetSection extends StatelessWidget {
     for (var i = 0; i < children.length; i++) {
       rows.add(children[i]);
       if (i != children.length - 1) {
-        rows.add(Padding(
-          padding: const EdgeInsets.only(left: 16),
-          child: Container(height: 0.5, color: colors.separator),
-        ));
+        rows.add(Container(height: 0.8, color: colors.separator));
       }
     }
 
@@ -42,24 +40,34 @@ class InsetSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (header != null)
+          if (header != null || headerTrailing != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 7),
-              child: Text(
-                header!.toUpperCase(),
-                style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+              child: Row(
+                children: [
+                  if (header != null)
+                    Expanded(
+                      child: Text(
+                        header!.toUpperCase(),
+                        style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
+                      ),
+                    ),
+                  ?headerTrailing,
+                ],
               ),
             ),
-          DecoratedBox(
+          Container(
             decoration: BoxDecoration(
               color: colors.card,
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.border, width: 0.8),
             ),
+            clipBehavior: Clip.antiAlias,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
           ),
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 7, 16, 0),
+              padding: const EdgeInsets.fromLTRB(4, 7, 4, 0),
               child: Text(
                 footer!,
                 style: AppText.footnote.copyWith(color: colors.secondaryLabel),
@@ -84,6 +92,8 @@ class InsetTile extends StatefulWidget {
     this.showChevron = false,
     this.titleColor,
     this.dense = false,
+    this.maxTitleLines = 2,
+    this.maxSubtitleLines = 3,
   });
 
   final String title;
@@ -95,6 +105,8 @@ class InsetTile extends StatefulWidget {
   final bool showChevron;
   final Color? titleColor;
   final bool dense;
+  final int maxTitleLines;
+  final int maxSubtitleLines;
 
   @override
   State<InsetTile> createState() => _InsetTileState();
@@ -110,7 +122,7 @@ class _InsetTileState extends State<InsetTile> {
 
     final content = Container(
       color: _pressed ? colors.cardPressed : colors.card,
-      padding: EdgeInsets.symmetric(horizontal: 16, vertical: widget.dense ? 9 : 12),
+      padding: EdgeInsets.symmetric(horizontal: 16, vertical: widget.dense ? 10 : 13),
       child: Row(
         children: [
           if (widget.leading != null) ...[
@@ -123,12 +135,19 @@ class _InsetTileState extends State<InsetTile> {
               children: [
                 Text(
                   widget.title,
-                  style: AppText.body.copyWith(color: widget.titleColor ?? colors.label),
+                  maxLines: widget.maxTitleLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.body.copyWith(
+                    color: widget.titleColor ?? colors.label,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
                 if (widget.subtitle != null) ...[
                   const SizedBox(height: 2),
                   Text(
                     widget.subtitle!,
+                    maxLines: widget.maxSubtitleLines,
+                    overflow: TextOverflow.ellipsis,
                     style: AppText.footnote.copyWith(color: colors.secondaryLabel),
                   ),
                 ],
@@ -140,7 +159,7 @@ class _InsetTileState extends State<InsetTile> {
               padding: const EdgeInsets.only(left: 8),
               child: Text(
                 widget.value!,
-                style: AppText.body.copyWith(color: colors.secondaryLabel),
+                style: AppText.subhead.copyWith(color: colors.secondaryLabel),
               ),
             ),
           if (widget.trailing != null)
@@ -148,8 +167,7 @@ class _InsetTileState extends State<InsetTile> {
           if (widget.showChevron)
             Padding(
               padding: const EdgeInsets.only(left: 6),
-              child: Icon(CupertinoIcons.chevron_right,
-                  size: 15, color: colors.tertiaryLabel),
+              child: Icon(CupertinoIcons.chevron_right, size: 15, color: colors.tertiaryLabel),
             ),
         ],
       ),
@@ -168,7 +186,70 @@ class _InsetTileState extends State<InsetTile> {
   }
 }
 
-/// Small circular status light used on Home and in the pairing flow.
+/// High-contrast monochrome switch: #F0F1F4 track with #02030A thumb when ON (dark mode).
+class BrandSwitch extends StatelessWidget {
+  const BrandSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return CupertinoSwitch(
+      value: value,
+      activeTrackColor: colors.tint,
+      inactiveTrackColor: colors.switchOffTrack,
+      thumbColor: value ? colors.onTint : colors.label,
+      onChanged: onChanged,
+    );
+  }
+}
+
+/// Segmented control with crisp black-on-white active segment contrast.
+class BrandSegmentedControl<T extends Object> extends StatelessWidget {
+  const BrandSegmentedControl({
+    super.key,
+    required this.groupValue,
+    required this.onValueChanged,
+    required this.labels,
+  });
+
+  final T groupValue;
+  final ValueChanged<T?> onValueChanged;
+  final Map<T, String> labels;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return CupertinoSlidingSegmentedControl<T>(
+      groupValue: groupValue,
+      backgroundColor: colors.fill,
+      thumbColor: colors.tint,
+      onValueChanged: onValueChanged,
+      children: {
+        for (final entry in labels.entries)
+          entry.key: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+            child: Text(
+              entry.value,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: entry.key == groupValue ? FontWeight.w600 : FontWeight.w500,
+                color: entry.key == groupValue ? colors.onTint : colors.secondaryLabel,
+              ),
+            ),
+          ),
+      },
+    );
+  }
+}
+
+/// Small circular status dot.
 class StatusDot extends StatelessWidget {
   const StatusDot({super.key, required this.color, this.pulsing = false, this.size = 10});
 
@@ -218,7 +299,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
       );
 }
 
-/// One of the three counters on Home.
+/// Compact counter on Home.
 class StatTile extends StatelessWidget {
   const StatTile({
     super.key,
@@ -239,41 +320,65 @@ class StatTile extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Column(
-        children: [
-          Text(
-            '$value',
-            style: AppText.largeTitle.copyWith(
-              color: color ?? colors.label,
-              fontSize: 30,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Column(
+          children: [
+            Text(
+              '$value',
+              style: AppText.largeTitle.copyWith(
+                color: color ?? colors.label,
+                fontSize: 26,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(label, style: AppText.footnote.copyWith(color: colors.secondaryLabel)),
-        ],
+            const SizedBox(height: 2),
+            Text(label, style: AppText.caption.copyWith(color: colors.secondaryLabel)),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// A rounded glyph badge, the way iOS Settings marks each row.
+/// Monochrome icon tile container — clean, restrained, no rainbow clutter.
 class GlyphBadge extends StatelessWidget {
-  const GlyphBadge({super.key, required this.icon, required this.color, this.size = 29});
+  const GlyphBadge({
+    super.key,
+    required this.icon,
+    this.color,
+    this.size = 28,
+  });
 
   final IconData icon;
-  final Color color;
+  final Color? color;
   final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(7)),
-        child: Icon(icon, size: size * 0.6, color: const Color(0xFFFFFFFF)),
-      );
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final isSemantic = color != null && color != colors.tint && color != colors.label;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: isSemantic ? color!.withValues(alpha: 0.16) : colors.fill,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(
+          color: isSemantic ? color!.withValues(alpha: 0.35) : colors.border,
+          width: 0.8,
+        ),
+      ),
+      child: Icon(
+        icon,
+        size: size * 0.56,
+        color: isSemantic ? color : colors.label,
+      ),
+    );
+  }
 }
 
-/// Full-width filled button, matching the system's prominent action style.
+/// High-contrast primary button (#F0F1F4 with #02030A label in dark mode).
 class PrimaryButton extends StatelessWidget {
   const PrimaryButton({
     super.key,
@@ -291,19 +396,24 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final enabled = onPressed != null && !busy;
+    final bg = destructive ? colors.danger : colors.tint;
+    final fg = destructive ? const Color(0xFFFFFFFF) : colors.onTint;
+
     return SizedBox(
       width: double.infinity,
       child: CupertinoButton(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        borderRadius: BorderRadius.circular(12),
-        color: destructive ? colors.danger : colors.tint,
+        borderRadius: BorderRadius.circular(11),
+        color: bg,
+        disabledColor: colors.fill,
         onPressed: busy ? null : onPressed,
         child: busy
-            ? const CupertinoActivityIndicator(color: Color(0xFFFFFFFF))
+            ? CupertinoActivityIndicator(color: fg)
             : Text(
                 label,
                 style: AppText.body.copyWith(
-                  color: const Color(0xFFFFFFFF),
+                  color: enabled ? fg : colors.tertiaryLabel,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -312,7 +422,7 @@ class PrimaryButton extends StatelessWidget {
   }
 }
 
-/// Empty-state placeholder: a glyph, a line, and a reason.
+/// Empty-state placeholder.
 class EmptyState extends StatelessWidget {
   const EmptyState({super.key, required this.icon, required this.title, this.message});
 
@@ -324,12 +434,12 @@ class EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 64, 40, 40),
+      padding: const EdgeInsets.fromLTRB(36, 48, 36, 36),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 44, color: colors.tertiaryLabel),
-          const SizedBox(height: 14),
+          Icon(icon, size: 38, color: colors.tertiaryLabel),
+          const SizedBox(height: 12),
           Text(
             title,
             textAlign: TextAlign.center,
@@ -349,8 +459,6 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// Shows a failure in the house style. Native errors arrive as PlatformException, whose
-/// `message` is already a sentence written for the user by the Kotlin layer.
 Future<void> showError(BuildContext context, Object error, {String title = 'Something went wrong'}) {
   final message = switch (error) {
     PlatformException e => e.message ?? e.code,

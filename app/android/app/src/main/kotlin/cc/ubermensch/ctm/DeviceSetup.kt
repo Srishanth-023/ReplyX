@@ -141,7 +141,7 @@ object DeviceSetup {
                 "com.miui.powerkeeper.ui.HiddenAppsConfigActivity",
             )
         ).putExtra("package_name", context.packageName)
-            .putExtra("package_label", "Autoreply")
+            .putExtra("package_label", "ReplyX")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         return if (miui.resolveActivity(context.packageManager) != null) miui
@@ -160,7 +160,7 @@ object DeviceSetup {
                 .put(
                     "detail",
                     "MIUI blocks apps from starting themselves after a reboot. Without this, " +
-                        "Autoreply stops working the next time you restart your phone."
+                        "ReplyX stops working the next time you restart your phone."
                 )
         )
         steps.put(
@@ -170,7 +170,7 @@ object DeviceSetup {
                 .put(
                     "detail",
                     "MIUI's own battery policy kills background apps even when Android's is " +
-                        "already unrestricted. Choose \"No restrictions\" for Autoreply."
+                        "already unrestricted. Choose \"No restrictions\" for ReplyX."
                 )
         )
         steps.put(
@@ -179,7 +179,7 @@ object DeviceSetup {
                 .put("title", "Lock the app in Recents")
                 .put(
                     "detail",
-                    "Open Recents, swipe down on the Autoreply card and tap the padlock. " +
+                    "Open Recents, swipe down on the ReplyX card and tap the padlock. " +
                         "This stops \"clear all\" from killing the call watcher."
                 )
                 .put("manualOnly", true)

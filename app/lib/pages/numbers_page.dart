@@ -58,22 +58,13 @@ class _NumbersPageState extends State<NumbersPage> {
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                        child: CupertinoSlidingSegmentedControl<String>(
+                        child: BrandSegmentedControl<String>(
                           groupValue: status.listMode,
                           onValueChanged: (v) => v == null ? null : app.set('list_mode', v),
-                          children: const {
-                            'off': Padding(
-                              padding: EdgeInsets.symmetric(vertical: 6),
-                              child: Text('Off', style: TextStyle(fontSize: 13)),
-                            ),
-                            'blocklist': Padding(
-                              padding: EdgeInsets.symmetric(vertical: 6),
-                              child: Text('Block these', style: TextStyle(fontSize: 13)),
-                            ),
-                            'allowlist': Padding(
-                              padding: EdgeInsets.symmetric(vertical: 6),
-                              child: Text('Only these', style: TextStyle(fontSize: 13)),
-                            ),
+                          labels: const {
+                            'off': 'Off',
+                            'blocklist': 'Block these',
+                            'allowlist': 'Only these',
                           },
                         ),
                       ),

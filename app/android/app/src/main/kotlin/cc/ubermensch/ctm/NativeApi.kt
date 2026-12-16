@@ -48,6 +48,17 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 )
                 JSONObject().put("rules", rules())
             }
+            "toggleRule" -> reply(result) {
+                val id = call.argument<Int>("id")!!.toLong()
+                val enabled = if (call.argument<Boolean>("enabled") == true) 1 else 0
+                Db.get(context).writableDatabase.update(
+                    "rules",
+                    ContentValues().apply { put("enabled", enabled) },
+                    "id = ?",
+                    arrayOf(id.toString()),
+                )
+                JSONObject().put("rules", rules())
+            }
             "reorderRules" -> reply(result) {
                 val ids = call.argument<List<Int>>("ids")!!
                 val db = Db.get(context).writableDatabase
@@ -61,6 +72,22 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     db.endTransaction()
                 }
                 JSONObject().put("rules", rules())
+            }
+
+            // ---- templates --------------------------------------------------------
+            "getTemplates" -> reply(result) { JSONObject().put("templates", templates()) }
+            "saveTemplate" -> reply(result) {
+                val id = saveTemplate(
+                    id = call.argument<Int>("id")?.toLong(),
+                    body = call.argument<String>("body")!!,
+                )
+                JSONObject().put("id", id).put("templates", templates())
+            }
+            "deleteTemplate" -> reply(result) {
+                Db.get(context).writableDatabase.delete(
+                    "message_templates", "id = ?", arrayOf(call.argument<Int>("id")!!.toString())
+                )
+                JSONObject().put("templates", templates())
             }
 
             // ---- history ----------------------------------------------------------
@@ -203,7 +230,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 val to = PhoneNumbers.toE164(
                     call.argument<String>("to"), Settings.countryCode(context)
                 ) ?: throw IllegalArgumentException("That does not look like a phone number")
-                val text = call.argument<String>("text") ?: "Test from Autoreply."
+                val text = call.argument<String>("text") ?: "Test from ReplyX."
                 testSend(channel, to, text)
                 JSONObject().put("ok", true)
             }
@@ -317,6 +344,43 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             db.endTransaction()
         }
         return id
+    }
+
+    private fun templates(): JSONArray {
+        val out = JSONArray()
+        Db.get(context).readableDatabase
+            .rawQuery("SELECT * FROM message_templates ORDER BY id DESC", null)
+            .use { c ->
+                while (c.moveToNext()) {
+                    out.put(
+                        JSONObject()
+                            .put("id", c.long("id"))
+                            .put("body", c.str("body"))
+                            .put("createdAt", c.long("created_at"))
+                    )
+                }
+            }
+        return out
+    }
+
+    private fun saveTemplate(id: Long?, body: String): Long {
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) throw IllegalArgumentException("Template message cannot be empty")
+        val db = Db.get(context).writableDatabase
+        return if (id == null || id <= 0L) {
+            db.insert("message_templates", null, ContentValues().apply {
+                put("body", trimmed)
+                put("created_at", System.currentTimeMillis())
+            })
+        } else {
+            db.update(
+                "message_templates",
+                ContentValues().apply { put("body", trimmed) },
+                "id = ?",
+                arrayOf(id.toString()),
+            )
+            id
+        }
     }
 
     private fun logEntries(

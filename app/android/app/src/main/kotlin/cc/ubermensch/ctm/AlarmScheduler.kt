@@ -112,7 +112,7 @@ object AlarmScheduler {
 
         val db = Db.get(context)
         val now = System.currentTimeMillis()
-        val delayMs = Settings.int(context, Settings.DEFAULT_DELAY_SECONDS, 60) * 1000L
+        val delayMs = Settings.int(context, Settings.DEFAULT_DELAY_SECONDS, 0) * 1000L
         db.readableDatabase.rawQuery(
             "SELECT id, occurred_at FROM missed_calls WHERE state = ?",
             arrayOf(Db.STATE_SCHEDULED),

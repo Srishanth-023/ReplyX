@@ -49,7 +49,10 @@ object RuleEngine {
         }
     }
 
-    /** The first enabled rule whose conditions all hold, or null when none apply. */
+    /**
+     * The first enabled rule whose conditions all hold, prioritizing scheduled time-windowed
+     * rules over untimed rules, and finally falling back to the Default SMS message if enabled.
+     */
     fun match(context: Context, e164: String, attemptIndex: Int, at: Long): MatchedRule? {
         val known = Contacts.isKnown(context, e164)
         val minuteOfDay = Calendar.getInstance().apply { timeInMillis = at }.let {
@@ -58,7 +61,13 @@ object RuleEngine {
 
         val db = Db.get(context)
         db.readableDatabase.rawQuery(
-            "SELECT * FROM rules WHERE enabled = 1 ORDER BY position ASC, id ASC",
+            """
+            SELECT * FROM rules
+            WHERE enabled = 1
+            ORDER BY CASE WHEN time_start IS NOT NULL AND time_end IS NOT NULL THEN 0 ELSE 1 END ASC,
+                     position ASC,
+                     id ASC
+            """.trimIndent(),
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -77,12 +86,27 @@ object RuleEngine {
                 }
 
                 val id = c.long("id")
+                val messages = messagesFor(context, id)
+                if (messages.isEmpty()) continue
                 return MatchedRule(
                     id = id,
                     name = c.str("name", "Rule $id"),
                     channel = c.str("channel", Db.CHANNEL_SMS),
-                    messages = messagesFor(context, id),
+                    messages = messages,
                     delaySeconds = c.intOrNull("delay_seconds"),
+                )
+            }
+        }
+
+        if (Settings.bool(context, Settings.DEFAULT_SMS_ENABLED, true)) {
+            val defaultBody = Settings.str(context, Settings.DEFAULT_SMS_MESSAGE, "").trim()
+            if (defaultBody.isNotEmpty()) {
+                return MatchedRule(
+                    id = 0L,
+                    name = "Default SMS",
+                    channel = Db.CHANNEL_SMS,
+                    messages = listOf(defaultBody),
+                    delaySeconds = null,
                 )
             }
         }

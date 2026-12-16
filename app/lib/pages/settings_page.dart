@@ -4,9 +4,9 @@ import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'configuration_page.dart';
 import 'numbers_page.dart';
 import 'setup_page.dart';
-import 'whatsapp_link_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -52,10 +52,9 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 _appearance(app, status, colors),
                 _timing(app, status, colors),
-                _counter(app, status, colors),
+                _advancedRules(colors),
                 _quietHours(app, status, colors),
                 _dailySummary(app, status, colors),
-                _delivery(app, status, colors),
                 if (_sims.length > 1) _simSection(app, status, colors),
                 _filters(status, colors),
                 _phoneSetup(status, colors),
@@ -78,23 +77,29 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: CupertinoSlidingSegmentedControl<String>(
+            child: BrandSegmentedControl<String>(
               groupValue: status.theme,
               onValueChanged: (v) => v == null ? null : app.set('theme', v),
-              children: const {
-                'system': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('System', style: TextStyle(fontSize: 13)),
-                ),
-                'light': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('Light', style: TextStyle(fontSize: 13)),
-                ),
-                'dark': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('Dark', style: TextStyle(fontSize: 13)),
-                ),
+              labels: const {
+                'dark': 'Dark',
+                'light': 'Light',
+                'system': 'System',
               },
+            ),
+          ),
+        ],
+      );
+
+  Widget _advancedRules(AppColors colors) => InsetSection(
+        header: 'Rules',
+        footer: 'Optional attempt-count or contact-specific rules. Timed SMS and Default SMS on Home work automatically.',
+        children: [
+          InsetTile(
+            title: 'Advanced rules',
+            leading: const GlyphBadge(icon: CupertinoIcons.slider_horizontal_3),
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(builder: (_) => const ConfigurationPage()),
             ),
           ),
         ],
@@ -114,8 +119,15 @@ class _SettingsPageState extends State<SettingsPage> {
             showChevron: true,
             onTap: () => _pickFromList(
               title: 'Wait before replying',
-              options: const [30, 60, 120, 300, 600],
-              labels: const ['30 seconds', '1 minute', '2 minutes', '5 minutes', '10 minutes'],
+              options: const [0, 30, 60, 120, 300, 600],
+              labels: const [
+                'Immediate',
+                '30 seconds',
+                '1 minute',
+                '2 minutes',
+                '5 minutes',
+                '10 minutes',
+              ],
               current: status.delaySeconds,
               onPicked: (v) => app.set('default_delay_seconds', '$v'),
             ),
@@ -139,47 +151,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       );
 
-  // ---- counter ----------------------------------------------------------------------
-
-  Widget _counter(AppController app, AppStatus status, AppColors colors) {
-    const options = ['answered', '6h', '12h', '24h', '7d', 'never'];
-    const labels = [
-      'When we talk',
-      'After 6 hours',
-      'After 12 hours',
-      'After 24 hours',
-      'After 7 days',
-      'Never',
-    ];
-    final label = labels[options.indexOf(status.counterResetMode).clamp(0, labels.length - 1)];
-
-    return InsetSection(
-      header: 'Call counter',
-      footer: switch (status.counterResetMode) {
-        'answered' =>
-          'The count resets once you actually speak. Someone you spoke to this morning '
-              'starts again at call #1 tonight.',
-        'never' => 'Counts every missed call from that number, forever.',
-        _ => 'The count resets after the chosen amount of time with no contact.',
-      },
-      children: [
-        InsetTile(
-          title: 'Reset the count',
-          value: label,
-          leading: GlyphBadge(icon: CupertinoIcons.number, color: colors.tint),
-          showChevron: true,
-          onTap: () => _pickFromList<String>(
-            title: 'Reset the count',
-            options: options,
-            labels: labels,
-            current: status.counterResetMode,
-            onPicked: (v) => app.set('counter_reset_mode', v),
-          ),
-        ),
-      ],
-    );
-  }
-
   // ---- quiet hours -------------------------------------------------------------------
 
   Widget _quietHours(AppController app, AppStatus status, AppColors colors) => InsetSection(
@@ -192,7 +163,7 @@ class _SettingsPageState extends State<SettingsPage> {
           InsetTile(
             title: 'Stay silent overnight',
             leading: GlyphBadge(icon: CupertinoIcons.moon_fill, color: colors.tint),
-            trailing: CupertinoSwitch(
+            trailing: BrandSwitch(
               value: status.quietEnabled,
               onChanged: (v) => app.set('quiet_enabled', v ? '1' : '0'),
             ),
@@ -232,7 +203,7 @@ class _SettingsPageState extends State<SettingsPage> {
           InsetTile(
             title: 'Send a daily summary',
             leading: GlyphBadge(icon: CupertinoIcons.bell_fill, color: colors.tint),
-            trailing: CupertinoSwitch(
+            trailing: BrandSwitch(
               value: status.dailySummaryEnabled,
               onChanged: (v) => app.set('daily_summary_enabled', v ? '1' : '0'),
             ),
@@ -249,55 +220,6 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
         ],
       );
-
-  // ---- delivery ----------------------------------------------------------------------
-
-  Widget _delivery(AppController app, AppStatus status, AppColors colors) {
-    final bridge = status.whatsappMode == 'bridge';
-    return InsetSection(
-      header: 'WhatsApp delivery',
-      footer: bridge
-          ? 'Messages are sent by the server, silently, even with the phone locked. '
-              'Nothing appears on screen.'
-          : 'Opens WhatsApp on this phone and taps send for you. Needs the screen unlocked, '
-              'and you will see it happen.',
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: CupertinoSlidingSegmentedControl<String>(
-            groupValue: status.whatsappMode,
-            onValueChanged: (v) => v == null ? null : app.set('whatsapp_mode', v),
-            children: const {
-              'bridge': Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: Text('Server bridge', style: TextStyle(fontSize: 13)),
-              ),
-              'device': Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: Text('On this phone', style: TextStyle(fontSize: 13)),
-              ),
-            },
-          ),
-        ),
-        InsetTile(
-          title: bridge ? 'WhatsApp link' : 'Accessibility service',
-          subtitle: bridge
-              ? (status.bridgeLinked ? 'Linked' : 'Not linked yet')
-              : (status.accessibilityEnabled ? 'Enabled' : 'Not enabled'),
-          leading: GlyphBadge(
-            icon: CupertinoIcons.link,
-            color: (bridge ? status.bridgeLinked : status.accessibilityEnabled)
-                ? colors.success
-                : colors.secondaryLabel,
-          ),
-          showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const WhatsAppLinkPage()),
-          ),
-        ),
-      ],
-    );
-  }
 
   // ---- SIM ----------------------------------------------------------------------------
 
@@ -399,8 +321,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _showTestSheet() async {
     final numberController = TextEditingController();
     final textController =
-        TextEditingController(text: 'Test from Autoreply. Everything is working.');
-    var channel = 'sms';
+        TextEditingController(text: 'Test from ReplyX. Everything is working.');
     var sending = false;
 
     await showCupertinoModalPopup<void>(
@@ -411,7 +332,8 @@ class _SettingsPageState extends State<SettingsPage> {
           return Container(
             decoration: BoxDecoration(
               color: colors.background,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+              border: Border(top: BorderSide(color: colors.border, width: 0.8)),
             ),
             padding: EdgeInsets.only(
               bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
@@ -422,34 +344,18 @@ class _SettingsPageState extends State<SettingsPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const SizedBox(height: 14),
-                  Text('Send a test',
+                  Text('Send a test SMS',
                       style: AppText.headline.copyWith(color: colors.label)),
                   InsetSection(
                     margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                        child: CupertinoSlidingSegmentedControl<String>(
-                          groupValue: channel,
-                          onValueChanged: (v) =>
-                              setSheetState(() => channel = v ?? 'sms'),
-                          children: const {
-                            'sms': Padding(
-                              padding: EdgeInsets.symmetric(vertical: 6),
-                              child: Text('Message', style: TextStyle(fontSize: 13)),
-                            ),
-                            'whatsapp': Padding(
-                              padding: EdgeInsets.symmetric(vertical: 6),
-                              child: Text('WhatsApp', style: TextStyle(fontSize: 13)),
-                            ),
-                          },
-                        ),
-                      ),
-                      Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: CupertinoTextField.borderless(
                           controller: numberController,
                           placeholder: 'Phone number',
+                          placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
+                          style: AppText.body.copyWith(color: colors.label),
                           keyboardType: TextInputType.phone,
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
@@ -459,6 +365,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         child: CupertinoTextField.borderless(
                           controller: textController,
                           placeholder: 'Message',
+                          placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
+                          style: AppText.body.copyWith(color: colors.label),
                           maxLines: 3,
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
@@ -474,7 +382,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         setSheetState(() => sending = true);
                         try {
                           await Native.testSend(
-                            channel: channel,
+                            channel: 'sms',
                             to: numberController.text,
                             text: textController.text,
                           );
@@ -527,42 +435,24 @@ class _SettingsPageState extends State<SettingsPage> {
             header: 'About',
             children: [
               InsetTile(
-                title: 'Autoreply',
+                title: 'ReplyX',
                 value: 'Version ${status.appVersion}',
                 leading: ClipRRect(
                   borderRadius: BorderRadius.circular(7),
                   child: Image.asset('assets/brand/icon_256.png', width: 29, height: 29),
                 ),
               ),
-              InsetTile(
-                title: 'Bridge',
-                value: Uri.parse(status.bridgeUrl).host,
-                leading: GlyphBadge(
-                  icon: CupertinoIcons.cloud_fill,
-                  color: status.bridgeLinked ? colors.success : colors.secondaryLabel,
-                ),
-              ),
             ],
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
-            child: Column(
-              children: [
-                Text(
-                  'Qiyas CC',
-                  style: AppText.subhead.copyWith(
-                    color: colors.secondaryLabel,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Designed and built by Qiyas CC.\nctm.ubermensch.cc',
-                  textAlign: TextAlign.center,
-                  style: AppText.caption.copyWith(color: colors.tertiaryLabel, height: 1.5),
-                ),
-              ],
+            child: Text(
+              'Built by Arunaw Rishe M and Srishanth PM.',
+              textAlign: TextAlign.center,
+              style: AppText.footnote.copyWith(
+                color: colors.secondaryLabel,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],

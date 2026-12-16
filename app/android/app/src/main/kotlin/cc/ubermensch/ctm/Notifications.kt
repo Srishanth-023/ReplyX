@@ -79,7 +79,7 @@ object Notifications {
     fun watchdog(context: Context, summary: String): Notification =
         Notification.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_stat_autoreply)
-            .setContentTitle("Autoreply is watching for calls")
+            .setContentTitle("ReplyX is watching for calls")
             .setContentText(summary)
             .setOngoing(true)
             .setShowWhen(false)
@@ -96,7 +96,7 @@ object Notifications {
         if (!canPost(context)) return
         val notification = Notification.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_autoreply)
-            .setContentTitle("Auto-reply not sent")
+            .setContentTitle("ReplyX could not send")
             .setContentText(message)
             .setStyle(Notification.BigTextStyle().bigText(message))
             .setAutoCancel(true)

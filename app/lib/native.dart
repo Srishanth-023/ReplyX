@@ -68,6 +68,28 @@ class Native {
     return (json['rules'] as List).map((e) => Rule.fromJson(e)).toList();
   }
 
+  static Future<List<Rule>> toggleRule(int id, bool enabled) async {
+    final json = await _call('toggleRule', {'id': id, 'enabled': enabled});
+    return (json['rules'] as List).map((e) => Rule.fromJson(e)).toList();
+  }
+
+  // ---- templates ----------------------------------------------------------------
+
+  static Future<List<MessageTemplate>> templates() async {
+    final json = await _call('getTemplates');
+    return (json['templates'] as List).map((e) => MessageTemplate.fromJson(e)).toList();
+  }
+
+  static Future<List<MessageTemplate>> saveTemplate({int? id, required String body}) async {
+    final json = await _call('saveTemplate', {'id': id, 'body': body});
+    return (json['templates'] as List).map((e) => MessageTemplate.fromJson(e)).toList();
+  }
+
+  static Future<List<MessageTemplate>> deleteTemplate(int id) async {
+    final json = await _call('deleteTemplate', {'id': id});
+    return (json['templates'] as List).map((e) => MessageTemplate.fromJson(e)).toList();
+  }
+
   static Future<List<Rule>> reorderRules(List<int> ids) async {
     final json = await _call('reorderRules', {'ids': ids});
     return (json['rules'] as List).map((e) => Rule.fromJson(e)).toList();
@@ -219,8 +241,10 @@ class AppStatus {
       );
 
   bool get masterEnabled => settings['master_enabled'] == '1';
-  String get theme => settings['theme'] ?? 'system';
-  int get delaySeconds => int.tryParse(settings['default_delay_seconds'] ?? '60') ?? 60;
+  String get theme => settings['theme'] ?? 'dark';
+  String get defaultSmsMessage => settings['default_sms_message'] ?? '';
+  bool get defaultSmsEnabled => settings['default_sms_enabled'] != '0';
+  int get delaySeconds => int.tryParse(settings['default_delay_seconds'] ?? '0') ?? 0;
   String get counterResetMode => settings['counter_reset_mode'] ?? 'answered';
   String get whatsappMode => settings['whatsapp_mode'] ?? 'bridge';
   bool get quietEnabled => settings['quiet_enabled'] == '1';
@@ -372,6 +396,17 @@ class Rule {
 
   static const Object _unset = Object();
 
+  bool get isTimeRule => timeStart != null && timeEnd != null;
+
+  bool isActiveAt(DateTime at) {
+    if (!enabled || !isTimeRule) return false;
+    final start = timeStart!;
+    final end = timeEnd!;
+    final minute = at.hour * 60 + at.minute;
+    if (start == end) return false;
+    return start < end ? (minute >= start && minute < end) : (minute >= start || minute < end);
+  }
+
   /// "1st call", "3rd call onwards", "any call" — the condition in plain English.
   String get attemptLabel {
     if (attemptMin == null && attemptMax == null) return 'Any call';
@@ -389,6 +424,24 @@ class Rule {
     if (n >= 11 && n <= 13) return '${n}th';
     return switch (n % 10) { 1 => '${n}st', 2 => '${n}nd', 3 => '${n}rd', _ => '${n}th' };
   }
+}
+
+class MessageTemplate {
+  const MessageTemplate({
+    required this.id,
+    required this.body,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String body;
+  final int createdAt;
+
+  factory MessageTemplate.fromJson(Map<String, dynamic> json) => MessageTemplate(
+        id: json['id'] as int,
+        body: json['body'] as String? ?? '',
+        createdAt: json['createdAt'] as int? ?? 0,
+      );
 }
 
 class LogEntry {

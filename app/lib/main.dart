@@ -1,33 +1,43 @@
 import 'package:flutter/cupertino.dart';
 
 import 'native.dart';
-import 'pages/configuration_page.dart';
 import 'pages/detail_page.dart';
 import 'pages/home_page.dart';
 import 'pages/log_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/setup_page.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const AutoreplyApp());
+  runApp(const ReplyXApp());
 }
 
-/// Shared app state. Small enough that a ChangeNotifier beats a state-management
-/// package — the native layer is the source of truth and this just caches its answer.
+/// Shared app state. The native Kotlin layer owns the database; this caches its state.
 class AppController extends ChangeNotifier {
   AppStatus? _status;
+  List<Rule> _rules = const [];
+  List<MessageTemplate> _templates = const [];
   Object? _error;
   bool _loading = true;
 
   AppStatus? get status => _status;
+  List<Rule> get rules => _rules;
+  List<MessageTemplate> get templates => _templates;
   Object? get error => _error;
   bool get loading => _loading;
 
   Future<void> refresh() async {
     try {
-      _status = await Native.status();
+      final results = await Future.wait([
+        Native.status(),
+        Native.rules(),
+        Native.templates(),
+      ]);
+      _status = results[0] as AppStatus;
+      _rules = results[1] as List<Rule>;
+      _templates = results[2] as List<MessageTemplate>;
       _error = null;
     } catch (e) {
       _error = e;
@@ -37,8 +47,21 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// Applies a setting and adopts the status the native layer hands back, so any
-  /// side effect it triggered is reflected immediately.
+  Future<void> refreshRules() async {
+    _rules = await Native.rules();
+    notifyListeners();
+  }
+
+  void adoptRules(List<Rule> rules) {
+    _rules = rules;
+    notifyListeners();
+  }
+
+  void adoptTemplates(List<MessageTemplate> templates) {
+    _templates = templates;
+    notifyListeners();
+  }
+
   Future<void> set(String key, String value) async {
     _status = await Native.setSetting(key, value);
     notifyListeners();
@@ -57,14 +80,14 @@ class AppScope extends InheritedNotifier<AppController> {
       context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }
 
-class AutoreplyApp extends StatefulWidget {
-  const AutoreplyApp({super.key});
+class ReplyXApp extends StatefulWidget {
+  const ReplyXApp({super.key});
 
   @override
-  State<AutoreplyApp> createState() => _AutoreplyAppState();
+  State<ReplyXApp> createState() => _ReplyXAppState();
 }
 
-class _AutoreplyAppState extends State<AutoreplyApp> with WidgetsBindingObserver {
+class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
   final AppController _controller = AppController();
   final GlobalKey<_RootTabsState> _tabsKey = GlobalKey<_RootTabsState>();
   String? _pendingRoute;
@@ -87,7 +110,6 @@ class _AutoreplyAppState extends State<AutoreplyApp> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Coming back from a system settings page or the call screen: re-read everything.
     if (state == AppLifecycleState.resumed) _controller.refresh();
   }
 
@@ -116,11 +138,11 @@ class _AutoreplyAppState extends State<AutoreplyApp> with WidgetsBindingObserver
         builder: (context, _) {
           final status = _controller.status;
           final platformBrightness = MediaQuery.maybePlatformBrightnessOf(context) ??
-              Brightness.light;
-          final theme = appTheme(status?.theme ?? 'system', platformBrightness);
+              Brightness.dark;
+          final theme = appTheme(status?.theme ?? 'dark', platformBrightness);
 
           return CupertinoApp(
-            title: 'Autoreply',
+            title: 'ReplyX',
             debugShowCheckedModeBanner: false,
             theme: theme,
             home: Builder(
@@ -172,9 +194,9 @@ class _StartupFailure extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(CupertinoIcons.exclamationmark_triangle, size: 44, color: colors.warning),
+              Icon(CupertinoIcons.exclamationmark_triangle, size: 42, color: colors.warning),
               const SizedBox(height: 14),
-              Text('Autoreply could not start',
+              Text('ReplyX could not start',
                   style: AppText.headline.copyWith(color: colors.label)),
               const SizedBox(height: 6),
               Text(
@@ -183,7 +205,7 @@ class _StartupFailure extends StatelessWidget {
                 style: AppText.footnote.copyWith(color: colors.secondaryLabel),
               ),
               const SizedBox(height: 20),
-              CupertinoButton.filled(onPressed: onRetry, child: const Text('Try again')),
+              PrimaryButton(label: 'Try again', onPressed: onRetry),
             ],
           ),
         ),
@@ -192,7 +214,7 @@ class _StartupFailure extends StatelessWidget {
   }
 }
 
-/// The four-tab shell. Each tab keeps its own navigation stack, iOS-style.
+/// Streamlined 3-tab navigation: ReplyX (Home), Log, Settings.
 class _RootTabs extends StatefulWidget {
   const _RootTabs({super.key, this.initialRoute});
 
@@ -205,7 +227,7 @@ class _RootTabs extends StatefulWidget {
 class _RootTabsState extends State<_RootTabs> {
   final CupertinoTabController _tabController = CupertinoTabController();
   final List<GlobalKey<NavigatorState>> _navKeys =
-      List.generate(4, (_) => GlobalKey<NavigatorState>());
+      List.generate(3, (_) => GlobalKey<NavigatorState>());
 
   int? _logDayFilter;
 
@@ -224,7 +246,6 @@ class _RootTabsState extends State<_RootTabs> {
     super.dispose();
   }
 
-  /// Handles the deep links the native notifications use.
   Future<void> openRoute(String route) async {
     final uri = Uri.parse(route);
     final segments = uri.pathSegments;
@@ -236,7 +257,6 @@ class _RootTabsState extends State<_RootTabs> {
       setState(() => _logDayFilter = day == null ? null : int.tryParse(day));
       _tabController.index = 1;
 
-      // ".../log/outbox/42" — open the call that message belongs to.
       if (segments.length >= 3 && segments[1] == 'outbox') {
         final outboxId = int.tryParse(segments[2]);
         if (outboxId == null) return;
@@ -258,14 +278,13 @@ class _RootTabsState extends State<_RootTabs> {
     return CupertinoTabScaffold(
       controller: _tabController,
       tabBar: CupertinoTabBar(
-        backgroundColor: colors.card.withValues(alpha: 0.94),
+        backgroundColor: colors.background.withValues(alpha: 0.94),
         activeColor: colors.tint,
-        inactiveColor: colors.secondaryLabel,
-        border: Border(top: BorderSide(color: colors.separator, width: 0.5)),
+        inactiveColor: colors.tertiaryLabel,
+        border: Border(top: BorderSide(color: colors.border, width: 0.8)),
         items: const [
           BottomNavigationBarItem(icon: Icon(CupertinoIcons.house_fill), label: 'Home'),
           BottomNavigationBarItem(icon: Icon(CupertinoIcons.list_bullet), label: 'Log'),
-          BottomNavigationBarItem(icon: Icon(CupertinoIcons.slider_horizontal_3), label: 'Rules'),
           BottomNavigationBarItem(icon: Icon(CupertinoIcons.gear_alt_fill), label: 'Settings'),
         ],
       ),
@@ -274,7 +293,6 @@ class _RootTabsState extends State<_RootTabs> {
         builder: (context) => switch (index) {
           0 => HomePage(onOpenTab: (i) => _tabController.index = i),
           1 => LogPage(initialDayFilter: _logDayFilter),
-          2 => const ConfigurationPage(),
           _ => const SettingsPage(),
         },
       ),

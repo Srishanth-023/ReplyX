@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Generates the Autoreply app mark and every Android density it needs.
+"""Generates the ReplyX app mark and every Android density it needs.
 
-The mark: a speech bubble carrying the iOS missed-call arrow — the whole product in
-one glyph, "a call you missed turns into a message you sent". Everything is drawn at
-4x and downsampled, which gives clean antialiasing without shipping a rasteriser.
+The mark: a crisp #F0F1F4 speech bubble carrying a #02030A missed-call arrow on an
+obsidian #02030A ground. Everything is drawn at 4x and downsampled for clean antialiasing.
 
     python3 tool/make_icons.py
 """
@@ -19,10 +18,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)
 RES = os.path.join(APP, "android", "app", "src", "main", "res")
 
-# Apple-ish blue ramp, slightly deeper at the bottom so the icon has weight.
-TOP = (10, 132, 255)
-BOTTOM = (0, 58, 194)
-ACCENT = (255, 159, 10)  # the missed-call arrow reads warm against the blue
+# ReplyX monochrome palette: obsidian black (#02030A) and crisp white (#F0F1F4).
+TOP = (2, 3, 10)
+BOTTOM = (2, 3, 10)
+BUBBLE = (240, 241, 244)
+ACCENT = (2, 3, 10)
 
 
 def vertical_gradient(size: int, top: tuple[int, int, int], bottom: tuple[int, int, int]) -> Image.Image:
@@ -82,7 +82,7 @@ def make_launcher(size: int, rounded: bool = True) -> Image.Image:
     else:
         img.paste(bg, (0, 0))
 
-    bubble_and_arrow(ImageDraw.Draw(img), big, (255, 255, 255, 255), ACCENT + (255,))
+    bubble_and_arrow(ImageDraw.Draw(img), big, BUBBLE + (255,), ACCENT + (255,))
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -92,7 +92,7 @@ def make_adaptive_foreground(size: int) -> Image.Image:
     img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     inner = int(big * 0.62)
     layer = Image.new("RGBA", (inner, inner), (0, 0, 0, 0))
-    bubble_and_arrow(ImageDraw.Draw(layer), inner, (255, 255, 255, 255), ACCENT + (255,))
+    bubble_and_arrow(ImageDraw.Draw(layer), inner, BUBBLE + (255,), ACCENT + (255,))
     img.paste(layer, ((big - inner) // 2, (big - inner) // 2), layer)
     return img.resize((size, size), Image.LANCZOS)
 

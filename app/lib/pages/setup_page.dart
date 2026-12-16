@@ -88,11 +88,11 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
               child: Image.asset('assets/brand/icon_256.png', width: 78, height: 78),
             ),
             const SizedBox(height: 18),
-            Text('Autoreply',
+            Text('ReplyX',
                 style: AppText.largeTitle.copyWith(color: colors.label)),
             const SizedBox(height: 6),
             Text(
-              'Answers the calls you miss, so you don\'t have to.',
+              'Missed-call SMS replies that work automatically.',
               textAlign: TextAlign.center,
               style: AppText.callout.copyWith(color: colors.secondaryLabel),
             ),
@@ -224,7 +224,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 14),
           Text(
-            'Qiyas CC',
+            'ReplyX',
             style: AppText.caption.copyWith(
               color: colors.tertiaryLabel,
               fontWeight: FontWeight.w600,

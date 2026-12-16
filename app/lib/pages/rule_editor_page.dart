@@ -113,7 +113,7 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
           ),
           InsetTile(
             title: 'Enabled',
-            trailing: CupertinoSwitch(
+            trailing: BrandSwitch(
               value: _rule.enabled,
               onChanged: (v) => setState(() => _rule = _rule.copyWith(enabled: v)),
             ),
@@ -140,26 +140,14 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: CupertinoSlidingSegmentedControl<_ConditionMode>(
+          child: BrandSegmentedControl<_ConditionMode>(
             groupValue: mode,
             onValueChanged: _setConditionMode,
-            children: const {
-              _ConditionMode.any: Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: Text('Any', style: TextStyle(fontSize: 13)),
-              ),
-              _ConditionMode.exactly: Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: Text('Nth call', style: TextStyle(fontSize: 13)),
-              ),
-              _ConditionMode.onwards: Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: Text('Nth+', style: TextStyle(fontSize: 13)),
-              ),
-              _ConditionMode.range: Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: Text('Range', style: TextStyle(fontSize: 13)),
-              ),
+            labels: const {
+              _ConditionMode.any: 'Any',
+              _ConditionMode.exactly: 'Nth call',
+              _ConditionMode.onwards: 'Nth+',
+              _ConditionMode.range: 'Range',
             },
           ),
         ),
@@ -236,7 +224,7 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
       children: [
         InsetTile(
           title: 'Limit to certain hours',
-          trailing: CupertinoSwitch(
+          trailing: BrandSwitch(
             value: active,
             onChanged: (v) => setState(() {
               _rule = v
@@ -281,23 +269,14 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: CupertinoSlidingSegmentedControl<String>(
+            child: BrandSegmentedControl<String>(
               groupValue: _rule.contactFilter,
               onValueChanged: (v) =>
                   setState(() => _rule = _rule.copyWith(contactFilter: v ?? 'any')),
-              children: const {
-                'any': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('Anyone', style: TextStyle(fontSize: 13)),
-                ),
-                'known': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('In contacts', style: TextStyle(fontSize: 13)),
-                ),
-                'unknown': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('Unknown', style: TextStyle(fontSize: 13)),
-                ),
+              labels: const {
+                'any': 'Anyone',
+                'known': 'In contacts',
+                'unknown': 'Unknown',
               },
             ),
           ),
@@ -316,23 +295,14 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: CupertinoSlidingSegmentedControl<String>(
+            child: BrandSegmentedControl<String>(
               groupValue: _rule.channel,
               onValueChanged: (v) =>
                   setState(() => _rule = _rule.copyWith(channel: v ?? 'sms')),
-              children: const {
-                'sms': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('Message', style: TextStyle(fontSize: 13)),
-                ),
-                'whatsapp': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('WhatsApp', style: TextStyle(fontSize: 13)),
-                ),
-                'both': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('Both', style: TextStyle(fontSize: 13)),
-                ),
+              labels: const {
+                'sms': 'SMS',
+                'whatsapp': 'WhatsApp',
+                'both': 'Both',
               },
             ),
           ),
@@ -473,7 +443,10 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
       context: context,
       builder: (context) => Container(
         height: 280,
-        color: colors.card,
+        decoration: BoxDecoration(
+          color: colors.card,
+          border: Border(top: BorderSide(color: colors.border, width: 0.8)),
+        ),
         child: SafeArea(
           top: false,
           child: Column(

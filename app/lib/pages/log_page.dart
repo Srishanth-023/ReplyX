@@ -1,10 +1,10 @@
 import 'package:flutter/cupertino.dart';
 
+import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'detail_page.dart';
-import 'home_page.dart' show describeEntry;
 
 /// Everything that has happened, newest first, grouped by day.
 class LogPage extends StatefulWidget {
@@ -59,6 +59,8 @@ class _LogPageState extends State<LogPage> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final app = AppScope.of(context);
+    final today = app.status?.today;
 
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
@@ -74,7 +76,10 @@ class _LogPageState extends State<LogPage> {
                   )
                 : null,
           ),
-          CupertinoSliverRefreshControl(onRefresh: _load),
+          CupertinoSliverRefreshControl(
+            onRefresh: () => Future.wait([app.refresh(), _load()]),
+          ),
+          if (today != null) SliverToBoxAdapter(child: _todaySection(today, colors)),
           SliverToBoxAdapter(child: _controls(colors)),
           ..._body(colors),
           const SliverToBoxAdapter(child: SizedBox(height: 28)),
@@ -83,30 +88,64 @@ class _LogPageState extends State<LogPage> {
     );
   }
 
+  Widget _todaySection(DayCounts today, AppColors colors) => InsetSection(
+        header: 'Today',
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                StatTile(
+                  value: today.missed,
+                  label: 'missed',
+                  onTap: () {
+                    setState(() => _filter = 'all');
+                    _load();
+                  },
+                ),
+                Container(width: 0.8, height: 30, color: colors.separator),
+                StatTile(
+                  value: today.sent,
+                  label: 'sent',
+                  color: today.sent > 0 ? colors.success : null,
+                  onTap: () {
+                    setState(() => _filter = 'sent');
+                    _load();
+                  },
+                ),
+                Container(width: 0.8, height: 30, color: colors.separator),
+                StatTile(
+                  value: today.failed,
+                  label: 'failed',
+                  color: today.failed > 0 ? colors.danger : null,
+                  onTap: () {
+                    setState(() => _filter = 'failed');
+                    _load();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+
   Widget _controls(AppColors colors) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         child: Column(
           children: [
-            CupertinoSlidingSegmentedControl<String>(
+            BrandSegmentedControl<String>(
               groupValue: _filter,
               onValueChanged: (value) {
                 if (value == null) return;
                 setState(() => _filter = value);
                 _load();
               },
-              children: const {
-                'all': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6, horizontal: 14),
-                  child: Text('All'),
-                ),
-                'sent': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6, horizontal: 14),
-                  child: Text('Sent'),
-                ),
-                'failed': Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6, horizontal: 14),
-                  child: Text('Failed'),
-                ),
+              labels: const {
+                'all': 'All',
+                'sent': 'Sent',
+                'failed': 'Failed',
               },
             ),
             if (_dayFilter != null)
@@ -238,9 +277,41 @@ class _LogPageState extends State<LogPage> {
     if (confirmed != true) return;
     try {
       await Native.clearHistory();
+      if (mounted) await AppScope.of(context).refresh();
       await _load();
     } catch (e) {
       if (mounted) await showError(context, e);
     }
   }
+}
+
+(IconData, Color, String) describeEntry(LogEntry entry, AppColors colors) {
+  final attempt = entry.attemptIndex;
+  final attemptText = attempt == null ? '' : ' · #$attempt';
+
+  return switch (entry.state) {
+    'dispatched' when entry.failedCount > 0 => (
+        CupertinoIcons.exclamationmark,
+        colors.danger,
+        'Failed$attemptText',
+      ),
+    'dispatched' => (
+        entry.channels?.contains('whatsapp') ?? false
+            ? CupertinoIcons.chat_bubble_fill
+            : CupertinoIcons.text_bubble_fill,
+        colors.success,
+        '${entry.ruleName ?? 'Sent'}$attemptText',
+      ),
+    'cancelled' => (
+        CupertinoIcons.clear,
+        colors.secondaryLabel,
+        entry.cancelReason ?? 'Cancelled',
+      ),
+    'skipped' => (
+        CupertinoIcons.minus,
+        colors.secondaryLabel,
+        entry.cancelReason ?? 'No rule matched',
+      ),
+    _ => (CupertinoIcons.clock, colors.warning, 'Pending$attemptText'),
+  };
 }
