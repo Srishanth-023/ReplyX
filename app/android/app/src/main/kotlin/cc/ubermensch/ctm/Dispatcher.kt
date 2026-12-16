@@ -215,12 +215,11 @@ object Dispatcher {
                 }
 
                 Db.CHANNEL_WHATSAPP -> {
-                    // Preserved excluded WhatsApp delivery path.
-                    val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_BRIDGE)
-                    if (mode == Settings.WA_MODE_DEVICE) {
-                        WhatsAppAutomationService.send(context, toE164, body)
-                    } else {
+                    val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_DEVICE)
+                    if (mode == Settings.WA_MODE_BRIDGE && BridgeClient.isLinked(context)) {
                         BridgeClient.sendWhatsApp(context, toE164, body)
+                    } else {
+                        WhatsAppAutomationService.send(context, toE164, body)
                     }
                     markSent(context, outboxId)
                 }
@@ -310,12 +309,11 @@ object Dispatcher {
                     SmsSender.send(context, outboxId, row.toE164, row.body, incomingSubId)
                 }
                 else -> {
-                    // Preserved excluded WhatsApp retry path.
-                    val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_BRIDGE)
-                    if (mode == Settings.WA_MODE_DEVICE) {
-                        WhatsAppAutomationService.send(context, row.toE164, row.body)
-                    } else {
+                    val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_DEVICE)
+                    if (mode == Settings.WA_MODE_BRIDGE && BridgeClient.isLinked(context)) {
                         BridgeClient.sendWhatsApp(context, row.toE164, row.body)
+                    } else {
+                        WhatsAppAutomationService.send(context, row.toE164, row.body)
                     }
                     markSent(context, outboxId)
                 }

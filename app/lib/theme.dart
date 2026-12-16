@@ -193,13 +193,21 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
 class When {
   static String time(int epochMs) {
     final d = DateTime.fromMillisecondsSinceEpoch(epochMs);
-    return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    return _format12h(d.hour, d.minute);
   }
 
   static String minuteOfDay(int minutes) {
-    final h = (minutes ~/ 60) % 24;
-    final m = minutes % 60;
-    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+    final total = ((minutes % 1440) + 1440) % 1440;
+    return _format12h(total ~/ 60, total % 60);
+  }
+
+  static String _format12h(int hour24, int minute) {
+    final period = hour24 >= 12 ? 'PM' : 'AM';
+    final h12 = switch (hour24 % 12) {
+      0 => 12,
+      final h => h,
+    };
+    return '$h12:${minute.toString().padLeft(2, '0')} $period';
   }
 
   static const _months = [

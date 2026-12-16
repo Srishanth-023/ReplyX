@@ -297,4 +297,56 @@ class CallAndDispatchSuiteTest {
         assertNull(MainActivity.sanitizeRoute("/settings"))
         assertNull(MainActivity.sanitizeRoute(null))
     }
+
+    @Test
+    fun `CallState tracks autoCut flag and RuleEngine enables auto-cut only during active schedules`() {
+        val db = Db.get(context)
+        db.setSetting(Settings.DEFAULT_COUNTRY_CODE, "91")
+        db.setSetting(Settings.AUTO_CUT_ON_SCHEDULE, "1")
+
+        // No schedule yet -> should not auto-cut
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 14)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+        }
+        assertFalse(RuleEngine.shouldAutoCutForCall(context, "+919876543210", cal.timeInMillis))
+
+        // Add active 9:00 AM - 5:00 PM schedule
+        val rid = db.writableDatabase.insert("rules", null, ContentValues().apply {
+            put("position", 0)
+            put("enabled", 1)
+            put("name", "Work hours")
+            put("time_start", 9 * 60)
+            put("time_end", 17 * 60)
+            put("contact_filter", "any")
+            put("channel", Db.CHANNEL_SMS)
+        })
+        db.writableDatabase.insert("rule_messages", null, ContentValues().apply {
+            put("rule_id", rid)
+            put("position", 0)
+            put("body", "Busy in a meeting.")
+        })
+
+        // Inside schedule -> auto-cut true; outside schedule -> false
+        assertTrue(RuleEngine.shouldAutoCutForCall(context, "+919876543210", cal.timeInMillis))
+        val evening = (cal.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 20)
+        }
+        assertFalse(RuleEngine.shouldAutoCutForCall(context, "+919876543210", evening.timeInMillis))
+
+        // CallState autoCut marker is preserved on IDLE and cleared after settling
+        CallState.onRinging(context, "+919876543210", now = 1_700_000_000_000L)
+        val ring = CallState.currentRingSession(context)
+        assertNotNull(ring)
+        CallState.markAutoCut(context, ring!!.sessionId, ring.ringStartedAt)
+        val missed = CallState.onIdle(context, now = 1_700_000_006_000L)
+        assertNotNull(missed)
+        assertTrue(missed!!.autoCut)
+
+        // Answered call clears currentRingSession
+        CallState.onRinging(context, "+919876543210", now = 1_700_000_020_000L)
+        CallState.onOffHook(context)
+        assertNull(CallState.currentRingSession(context))
+    }
 }

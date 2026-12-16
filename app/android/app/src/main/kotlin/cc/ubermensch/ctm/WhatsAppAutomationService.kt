@@ -50,12 +50,25 @@ class WhatsAppAutomationService : AccessibilityService() {
         }
     }
 
-    /** WhatsApp's send button keeps a stable view id across locales; the text label does not. */
+    /** WhatsApp's send button keeps a stable view id across locales, with a description fallback. */
     private fun findSendButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         for (id in SEND_VIEW_IDS) {
             val nodes = root.findAccessibilityNodeInfosByViewId(id)
-            val clickable = nodes?.firstOrNull { it.isClickable && it.isVisibleToUser }
+            val clickable = nodes?.firstOrNull { it.isClickable && it.isEnabled && it.isVisibleToUser }
             if (clickable != null) return clickable
+        }
+        return findByDescription(root)
+    }
+
+    private fun findByDescription(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val desc = node.contentDescription?.toString()?.trim()?.lowercase()
+        if ((desc == "send" || desc == "send message") && node.isClickable && node.isEnabled && node.isVisibleToUser) {
+            return node
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val match = findByDescription(child)
+            if (match != null) return match
         }
         return null
     }
@@ -107,12 +120,17 @@ class WhatsAppAutomationService : AccessibilityService() {
                 throw IllegalStateException("on-device WhatsApp delivery needs the accessibility service enabled")
             }
 
+            val digits = toE164.filter { it.isDigit() }
+            if (digits.length < 7) {
+                throw IllegalStateException("invalid WhatsApp phone number")
+            }
+
             val request = Request()
             pending.set(request)
 
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 data = Uri.parse(
-                    "https://api.whatsapp.com/send?phone=$toE164&text=${Uri.encode(body)}"
+                    "https://api.whatsapp.com/send?phone=$digits&text=${Uri.encode(body)}"
                 )
                 setPackage(waPackage)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

@@ -41,7 +41,7 @@ class _HomePageState extends State<HomePage> {
       (r) => r!.isActiveAt(now),
       orElse: () => null,
     );
-    final notice = _buildPriorityNotice(context, app, status, colors);
+    final notice = _buildPriorityNotice(context, app, status, rules, colors);
 
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
@@ -92,12 +92,19 @@ class _HomePageState extends State<HomePage> {
     } else if (activeRule != null) {
       final start = When.minuteOfDay(activeRule.timeStart!);
       final end = When.minuteOfDay(activeRule.timeEnd!);
-      subtitle = 'Schedule · $start–$end';
+      final ch = activeRule.channel == 'sms'
+          ? ''
+          : ' · ${_channelLabel(activeRule.channel)}';
+      subtitle = 'Schedule · $start–$end$ch';
     } else {
       final delay = status.delaySeconds;
-      subtitle = delay == 0
+      final base = delay == 0
           ? 'Replies immediately'
           : 'Waits ${When.duration(delay)} before replying';
+      final ch = status.defaultChannel == 'sms'
+          ? ''
+          : ' · ${_channelLabel(status.defaultChannel)}';
+      subtitle = '$base$ch';
     }
 
     return InsetSection(
@@ -149,10 +156,17 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  String _channelLabel(String channel) => switch (channel) {
+    'whatsapp' => 'WhatsApp',
+    'both' => 'SMS + WhatsApp',
+    _ => 'SMS',
+  };
+
   Widget? _buildPriorityNotice(
     BuildContext context,
     AppController app,
     AppStatus status,
+    List<Rule> rules,
     AppColors colors,
   ) {
     final health = status.health;
@@ -171,6 +185,44 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       );
+    }
+    final usesWhatsApp =
+        status.defaultChannel != 'sms' ||
+        rules.any((r) => r.enabled && r.channel != 'sms');
+    if (usesWhatsApp && status.whatsappMode == 'device') {
+      if (!status.whatsappInstalled) {
+        return InsetSection(
+          children: [
+            InsetTile(
+              title: 'WhatsApp not installed',
+              subtitle: 'Install WhatsApp on this phone or switch channel to SMS',
+              leading: GlyphBadge(
+                icon: CupertinoIcons.chat_bubble,
+                color: colors.warning,
+              ),
+              showChevron: true,
+              onTap: () => widget.onOpenTab(2),
+            ),
+          ],
+        );
+      }
+      if (!status.accessibilityEnabled) {
+        return InsetSection(
+          children: [
+            InsetTile(
+              title: 'Enable WhatsApp access',
+              subtitle:
+                  'Allow ReplyX in Accessibility to send from your WhatsApp',
+              leading: GlyphBadge(
+                icon: CupertinoIcons.chat_bubble,
+                color: colors.warning,
+              ),
+              showChevron: true,
+              onTap: () => Native.openSystemPage('accessibility'),
+            ),
+          ],
+        );
+      }
     }
     if (status.legacyCountryWarning) {
       return InsetSection(
@@ -290,7 +342,7 @@ class _HomePageState extends State<HomePage> {
               _setPause(context, app, tomorrowEight);
             },
             child: const Text(
-              'Pause until tomorrow 08:00',
+              'Pause until tomorrow 8:00 AM',
               style: TextStyle(fontFamily: 'Inter'),
             ),
           ),
@@ -342,6 +394,9 @@ class _HomePageState extends State<HomePage> {
   ) {
     return InsetSection(
       header: 'Schedules',
+      footer: (app.status?.autoCutOnSchedule ?? true)
+          ? 'Incoming calls ring for 6 seconds during an active schedule, then cut and send your reply.'
+          : null,
       children: [
         for (final rule in rules)
           InsetTile(
@@ -349,6 +404,7 @@ class _HomePageState extends State<HomePage> {
                 '${When.minuteOfDay(rule.timeStart!)}–${When.minuteOfDay(rule.timeEnd!)}',
             subtitle: [
               if (rule.isActiveAt(now)) 'Active',
+              if (rule.channel != 'sms') _channelLabel(rule.channel),
               if (rule.daysOfWeek != null && rule.daysOfWeek!.isNotEmpty)
                 rule.daysLabel,
               if (rule.messages.isNotEmpty) rule.messages.first,
@@ -414,6 +470,28 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
+        if (status.defaultSmsEnabled)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.page,
+              10,
+              AppSpace.page,
+              10,
+            ),
+            child: BrandSegmentedControl<String>(
+              groupValue: status.defaultChannel,
+              onValueChanged: (value) {
+                if (value != null) {
+                  app.set('default_channel', value);
+                }
+              },
+              labels: const {
+                'sms': 'SMS',
+                'whatsapp': 'WhatsApp',
+                'both': 'Both',
+              },
+            ),
+          ),
         InsetTile(
           title: message.isEmpty ? 'Write default message' : message,
           maxTitleLines: 3,
@@ -726,6 +804,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
   late int _startMinute;
   late int _endMinute;
   late Set<int> _days;
+  late String _channel;
   late final TextEditingController _messageController;
   MessageShape? _shape;
   bool _saving = false;
@@ -738,6 +817,9 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
     _startMinute = widget.rule?.timeStart ?? 9 * 60;
     _endMinute = widget.rule?.timeEnd ?? 17 * 60;
     _days = {...(widget.rule?.daysOfWeek ?? const <int>[])};
+    final rawChannel = widget.rule?.channel ?? 'sms';
+    _channel =
+        rawChannel == 'whatsapp' || rawChannel == 'both' ? rawChannel : 'sms';
     _messageController = TextEditingController(
       text: widget.rule?.messages.isNotEmpty == true
           ? widget.rule!.messages.first
@@ -781,7 +863,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
     if (text.isEmpty) {
       await showError(
         context,
-        'Enter the SMS message for this schedule.',
+        'Enter the message for this schedule.',
         title: 'Empty message',
       );
       return;
@@ -803,9 +885,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
           timeStart: _startMinute,
           timeEnd: _endMinute,
           daysOfWeek: _days.isEmpty ? null : (_days.toList()..sort()),
-          channel: base.channel == 'whatsapp' || base.channel == 'both'
-              ? base.channel
-              : 'sms',
+          channel: _channel,
           messages: [text],
         ),
       );
@@ -950,9 +1030,23 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
             ],
           ),
           const SizedBox(height: AppSpace.md),
+          BrandSegmentedControl<String>(
+            groupValue: _channel,
+            onValueChanged: (value) {
+              if (value != null) setState(() => _channel = value);
+            },
+            labels: const {
+              'sms': 'SMS',
+              'whatsapp': 'WhatsApp',
+              'both': 'Both',
+            },
+          ),
+          const SizedBox(height: AppSpace.md),
           MessageComposerField(
             controller: _messageController,
-            placeholder: 'SMS message for this schedule',
+            placeholder: _channel == 'sms'
+                ? 'SMS message for this schedule'
+                : 'Message for this schedule',
             shape: _shape,
             autofocus: _isNew,
             minLines: 3,

@@ -22,6 +22,8 @@ object CallState {
     private const val KEY_LAST_HANDLED_AT = "last_handled_at"
     private const val KEY_LAST_HANDLED_NUMBER = "last_handled_number"
     private const val KEY_LAST_HANDLED_RING = "last_handled_ring"
+    private const val KEY_AUTO_CUT_SESSION = "auto_cut_session"
+    private const val KEY_AUTO_CUT_RING = "auto_cut_ring"
 
     const val IDLE = "IDLE"
     const val RINGING = "RINGING"
@@ -57,10 +59,32 @@ object CallState {
             editor.putString(KEY_SESSION_ID, UUID.randomUUID().toString())
             editor.putLong(KEY_RING_STARTED, now)
             editor.putString(KEY_NUMBER, number?.takeIf { it.isNotBlank() })
+            editor.remove(KEY_AUTO_CUT_SESSION)
+            editor.remove(KEY_AUTO_CUT_RING)
         } else if (!number.isNullOrBlank() && p.getString(KEY_NUMBER, null).isNullOrBlank()) {
             editor.putString(KEY_NUMBER, number)
         }
         editor.commit()
+    }
+
+    fun currentRingSession(context: Context): ActiveRing? {
+        val p = prefs(context)
+        val last = p.getString(KEY_LAST_STATE, IDLE) ?: IDLE
+        val answered = p.getBoolean(KEY_ANSWERED, false)
+        val sessionId = p.getString(KEY_SESSION_ID, null)
+        if (last != RINGING || answered || sessionId.isNullOrBlank()) return null
+        return ActiveRing(
+            sessionId = sessionId,
+            number = p.getString(KEY_NUMBER, null),
+            ringStartedAt = p.getLong(KEY_RING_STARTED, 0L),
+        )
+    }
+
+    fun markAutoCut(context: Context, sessionId: String, ringStartedAt: Long) {
+        prefs(context).edit()
+            .putString(KEY_AUTO_CUT_SESSION, sessionId)
+            .putLong(KEY_AUTO_CUT_RING, ringStartedAt)
+            .commit()
     }
 
     fun onOffHook(context: Context) {
@@ -118,6 +142,8 @@ object CallState {
         val lastHandledAt = p.getLong(KEY_LAST_HANDLED_AT, 0L)
         val lastHandledNumber = p.getString(KEY_LAST_HANDLED_NUMBER, null)
         val lastHandledRing = p.getLong(KEY_LAST_HANDLED_RING, 0L)
+        val autoCutSession = p.getString(KEY_AUTO_CUT_SESSION, null)
+        val autoCutRing = p.getLong(KEY_AUTO_CUT_RING, -1L)
 
         p.edit()
             .putString(KEY_LAST_STATE, IDLE)
@@ -127,6 +153,8 @@ object CallState {
             .putString(KEY_SESSION_ID, null)
             .putString(KEY_WAITING_NUMBER, null)
             .putLong(KEY_WAITING_RING_STARTED, 0L)
+            .remove(KEY_AUTO_CUT_SESSION)
+            .remove(KEY_AUTO_CUT_RING)
             .commit()
 
         val candidateNumber: String?
@@ -165,12 +193,18 @@ object CallState {
             .putLong(KEY_LAST_HANDLED_RING, candidateRingStarted)
             .commit()
 
+        val wasAutoCut = !fromCallWaiting && (
+            (sessionId != null && sessionId == autoCutSession) ||
+                (candidateRingStarted > 0L && candidateRingStarted == autoCutRing)
+            )
+
         return Missed(
             number = candidateNumber,
             ringStartedAt = candidateRingStarted,
             endedAt = now,
             sessionId = sessionId,
             fromCallWaiting = fromCallWaiting,
+            autoCut = wasAutoCut,
         )
     }
 
@@ -182,12 +216,19 @@ object CallState {
         }
     }
 
+    data class ActiveRing(
+        val sessionId: String,
+        val number: String?,
+        val ringStartedAt: Long,
+    )
+
     data class Missed(
         val number: String?,
         val ringStartedAt: Long,
         val endedAt: Long,
         val sessionId: String? = null,
         val fromCallWaiting: Boolean = false,
+        val autoCut: Boolean = false,
     ) {
         val ringDurationMs: Long get() = if (ringStartedAt > 0) endedAt - ringStartedAt else 0
     }

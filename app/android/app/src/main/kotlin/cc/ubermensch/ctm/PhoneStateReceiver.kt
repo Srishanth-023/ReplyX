@@ -29,6 +29,10 @@ class PhoneStateReceiver : BroadcastReceiver() {
             TelephonyManager.EXTRA_STATE_RINGING -> {
                 CallState.onRinging(context, number)
                 WatchdogService.ensureRunning(context)
+                val ring = CallState.currentRingSession(context)
+                if (ring != null && !Settings.isEffectivelyPaused(context)) {
+                    WatchdogService.scheduleAutoCut(context, ring.sessionId, ring.ringStartedAt)
+                }
                 val pending = goAsync()
                 worker.execute {
                     try {
@@ -106,20 +110,24 @@ class PhoneStateReceiver : BroadcastReceiver() {
         }
 
         // Classify initial outcome from CallLog when already written.
-        val outcome = when (callLogEntry?.type) {
+        val rawOutcome = when (callLogEntry?.type) {
             android.provider.CallLog.Calls.REJECTED_TYPE -> Db.OUTCOME_REJECTED
             android.provider.CallLog.Calls.MISSED_TYPE -> Db.OUTCOME_MISSED
             else -> CallLogReader.classifyOutcome(context, e164, missed.ringStartedAt, missed.endedAt)
         }
 
-        if (outcome == "answered") {
+        if (rawOutcome == "answered") {
             db.logHealth("missed_ignored", "call log indicates call was answered")
             return
         }
-        if (outcome == Db.OUTCOME_REJECTED && !Settings.bool(context, Settings.REPLY_ON_REJECTED, false)) {
+        if (rawOutcome == Db.OUTCOME_REJECTED &&
+            !missed.autoCut &&
+            !Settings.bool(context, Settings.REPLY_ON_REJECTED, false)
+        ) {
             db.logHealth("missed_ignored", "intentionally rejected call")
             return
         }
+        val outcome = if (missed.autoCut) "auto_cut" else rawOutcome
 
         val ringBucket = (if (missed.ringStartedAt > 0L) missed.ringStartedAt else missed.endedAt) / 2_000L
         val eventKey = "$e164:$ringBucket"
@@ -154,7 +162,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
         val attempt = RuleEngine.attemptIndex(context, e164, missed.endedAt)
         val previewRule = RuleEngine.match(context, e164, attempt, missed.endedAt)
-        val effectiveDelaySeconds = (previewRule?.delaySeconds ?: defaultDelay).coerceAtLeast(0)
+        val effectiveDelaySeconds = if (missed.autoCut) {
+            (previewRule?.delaySeconds ?: 0).coerceAtLeast(0)
+        } else {
+            (previewRule?.delaySeconds ?: defaultDelay).coerceAtLeast(0)
+        }
         val dispatchDueAt = missed.endedAt + effectiveDelaySeconds * 1000L
         val expiresAt: Long? = if (expiryMinutes > 0) {
             dispatchDueAt + expiryMinutes * 60_000L

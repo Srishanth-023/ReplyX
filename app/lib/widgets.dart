@@ -779,7 +779,7 @@ Future<T?> showOptionPicker<T>({
   return null;
 }
 
-/// Shared 24-hour time wheel picker. Returns minute of day on Done, or null on cancel.
+/// Shared 12-hour time wheel picker. Returns minute of day on Done, or null on cancel.
 Future<int?> showTimeWheelPicker({
   required BuildContext context,
   required String title,
@@ -850,7 +850,7 @@ Future<int?> showTimeWheelPicker({
             Expanded(
               child: CupertinoDatePicker(
                 mode: CupertinoDatePickerMode.time,
-                use24hFormat: true,
+                use24hFormat: false,
                 initialDateTime: initial,
                 onDateTimeChanged: (dt) => chosen = dt.hour * 60 + dt.minute,
               ),

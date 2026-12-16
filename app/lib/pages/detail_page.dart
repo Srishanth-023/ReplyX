@@ -117,6 +117,7 @@ class _DetailPageState extends State<DetailPage> {
 
     if (detail.callOutcome != null) {
       final outcomeLabel = switch (detail.callOutcome) {
+        'auto_cut' => 'Auto-declined (6s schedule)',
         'missed' => 'Missed call',
         'rejected' => 'Rejected call',
         _ => 'Unanswered call',

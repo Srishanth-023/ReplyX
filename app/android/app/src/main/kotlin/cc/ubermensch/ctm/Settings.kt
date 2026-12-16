@@ -9,6 +9,7 @@ object Settings {
     const val DEFAULT_DELAY_SECONDS = "default_delay_seconds"
     const val DEFAULT_SMS_MESSAGE = "default_sms_message"
     const val DEFAULT_SMS_ENABLED = "default_sms_enabled"
+    const val DEFAULT_CHANNEL = "default_channel"
     const val COUNTER_RESET_MODE = "counter_reset_mode"
     const val QUIET_ENABLED = "quiet_enabled"
     const val QUIET_START = "quiet_start"
@@ -28,6 +29,7 @@ object Settings {
     const val SETUP_COMPLETE = "setup_complete"
 
     // New non-WhatsApp reliability, safety, privacy, and rule settings.
+    const val AUTO_CUT_ON_SCHEDULE = "auto_cut_on_schedule"
     const val REPLY_ON_REJECTED = "reply_on_rejected"
     const val REPLY_EXPIRY_MINUTES = "reply_expiry_minutes"
     const val RULE_PRIORITY_MODE = "rule_priority_mode"
@@ -66,6 +68,7 @@ object Settings {
 
     const val SIM_DEFAULT = -1
     const val SIM_MATCH_INCOMING = -2
+    const val AUTO_CUT_DELAY_MS = 6_000L
 
     fun bool(context: Context, key: String, fallback: Boolean = false): Boolean =
         Db.get(context).getSetting(key, if (fallback) "1" else "0") == "1"

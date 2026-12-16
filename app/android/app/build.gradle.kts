@@ -14,8 +14,14 @@ plugins {
 // can explicitly opt in with REPLYX_ALLOW_DEBUG_SIGNING=1 or -PallowDebugSigning=true.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-val hasReleaseKey = keystorePropertiesFile.exists()
-if (hasReleaseKey) {
+val envKeystoreFile = System.getenv("REPLYX_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+val envKeyAlias = System.getenv("REPLYX_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val envKeyPassword = System.getenv("REPLYX_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val envStorePassword = System.getenv("REPLYX_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val hasEnvKey =
+    envKeystoreFile != null && envKeyAlias != null && envKeyPassword != null && envStorePassword != null
+val hasReleaseKey = keystorePropertiesFile.exists() || hasEnvKey
+if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 val allowDebugSigning =
@@ -44,10 +50,17 @@ android {
     signingConfigs {
         if (hasReleaseKey) {
             create("release") {
-                keyAlias = keystoreProperties["keyAlias"] as String
-                keyPassword = keystoreProperties["keyPassword"] as String
-                storeFile = file(keystoreProperties["storeFile"] as String)
-                storePassword = keystoreProperties["storePassword"] as String
+                if (keystorePropertiesFile.exists()) {
+                    keyAlias = keystoreProperties["keyAlias"] as String
+                    keyPassword = keystoreProperties["keyPassword"] as String
+                    storeFile = file(keystoreProperties["storeFile"] as String)
+                    storePassword = keystoreProperties["storePassword"] as String
+                } else {
+                    keyAlias = envKeyAlias!!
+                    keyPassword = envKeyPassword!!
+                    storeFile = file(envKeystoreFile!!)
+                    storePassword = envStorePassword!!
+                }
             }
         }
     }

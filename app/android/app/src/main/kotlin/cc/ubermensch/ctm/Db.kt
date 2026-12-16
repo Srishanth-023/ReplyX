@@ -346,6 +346,8 @@ class Db private constructor(context: Context) :
 
     private fun seedNewV4Settings(db: SQLiteDatabase) {
         insertSettingIfAbsent(db, Settings.PAUSE_UNTIL, "0")
+        insertSettingIfAbsent(db, Settings.DEFAULT_CHANNEL, Db.CHANNEL_SMS)
+        insertSettingIfAbsent(db, Settings.AUTO_CUT_ON_SCHEDULE, "1")
         insertSettingIfAbsent(db, Settings.REPLY_ON_REJECTED, "0")
         insertSettingIfAbsent(db, Settings.REPLY_EXPIRY_MINUTES, "60")
         insertSettingIfAbsent(db, Settings.RULE_PRIORITY_MODE, Settings.PRIORITY_TIMED_FIRST)
@@ -367,6 +369,7 @@ class Db private constructor(context: Context) :
             Settings.DEFAULT_DELAY_SECONDS to "0",
             Settings.DEFAULT_SMS_MESSAGE to defaultMessage,
             Settings.DEFAULT_SMS_ENABLED to "1",
+            Settings.DEFAULT_CHANNEL to Db.CHANNEL_SMS,
             Settings.COUNTER_RESET_MODE to Settings.RESET_ON_ANSWERED,
             Settings.QUIET_ENABLED to "0",
             Settings.QUIET_START to "1380",
@@ -374,13 +377,14 @@ class Db private constructor(context: Context) :
             Settings.DAILY_SUMMARY_ENABLED to "1",
             Settings.DAILY_SUMMARY_MINUTE to "1260",
             Settings.THEME to Settings.THEME_DARK,
-            Settings.WHATSAPP_MODE to Settings.WA_MODE_BRIDGE,
+            Settings.WHATSAPP_MODE to Settings.WA_MODE_DEVICE,
             Settings.BRIDGE_URL to "https://ctm.ubermensch.cc",
             Settings.DEFAULT_COUNTRY_CODE to "auto",
             Settings.DEDUPE_MINUTES to "10",
             Settings.LIST_MODE to Settings.LIST_OFF,
             Settings.SIM_SUBSCRIPTION_ID to Settings.SIM_DEFAULT.toString(),
             Settings.SETUP_COMPLETE to "0",
+            Settings.AUTO_CUT_ON_SCHEDULE to "1",
             Settings.REPLY_ON_REJECTED to "0",
             Settings.REPLY_EXPIRY_MINUTES to "60",
             Settings.RULE_PRIORITY_MODE to Settings.PRIORITY_TIMED_FIRST,

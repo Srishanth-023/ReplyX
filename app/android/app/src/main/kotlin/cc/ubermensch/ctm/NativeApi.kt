@@ -797,7 +797,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
 
         val allowedSettings = setOf(
             Settings.MASTER_ENABLED, Settings.PAUSE_UNTIL, Settings.DEFAULT_DELAY_SECONDS,
-            Settings.DEFAULT_SMS_MESSAGE, Settings.DEFAULT_SMS_ENABLED, Settings.COUNTER_RESET_MODE,
+            Settings.DEFAULT_SMS_MESSAGE, Settings.DEFAULT_SMS_ENABLED, Settings.DEFAULT_CHANNEL,
+            Settings.COUNTER_RESET_MODE, Settings.AUTO_CUT_ON_SCHEDULE,
             Settings.QUIET_ENABLED, Settings.QUIET_START, Settings.QUIET_END,
             Settings.DAILY_SUMMARY_ENABLED, Settings.DAILY_SUMMARY_MINUTE, Settings.THEME,
             Settings.WHATSAPP_MODE, Settings.BRIDGE_URL, Settings.DEFAULT_COUNTRY_CODE,
@@ -927,11 +928,11 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 SmsSender.send(context, outboxId, toE164, text)
             }
             else -> {
-                val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_BRIDGE)
-                if (mode == Settings.WA_MODE_DEVICE) {
-                    WhatsAppAutomationService.send(context, toE164, text)
-                } else {
+                val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_DEVICE)
+                if (mode == Settings.WA_MODE_BRIDGE && BridgeClient.isLinked(context)) {
                     BridgeClient.sendWhatsApp(context, toE164, text)
+                } else {
+                    WhatsAppAutomationService.send(context, toE164, text)
                 }
             }
         }

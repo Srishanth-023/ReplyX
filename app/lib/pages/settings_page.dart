@@ -10,6 +10,7 @@ import '../widgets.dart';
 import 'configuration_page.dart';
 import 'numbers_page.dart';
 import 'setup_page.dart';
+import 'whatsapp_link_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -169,6 +170,14 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
       InsetTile(
+        title: 'Auto-cut scheduled calls',
+        subtitle: 'Ends ringing calls after 6s during a schedule and sends reply',
+        trailing: BrandSwitch(
+          value: status.autoCutOnSchedule,
+          onChanged: (v) => app.set('auto_cut_on_schedule', v ? '1' : '0'),
+        ),
+      ),
+      InsetTile(
         title: 'Reply to rejected calls',
         subtitle: 'Declined calls stay silent when off',
         trailing: BrandSwitch(
@@ -293,6 +302,19 @@ class _SettingsPageState extends State<SettingsPage> {
             if (m != null) await app.set('daily_summary_minute', '$m');
           },
         ),
+      InsetTile(
+        title: 'WhatsApp (this phone)',
+        subtitle: status.whatsappInstalled
+            ? (status.accessibilityEnabled
+                  ? 'Ready to send from your WhatsApp'
+                  : 'Tap to enable Accessibility access')
+            : 'WhatsApp is not installed',
+        value: status.accessibilityEnabled ? 'Ready' : 'Setup',
+        showChevron: true,
+        onTap: () => Navigator.of(
+          context,
+        ).push(CupertinoPageRoute<void>(builder: (_) => const WhatsAppLinkPage())),
+      ),
     ],
   );
 
@@ -446,7 +468,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       InsetTile(title: 'Copy redacted diagnostics', onTap: _exportDiagnostics),
       InsetTile(
-        title: 'Send a test SMS',
+        title: 'Send a test message',
         showChevron: true,
         onTap: _showTestSheet,
       ),
@@ -850,7 +872,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _showTestSheet() async {
     final numberController = TextEditingController();
-    final textController = TextEditingController(text: 'ReplyX test SMS.');
+    final textController = TextEditingController(text: 'ReplyX test message.');
+    var channel = 'sms';
     var sending = false;
 
     await showCupertinoModalPopup<void>(
@@ -873,7 +896,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Send a test SMS',
+                      'Send a test message',
                       style: AppText.headline.copyWith(color: colors.label),
                     ),
                     CupertinoButton(
@@ -888,6 +911,14 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                BrandSegmentedControl<String>(
+                  groupValue: channel,
+                  onValueChanged: (value) {
+                    if (value != null) setSheetState(() => channel = value);
+                  },
+                  labels: const {'sms': 'SMS', 'whatsapp': 'WhatsApp'},
                 ),
                 const SizedBox(height: 12),
                 Container(
@@ -930,13 +961,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 14),
                 PrimaryButton(
-                  label: 'Send test SMS',
+                  label: channel == 'whatsapp'
+                      ? 'Send test WhatsApp'
+                      : 'Send test SMS',
                   busy: sending,
                   onPressed: () async {
                     setSheetState(() => sending = true);
                     try {
                       await Native.testSend(
-                        channel: 'sms',
+                        channel: channel,
                         to: numberController.text,
                         text: textController.text,
                       );
@@ -946,11 +979,15 @@ class _SettingsPageState extends State<SettingsPage> {
                       if (mounted) {
                         await showAppDialog<void>(
                           context: context,
-                          title: 'Test SMS submitted',
-                          content: const Padding(
-                            padding: EdgeInsets.only(top: 8),
+                          title: channel == 'whatsapp'
+                              ? 'WhatsApp test launched'
+                              : 'Test SMS submitted',
+                          content: Padding(
+                            padding: const EdgeInsets.only(top: 8),
                             child: Text(
-                              'SMS handed to your carrier. Delivery confirmation depends on your mobile network.',
+                              channel == 'whatsapp'
+                                  ? 'Opened WhatsApp on this phone to send the message.'
+                                  : 'SMS handed to your carrier. Delivery confirmation depends on your mobile network.',
                             ),
                           ),
                           actions: [

@@ -36,6 +36,7 @@ class EngineIntegrationTest {
             android.Manifest.permission.READ_CONTACTS,
             android.Manifest.permission.SEND_SMS,
             android.Manifest.permission.POST_NOTIFICATIONS,
+            android.Manifest.permission.ANSWER_PHONE_CALLS,
         )
     }
 
@@ -213,7 +214,7 @@ class EngineIntegrationTest {
         assertTrue(health.getBoolean("permissionsGranted"))
 
         val setup = DeviceSetup.status(context)
-        assertEquals(5, setup.getJSONArray("permissions").length())
+        assertEquals(6, setup.getJSONArray("permissions").length())
 
         Notifications.ensureChannels(context)
         val n = Notifications.watchdog(context, "Ready")

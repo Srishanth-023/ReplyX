@@ -55,10 +55,10 @@ object TemplateEngine {
             ?.firstOrNull()
             ?: "there"
 
-        val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(data.nowMs))
+        val timeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(data.nowMs))
         val dateStr = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
             .format(Date(data.nowMs))
-        val callbackStr = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val callbackStr = SimpleDateFormat("h:mm a", Locale.getDefault())
             .format(Date(data.nowMs + data.callbackEtaMinutes * 60_000L))
 
         return TOKEN_REGEX.replace(template) { match ->

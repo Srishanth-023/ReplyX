@@ -401,7 +401,8 @@ class AppStatus {
   int get delaySeconds =>
       int.tryParse(settings['default_delay_seconds'] ?? '0') ?? 0;
   String get counterResetMode => settings['counter_reset_mode'] ?? 'answered';
-  String get whatsappMode => settings['whatsapp_mode'] ?? 'bridge';
+  String get defaultChannel => settings['default_channel'] ?? 'sms';
+  String get whatsappMode => settings['whatsapp_mode'] ?? 'device';
   bool get quietEnabled => settings['quiet_enabled'] == '1';
   int get quietStart => int.tryParse(settings['quiet_start'] ?? '1380') ?? 1380;
   int get quietEnd => int.tryParse(settings['quiet_end'] ?? '480') ?? 480;
@@ -416,6 +417,7 @@ class AppStatus {
   String get bridgeUrl => settings['bridge_url'] ?? 'https://ctm.ubermensch.cc';
   String get countryCodeSetting => settings['default_country_code'] ?? 'auto';
   String get countryCode => resolvedCountryCode;
+  bool get autoCutOnSchedule => settings['auto_cut_on_schedule'] != '0';
   bool get replyOnRejected => settings['reply_on_rejected'] == '1';
   int get replyExpiryMinutes =>
       int.tryParse(settings['reply_expiry_minutes'] ?? '60') ?? 60;

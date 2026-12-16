@@ -1,40 +1,99 @@
 @echo off
 setlocal enabledelayedexpansion
 
-REM Build ReplyX per-ABI release APKs, generate SHA-256 checksum, verify signature,
-REM install onto a connected Android phone (preserving data), push to /sdcard/Download/,
-REM and launch the app.
+REM Non-interactive ReplyX builder & installer:
+REM Dynamically resolves JDK, Android SDK, Flutter, ABI, and signing config
+REM with zero hardcoded keystore or keystroke prompts.
 
-set "_NEED_JDK=0"
-if not defined JAVA_HOME set "_NEED_JDK=1"
-if defined JAVA_HOME if not exist "%JAVA_HOME%\bin\java.exe" set "_NEED_JDK=1"
-if "%_NEED_JDK%"=="1" (
-    if exist "D:\Dev\Projects\Expense Tracker\TrackX\.trackx-tooling\jdk-21.0.13.1+2\bin\java.exe" (
-        set "JAVA_HOME=D:\Dev\Projects\Expense Tracker\TrackX\.trackx-tooling\jdk-21.0.13.1+2"
-    ) else if exist "C:\jdk-17\bin\java.exe" (
-        set "JAVA_HOME=C:\jdk-17"
+REM --- 1. Resolve JAVA_HOME dynamically ---
+if defined JAVA_HOME if not exist "%JAVA_HOME%\bin\java.exe" set "JAVA_HOME="
+if not defined JAVA_HOME (
+    for /f "delims=" %%J in ('where java.exe 2^>nul') do (
+        if not defined JAVA_HOME (
+            for %%D in ("%%~dpJ..") do (
+                if exist "%%~fD\bin\javac.exe" set "JAVA_HOME=%%~fD"
+            )
+        )
     )
 )
-if not defined ANDROID_SDK_ROOT if exist "%LOCALAPPDATA%\Android\Sdk" set "ANDROID_SDK_ROOT=%LOCALAPPDATA%\Android\Sdk"
-if not defined ANDROID_HOME set "ANDROID_HOME=%ANDROID_SDK_ROOT%"
+if not defined JAVA_HOME (
+    for %%D in (
+        "%ProgramFiles%\Android\Android Studio\jbr"
+        "%LocalAppData%\Programs\Android Studio\jbr"
+    ) do (
+        if not defined JAVA_HOME if exist "%%~D\bin\java.exe" set "JAVA_HOME=%%~D"
+    )
+)
+if not defined JAVA_HOME (
+    for %%R in (
+        "%ProgramFiles%\Eclipse Adoptium"
+        "%ProgramFiles%\Java"
+        "%ProgramFiles%\Microsoft"
+        "%USERPROFILE%\.jdks"
+    ) do (
+        if exist "%%~R" (
+            for /f "delims=" %%K in ('dir /b /ad /o-n "%%~R\jdk*" 2^>nul') do (
+                if not defined JAVA_HOME if exist "%%~R\%%K\bin\java.exe" set "JAVA_HOME=%%~R\%%K"
+            )
+        )
+    )
+)
+if not defined JAVA_HOME (
+    for /f "delims=" %%K in ('dir /b /ad /o-n "C:\jdk*" 2^>nul') do (
+        if not defined JAVA_HOME if exist "C:\%%K\bin\java.exe" set "JAVA_HOME=C:\%%K"
+    )
+)
+if defined JAVA_HOME set "PATH=%JAVA_HOME%\bin;%PATH%"
 
+REM --- 2. Resolve Android SDK dynamically ---
+if defined ANDROID_SDK_ROOT if not exist "%ANDROID_SDK_ROOT%\platform-tools\adb.exe" set "ANDROID_SDK_ROOT="
+if not defined ANDROID_SDK_ROOT if defined ANDROID_HOME if exist "%ANDROID_HOME%\platform-tools\adb.exe" set "ANDROID_SDK_ROOT=%ANDROID_HOME%"
+if not defined ANDROID_SDK_ROOT (
+    for %%S in (
+        "%LOCALAPPDATA%\Android\Sdk"
+        "%USERPROFILE%\AppData\Local\Android\Sdk"
+        "C:\Android\Sdk"
+    ) do (
+        if not defined ANDROID_SDK_ROOT if exist "%%~S\platform-tools\adb.exe" set "ANDROID_SDK_ROOT=%%~S"
+    )
+)
+if not defined ANDROID_SDK_ROOT (
+    for /f "delims=" %%A in ('where adb.exe 2^>nul') do (
+        if not defined ANDROID_SDK_ROOT (
+            for %%D in ("%%~dpA..") do set "ANDROID_SDK_ROOT=%%~fD"
+        )
+    )
+)
+if defined ANDROID_SDK_ROOT (
+    set "ANDROID_HOME=%ANDROID_SDK_ROOT%"
+    set "PATH=%ANDROID_SDK_ROOT%\platform-tools;%PATH%"
+)
+
+REM --- 3. Resolve Flutter CLI dynamically ---
 set "FLUTTER_BIN="
-if exist "C:\flutter\bin\flutter.bat" set "FLUTTER_BIN=C:\flutter\bin\flutter.bat"
-if not defined FLUTTER_BIN if exist "C:\flutter\flutter\bin\flutter.bat" set "FLUTTER_BIN=C:\flutter\flutter\bin\flutter.bat"
+if defined FLUTTER_ROOT if exist "%FLUTTER_ROOT%\bin\flutter.bat" set "FLUTTER_BIN=%FLUTTER_ROOT%\bin\flutter.bat"
 if not defined FLUTTER_BIN (
     for /f "delims=" %%F in ('where flutter.bat 2^>nul') do (
         if not defined FLUTTER_BIN set "FLUTTER_BIN=%%F"
     )
 )
-if not defined FLUTTER_BIN set "FLUTTER_BIN=flutter.bat"
-
-if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "PATH=%JAVA_HOME%\bin;%PATH%"
-if exist "C:\flutter\bin" set "PATH=C:\flutter\bin;%PATH%"
-if exist "C:\flutter\flutter\bin" set "PATH=C:\flutter\flutter\bin;%PATH%"
-if defined ANDROID_SDK_ROOT set "PATH=%ANDROID_SDK_ROOT%\platform-tools;%PATH%"
+if not defined FLUTTER_BIN (
+    for %%F in (
+        "C:\flutter\bin\flutter.bat"
+        "C:\flutter\flutter\bin\flutter.bat"
+        "%USERPROFILE%\flutter\bin\flutter.bat"
+        "%LOCALAPPDATA%\flutter\bin\flutter.bat"
+    ) do (
+        if not defined FLUTTER_BIN if exist "%%~F" set "FLUTTER_BIN=%%~F"
+    )
+)
+if not defined FLUTTER_BIN (
+    echo [ERROR] Flutter CLI not found. Add flutter\bin to PATH or set FLUTTER_ROOT.
+    exit /b 1
+)
 
 set "ADB_BIN=adb"
-if exist "%ANDROID_SDK_ROOT%\platform-tools\adb.exe" set "ADB_BIN=%ANDROID_SDK_ROOT%\platform-tools\adb.exe"
+if defined ANDROID_SDK_ROOT if exist "%ANDROID_SDK_ROOT%\platform-tools\adb.exe" set "ADB_BIN=%ANDROID_SDK_ROOT%\platform-tools\adb.exe"
 
 set "ROOT_DIR=%~dp0"
 set "APP_DIR=%ROOT_DIR%app"
@@ -43,8 +102,15 @@ set "SYMBOLS_DIR=%APP_DIR%\build\app\outputs\symbols"
 set "APK_OUT=%OUT_DIR%\ReplyX.apk"
 set "SHA_OUT=%OUT_DIR%\ReplyX.apk.sha256"
 
-if not exist "%APP_DIR%\android\key.properties" (
-    echo [WARN] app\android\key.properties not found; opting into local debug signing for dev test build.
+REM --- 4. Dynamic signing resolution (no static keystore required, no prompts) ---
+set "_HAS_ENV_KEY=0"
+if defined REPLYX_KEYSTORE_FILE if defined REPLYX_KEY_ALIAS if defined REPLYX_STORE_PASSWORD if defined REPLYX_KEY_PASSWORD set "_HAS_ENV_KEY=1"
+if exist "%APP_DIR%\android\key.properties" (
+    echo Using app\android\key.properties for signing.
+) else if "%_HAS_ENV_KEY%"=="1" (
+    echo Using environment-supplied signing keystore.
+) else (
+    echo [INFO] No static keystore found; using automatic local signing ^(non-interactive^).
     set "REPLYX_ALLOW_DEBUG_SIGNING=1"
 )
 
@@ -77,8 +143,9 @@ if defined DEVICE_ID (
 set "APK_SRC=%OUT_DIR%\app-%TARGET_ABI%-release.apk"
 if not exist "%APK_SRC%" set "APK_SRC=%OUT_DIR%\app-arm64-v8a-release.apk"
 copy /y "%APK_SRC%" "%APK_OUT%" >nul
-echo Built: %APK_OUT% (%TARGET_ABI%)
+echo Built: %APK_OUT% ^(%TARGET_ABI%^)
 
+set "APK_HASH="
 for /f "skip=1 delims=" %%H in ('certutil -hashfile "%APK_OUT%" SHA256 ^| findstr /v "CertUtil"') do (
     if not defined APK_HASH set "APK_HASH=%%H"
 )
@@ -87,6 +154,7 @@ if defined APK_HASH (
     echo SHA-256: !APK_HASH!
 )
 
+set "APKSIGNER_BIN="
 if defined ANDROID_SDK_ROOT (
     for /f "delims=" %%B in ('dir /b /ad /o-n "%ANDROID_SDK_ROOT%\build-tools" 2^>nul') do (
         if not defined APKSIGNER_BIN if exist "%ANDROID_SDK_ROOT%\build-tools\%%B\apksigner.bat" (
@@ -107,7 +175,7 @@ if not defined DEVICE_ID (
     echo No connected Android phone found over ADB.
     echo Plug in your phone with USB debugging enabled, or copy:
     echo   %APK_OUT%
-    exit /b 1
+    exit /b 0
 )
 
 echo Using device: %DEVICE_ID%

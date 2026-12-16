@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:ctm/main.dart';
+import 'package:ctm/theme.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,7 +58,7 @@ void main() {
       expect(theme.textTheme.textStyle.fontFamily, 'Inter');
       expect(MediaQuery.textScalerOf(context).scale(16), 32);
       expect(find.text('Waits 1 minute before replying'), findsOneWidget);
-      expect(find.text('09:00–17:00'), findsOneWidget);
+      expect(find.text('9:00 AM–5:00 PM'), findsOneWidget);
 
       await tester.tap(find.text('Log'));
       await tester.pumpAndSettle();
@@ -94,4 +95,17 @@ void main() {
     expect(tester.getBottomLeft(save).dy, lessThanOrEqualTo(160));
     expect(tester.takeException(), isNull);
   }, variant: android);
+
+  test('When formats times in 12-hour format', () {
+    expect(When.minuteOfDay(0), '12:00 AM');
+    expect(When.minuteOfDay(540), '9:00 AM');
+    expect(When.minuteOfDay(720), '12:00 PM');
+    expect(When.minuteOfDay(1020), '5:00 PM');
+    expect(When.minuteOfDay(1439), '11:59 PM');
+
+    final afternoon = DateTime(2026, 12, 16, 17, 5).millisecondsSinceEpoch;
+    final midnight = DateTime(2026, 12, 16, 0, 7).millisecondsSinceEpoch;
+    expect(When.time(afternoon), '5:05 PM');
+    expect(When.time(midnight), '12:07 AM');
+  });
 }

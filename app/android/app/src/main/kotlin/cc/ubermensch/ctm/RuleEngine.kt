@@ -165,10 +165,11 @@ object RuleEngine {
         if (!inQuietHoursNow && Settings.bool(context, Settings.DEFAULT_SMS_ENABLED, true)) {
             val defaultBody = Settings.str(context, Settings.DEFAULT_SMS_MESSAGE, "").trim()
             if (defaultBody.isNotEmpty()) {
+                val ch = defaultChannel(context)
                 return MatchedRule(
                     id = 0L,
-                    name = "Default SMS",
-                    channel = Db.CHANNEL_SMS,
+                    name = defaultRuleName(ch),
+                    channel = ch,
                     messages = listOf(defaultBody),
                     delaySeconds = null,
                     allowInQuietHours = false,
@@ -176,6 +177,21 @@ object RuleEngine {
             }
         }
         return null
+    }
+
+    private fun defaultChannel(context: Context): String {
+        val raw = Settings.str(context, Settings.DEFAULT_CHANNEL, Db.CHANNEL_SMS)
+        return if (raw in setOf(Db.CHANNEL_SMS, Db.CHANNEL_WHATSAPP, Db.CHANNEL_BOTH)) {
+            raw
+        } else {
+            Db.CHANNEL_SMS
+        }
+    }
+
+    private fun defaultRuleName(channel: String): String = when (channel) {
+        Db.CHANNEL_WHATSAPP -> "Default WhatsApp"
+        Db.CHANNEL_BOTH -> "Default SMS + WhatsApp"
+        else -> "Default SMS"
     }
 
     fun messagesFor(context: Context, ruleId: Long): List<String> {
@@ -285,7 +301,7 @@ object RuleEngine {
         val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val isoWeekday = calendarToIsoWeekday(cal.get(Calendar.DAY_OF_WEEK))
         val inQuiet = Settings.inQuietHours(context, minuteOfDay)
-        if (inQuiet) trace.put("Quiet hours active at ${minuteOfDay / 60}:${(minuteOfDay % 60).toString().padStart(2, '0')}")
+        if (inQuiet) trace.put("Quiet hours active at ${format12h(minuteOfDay)}")
 
         val known = knownOverride ?: Contacts.isKnown(context, e164)
         val contactName = Contacts.displayName(context, e164)
@@ -340,8 +356,10 @@ object RuleEngine {
             if (Settings.bool(context, Settings.DEFAULT_SMS_ENABLED, true)) {
                 val body = Settings.str(context, Settings.DEFAULT_SMS_MESSAGE, "").trim()
                 if (body.isNotEmpty()) {
-                    trace.put("Matched fallback 'Default SMS'")
-                    matched = MatchedRule(0L, "Default SMS", Db.CHANNEL_SMS, listOf(body), null)
+                    val ch = defaultChannel(context)
+                    val name = defaultRuleName(ch)
+                    trace.put("Matched fallback '$name' (channel=$ch)")
+                    matched = MatchedRule(0L, name, ch, listOf(body), null)
                 }
             }
         }
@@ -437,6 +455,72 @@ object RuleEngine {
         Calendar.SATURDAY -> 6
         Calendar.SUNDAY -> 7
         else -> 1
+    }
+
+    /**
+     * Returns true when an active time-windowed schedule applies right now so an incoming
+     * ringing call should be automatically cut after 6 seconds and replied to.
+     */
+    fun shouldAutoCutForCall(
+        context: Context,
+        rawNumber: String?,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (!Settings.bool(context, Settings.AUTO_CUT_ON_SCHEDULE, true)) return false
+        if (Settings.isEffectivelyPaused(context, now)) return false
+
+        val cal = Calendar.getInstance().apply { timeInMillis = now }
+        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val isoWeekday = calendarToIsoWeekday(cal.get(Calendar.DAY_OF_WEEK))
+        val inQuiet = Settings.inQuietHours(context, minuteOfDay)
+
+        val activeScheduledRules = loadOrderedRules(context, enabledOnly = true).filter { rule ->
+            rule.timeStart != null &&
+                rule.timeEnd != null &&
+                (rule.pausedUntil == null || rule.pausedUntil <= now) &&
+                (!inQuiet || rule.allowInQuietHours) &&
+                (rule.daysOfWeek == null || isoWeekday in rule.daysOfWeek) &&
+                Settings.inMinuteWindow(minuteOfDay, rule.timeStart, rule.timeEnd) &&
+                rule.messages.isNotEmpty()
+        }
+        if (activeScheduledRules.isEmpty()) return false
+
+        // If caller number is not yet known at ring time, cut only when at least one active
+        // schedule targets callers broadly (not restricted to specific numbers).
+        if (rawNumber.isNullOrBlank()) {
+            return activeScheduledRules.any { it.specificNumbers.isEmpty() }
+        }
+
+        val cc = Settings.countryCode(context)
+        val parsed = PhoneNumbers.classify(rawNumber, cc, context)
+        if (!parsed.isReplyAllowed || parsed.e164 == null) return false
+        val e164 = parsed.e164
+        if (PhoneNumbers.isOwnDeviceNumber(context, e164)) return false
+        if (listVeto(context, e164) != null) return false
+        if (dedupeVeto(context, e164, now) != null) return false
+
+        val nextAttempt = attemptIndex(context, e164, now) + 1
+        val matched = match(
+            context = context,
+            e164 = e164,
+            attemptIndex = nextAttempt,
+            at = now,
+            inQuietHoursNow = inQuiet,
+        ) ?: return false
+
+        return activeScheduledRules.any { it.id == matched.id }
+    }
+
+    private fun format12h(minuteOfDay: Int): String {
+        val total = ((minuteOfDay % 1440) + 1440) % 1440
+        val h24 = total / 60
+        val m = total % 60
+        val period = if (h24 >= 12) "PM" else "AM"
+        val h12 = when (h24 % 12) {
+            0 -> 12
+            else -> h24 % 12
+        }
+        return "$h12:${m.toString().padStart(2, '0')} $period"
     }
 
     fun parseDays(raw: String?): Set<Int>? {
