@@ -1,21 +1,21 @@
 package cc.ubermensch.ctm
 
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.util.Log
+import android.service.quicksettings.TileService
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * A permanently running foreground service.
- *
- * Two jobs. First, it keeps the process warm so MIUI is less eager to kill us between a
- * ring and the follow-up alarm. Second, it is where dispatches actually run: it has no
- * ten-second ceiling, so a send can wait on the network and pause between messages.
+ * Foreground service hosting missed-call dispatches, bounded wake locks, and pause toggle.
  */
 class WatchdogService : Service() {
 
@@ -32,7 +32,6 @@ class WatchdogService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Re-assert foreground on every command: restarts land here without onCreate.
         startForeground(Notifications.ID_WATCHDOG, Notifications.watchdog(this, statusLine()))
 
         when (intent?.action) {
@@ -46,10 +45,27 @@ class WatchdogService : Service() {
                 if (outboxId >= 0) runWithWakeLock("retry") { Dispatcher.retry(this, outboxId) }
             }
 
+            ACTION_AUTO_RETRY -> {
+                val outboxId = intent.getLongExtra(EXTRA_OUTBOX_ID, -1L)
+                if (outboxId >= 0) runWithWakeLock("auto-retry") { Dispatcher.retryIfSafe(this, outboxId) }
+            }
+
+            ACTION_TOGGLE_PAUSE -> {
+                val now = System.currentTimeMillis()
+                val db = Db.get(this)
+                if (Settings.isEffectivelyPaused(this, now)) {
+                    db.setSetting(Settings.MASTER_ENABLED, "1")
+                    db.setSetting(Settings.PAUSE_UNTIL, "0")
+                } else {
+                    db.setSetting(Settings.PAUSE_UNTIL, (now + 60 * 60 * 1000L).toString())
+                }
+                Notifications.updateWatchdog(this, statusLine())
+                requestTileRefresh(this)
+            }
+
             ACTION_REFRESH -> Notifications.updateWatchdog(this, statusLine())
         }
 
-        // START_STICKY so the system brings us back if it reclaims the process.
         return START_STICKY
     }
 
@@ -68,30 +84,42 @@ class WatchdogService : Service() {
     private fun runWithWakeLock(tag: String, block: () -> Unit) {
         workers.execute {
             val pm = getSystemService(PowerManager::class.java)
-            val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autoreply:$tag")
-            lock.acquire(2 * 60 * 1000L)
+            val lock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autoreply:$tag")
+            lock?.acquire(2 * 60 * 1000L)
             try {
                 block()
             } catch (e: Exception) {
-                Log.e(TAG, "work '$tag' failed", e)
+                AppLog.e(TAG, "work '$tag' failed", e)
                 Db.get(this).logHealth("work_failed", "$tag: ${e.message}")
             } finally {
-                if (lock.isHeld) lock.release()
+                if (lock != null && lock.isHeld) {
+                    try {
+                        lock.release()
+                    } catch (_: RuntimeException) {
+                        // Already released by timeout.
+                    }
+                }
             }
         }
     }
 
-    /** The one-liner shown under the ongoing notification. */
     private fun statusLine(): String {
+        val now = System.currentTimeMillis()
         if (!Settings.bool(this, Settings.MASTER_ENABLED, true)) return "Paused"
+        val pauseUntil = Settings.pauseUntilMs(this, now)
+        if (pauseUntil > 0L) {
+            val until = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(pauseUntil))
+            return "Paused until $until"
+        }
+
         val pending = outstanding.get()
         if (pending > 0) return "Sending $pending ${if (pending == 1) "reply" else "replies"}…"
 
         val db = Db.get(this)
         val dayStart = Stats.startOfToday()
         val sent = db.readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM outbox WHERE status IN (?, ?) AND scheduled_at >= ?",
-            arrayOf(Db.STATUS_SENT, Db.STATUS_DELIVERED, dayStart.toString()),
+            "SELECT COUNT(*) FROM outbox WHERE status IN (?, ?, ?) AND scheduled_at >= ?",
+            arrayOf(Db.STATUS_SENT, Db.STATUS_DELIVERED, Db.STATUS_PARTIALLY_DELIVERED, dayStart.toString()),
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
         return if (sent == 0) "No replies sent today" else "$sent sent today"
@@ -107,9 +135,22 @@ class WatchdogService : Service() {
         private const val TAG = "WatchdogService"
         const val ACTION_DISPATCH = "cc.ubermensch.ctm.DISPATCH"
         const val ACTION_RETRY = "cc.ubermensch.ctm.RETRY"
+        const val ACTION_AUTO_RETRY = "cc.ubermensch.ctm.AUTO_RETRY"
         const val ACTION_REFRESH = "cc.ubermensch.ctm.REFRESH"
+        const val ACTION_TOGGLE_PAUSE = "cc.ubermensch.ctm.TOGGLE_PAUSE"
         const val EXTRA_CALL_ID = "call_id"
         const val EXTRA_OUTBOX_ID = "outbox_id"
+
+        fun requestTileRefresh(context: Context) {
+            try {
+                TileService.requestListeningState(
+                    context,
+                    ComponentName(context, ReplyXTileService::class.java),
+                )
+            } catch (_: Exception) {
+                // Ignore if Quick Settings tile is not supported or not added.
+            }
+        }
 
         private fun start(context: Context, intent: Intent) {
             try {
@@ -119,9 +160,7 @@ class WatchdogService : Service() {
                     context.startService(intent)
                 }
             } catch (e: Exception) {
-                // Android 12+ can refuse a background start. Nothing is lost: the row stays
-                // scheduled and the next ring or app launch picks it up.
-                Log.w(TAG, "could not start watchdog", e)
+                AppLog.w(TAG, "could not start watchdog", e)
                 Db.get(context).logHealth("watchdog_start_refused", e.message)
             }
         }
@@ -133,6 +172,7 @@ class WatchdogService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, WatchdogService::class.java))
+            requestTileRefresh(context)
         }
 
         fun dispatch(context: Context, callId: Long) {
@@ -149,6 +189,15 @@ class WatchdogService : Service() {
                 context,
                 Intent(context, WatchdogService::class.java)
                     .setAction(ACTION_RETRY)
+                    .putExtra(EXTRA_OUTBOX_ID, outboxId),
+            )
+        }
+
+        fun autoRetry(context: Context, outboxId: Long) {
+            start(
+                context,
+                Intent(context, WatchdogService::class.java)
+                    .setAction(ACTION_AUTO_RETRY)
                     .putExtra(EXTRA_OUTBOX_ID, outboxId),
             )
         }

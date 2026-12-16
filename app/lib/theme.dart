@@ -79,12 +79,19 @@ class AppColors {
 }
 
 class AppText {
-  static const TextStyle largeTitle =
-      TextStyle(fontSize: 32, fontWeight: FontWeight.w700, height: 1.1);
-  static const TextStyle title =
-      TextStyle(fontSize: 22, fontWeight: FontWeight.w600);
-  static const TextStyle headline =
-      TextStyle(fontSize: 17, fontWeight: FontWeight.w600);
+  static const TextStyle largeTitle = TextStyle(
+    fontSize: 32,
+    fontWeight: FontWeight.w700,
+    height: 1.1,
+  );
+  static const TextStyle title = TextStyle(
+    fontSize: 22,
+    fontWeight: FontWeight.w600,
+  );
+  static const TextStyle headline = TextStyle(
+    fontSize: 17,
+    fontWeight: FontWeight.w600,
+  );
   static const TextStyle body = TextStyle(fontSize: 16, height: 1.38);
   static const TextStyle callout = TextStyle(fontSize: 15);
   static const TextStyle subhead = TextStyle(fontSize: 14);
@@ -103,7 +110,9 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
     'dark' => Brightness.dark,
     _ => platformBrightness,
   };
-  final colors = brightness == Brightness.dark ? AppColors.dark : AppColors.light;
+  final colors = brightness == Brightness.dark
+      ? AppColors.dark
+      : AppColors.light;
   final textTheme = CupertinoTextThemeData(primaryColor: colors.tint);
   const appFont = 'Inter';
   final body = AppText.body.copyWith(color: colors.label, fontFamily: appFont);
@@ -116,17 +125,31 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
     barBackgroundColor: colors.background,
     textTheme: textTheme.copyWith(
       textStyle: body,
-      navTitleTextStyle: AppText.headline.copyWith(color: colors.label, fontFamily: appFont),
+      navTitleTextStyle: AppText.headline.copyWith(
+        color: colors.label,
+        fontFamily: appFont,
+      ),
       navLargeTitleTextStyle: AppText.largeTitle.copyWith(
         color: colors.label,
         fontFamily: appFont,
       ),
-      actionTextStyle: body.copyWith(color: colors.tint, fontWeight: FontWeight.w600),
-      actionSmallTextStyle: textTheme.actionSmallTextStyle.copyWith(fontFamily: appFont),
-      navActionTextStyle: textTheme.navActionTextStyle.copyWith(fontFamily: appFont),
-      tabLabelTextStyle: textTheme.tabLabelTextStyle.copyWith(fontFamily: appFont),
+      actionTextStyle: body.copyWith(
+        color: colors.tint,
+        fontWeight: FontWeight.w600,
+      ),
+      actionSmallTextStyle: textTheme.actionSmallTextStyle.copyWith(
+        fontFamily: appFont,
+      ),
+      navActionTextStyle: textTheme.navActionTextStyle.copyWith(
+        fontFamily: appFont,
+      ),
+      tabLabelTextStyle: textTheme.tabLabelTextStyle.copyWith(
+        fontFamily: appFont,
+      ),
       pickerTextStyle: textTheme.pickerTextStyle.copyWith(fontFamily: appFont),
-      dateTimePickerTextStyle: textTheme.dateTimePickerTextStyle.copyWith(fontFamily: appFont),
+      dateTimePickerTextStyle: textTheme.dateTimePickerTextStyle.copyWith(
+        fontFamily: appFont,
+      ),
     ),
   );
 }
@@ -145,8 +168,18 @@ class When {
   }
 
   static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   static String dayLabel(int epochMs) {
@@ -166,7 +199,8 @@ class When {
     return '${_months[d.month - 1]} ${d.day}, ${d.year}';
   }
 
-  static String stamp(int epochMs) => '${dayLabel(epochMs)} at ${time(epochMs)}';
+  static String stamp(int epochMs) =>
+      '${dayLabel(epochMs)} at ${time(epochMs)}';
 
   static String relative(int epochMs) {
     final delta = DateTime.now().millisecondsSinceEpoch - epochMs;

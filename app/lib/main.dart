@@ -18,12 +18,14 @@ void main() {
 class AppController extends ChangeNotifier {
   AppStatus? _status;
   List<Rule> _rules = const [];
+  List<String> _conflicts = const [];
   List<MessageTemplate> _templates = const [];
   Object? _error;
   bool _loading = true;
 
   AppStatus? get status => _status;
   List<Rule> get rules => _rules;
+  List<String> get conflicts => _conflicts;
   List<MessageTemplate> get templates => _templates;
   Object? get error => _error;
   bool get loading => _loading;
@@ -32,11 +34,13 @@ class AppController extends ChangeNotifier {
     try {
       final results = await Future.wait([
         Native.status(),
-        Native.rules(),
+        Native.rulesWithConflicts(),
         Native.templates(),
       ]);
       _status = results[0] as AppStatus;
-      _rules = results[1] as List<Rule>;
+      final rulesPayload = results[1] as RulesPayload;
+      _rules = rulesPayload.rules;
+      _conflicts = rulesPayload.conflicts;
       _templates = results[2] as List<MessageTemplate>;
       _error = null;
     } catch (e) {
@@ -48,12 +52,20 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshRules() async {
-    _rules = await Native.rules();
+    final payload = await Native.rulesWithConflicts();
+    _rules = payload.rules;
+    _conflicts = payload.conflicts;
     notifyListeners();
   }
 
   void adoptRules(List<Rule> rules) {
     _rules = rules;
+    notifyListeners();
+  }
+
+  void adoptRulesPayload(RulesPayload payload) {
+    _rules = payload.rules;
+    _conflicts = payload.conflicts;
     notifyListeners();
   }
 
@@ -67,6 +79,14 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setPause({required int untilMs, bool? masterEnabled}) async {
+    _status = await Native.setPause(
+      untilMs: untilMs,
+      masterEnabled: masterEnabled,
+    );
+    notifyListeners();
+  }
+
   void adopt(AppStatus status) {
     _status = status;
     notifyListeners();
@@ -74,7 +94,11 @@ class AppController extends ChangeNotifier {
 }
 
 class AppScope extends InheritedNotifier<AppController> {
-  const AppScope({super.key, required AppController super.notifier, required super.child});
+  const AppScope({
+    super.key,
+    required AppController super.notifier,
+    required super.child,
+  });
 
   static AppController of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
@@ -137,8 +161,8 @@ class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
         animation: _controller,
         builder: (context, _) {
           final status = _controller.status;
-          final platformBrightness = MediaQuery.maybePlatformBrightnessOf(context) ??
-              Brightness.dark;
+          final platformBrightness =
+              MediaQuery.maybePlatformBrightnessOf(context) ?? Brightness.dark;
           final theme = appTheme(status?.theme ?? 'dark', platformBrightness);
 
           return CupertinoApp(
@@ -165,7 +189,10 @@ class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
                 if (!status.setupComplete) {
                   return SetupPage(onFinished: _controller.refresh);
                 }
-                return _RootTabs(key: _tabsKey, initialRoute: _takePendingRoute());
+                return _RootTabs(
+                  key: _tabsKey,
+                  initialRoute: _takePendingRoute(),
+                );
               },
             ),
           );
@@ -198,10 +225,16 @@ class _StartupFailure extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(CupertinoIcons.exclamationmark_triangle, size: 42, color: colors.warning),
+              Icon(
+                CupertinoIcons.exclamationmark_triangle,
+                size: 42,
+                color: colors.warning,
+              ),
               const SizedBox(height: 14),
-              Text('ReplyX could not start',
-                  style: AppText.headline.copyWith(color: colors.label)),
+              Text(
+                'ReplyX could not start',
+                style: AppText.headline.copyWith(color: colors.label),
+              ),
               const SizedBox(height: 6),
               Text(
                 '$error',
@@ -218,7 +251,6 @@ class _StartupFailure extends StatelessWidget {
   }
 }
 
-/// Streamlined 3-tab navigation: ReplyX (Home), Log, Settings.
 class _RootTabs extends StatefulWidget {
   const _RootTabs({super.key, this.initialRoute});
 
@@ -230,10 +262,13 @@ class _RootTabs extends StatefulWidget {
 
 class _RootTabsState extends State<_RootTabs> {
   final CupertinoTabController _tabController = CupertinoTabController();
-  final List<GlobalKey<NavigatorState>> _navKeys =
-      List.generate(3, (_) => GlobalKey<NavigatorState>());
+  final List<GlobalKey<NavigatorState>> _navKeys = List.generate(
+    3,
+    (_) => GlobalKey<NavigatorState>(),
+  );
 
   int? _logDayFilter;
+  bool _logCallbacksOnly = false;
 
   @override
   void initState() {
@@ -253,12 +288,14 @@ class _RootTabsState extends State<_RootTabs> {
   Future<void> openRoute(String route) async {
     final uri = Uri.parse(route);
     final segments = uri.pathSegments;
-
     if (segments.isEmpty) return;
 
     if (segments.first == 'log') {
       final day = uri.queryParameters['day'];
-      setState(() => _logDayFilter = day == null ? null : int.tryParse(day));
+      setState(() {
+        _logDayFilter = day == null ? null : int.tryParse(day);
+        _logCallbacksOnly = uri.queryParameters['callbacks'] == '1';
+      });
       _tabController.index = 1;
 
       if (segments.length >= 3 && segments[1] == 'outbox') {
@@ -267,12 +304,20 @@ class _RootTabsState extends State<_RootTabs> {
         final detail = await Native.entryForOutbox(outboxId);
         if (detail == null || !mounted) return;
         _navKeys[1].currentState?.push(
-              CupertinoPageRoute<void>(
-                builder: (_) => DetailPage(callId: detail.id),
-              ),
-            );
+          CupertinoPageRoute<void>(
+            builder: (_) => DetailPage(callId: detail.id),
+          ),
+        );
       }
     }
+  }
+
+  void _openLogTab({bool callbacksOnly = false}) {
+    setState(() {
+      _logCallbacksOnly = callbacksOnly;
+      _logDayFilter = null;
+    });
+    _tabController.index = 1;
   }
 
   @override
@@ -287,16 +332,31 @@ class _RootTabsState extends State<_RootTabs> {
         inactiveColor: colors.tertiaryLabel,
         border: Border(top: BorderSide(color: colors.border, width: 0.8)),
         items: const [
-          BottomNavigationBarItem(icon: Icon(CupertinoIcons.house_fill), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(CupertinoIcons.list_bullet), label: 'Log'),
-          BottomNavigationBarItem(icon: Icon(CupertinoIcons.gear_alt_fill), label: 'Settings'),
+          BottomNavigationBarItem(
+            icon: Icon(CupertinoIcons.house_fill),
+            label: 'Home',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(CupertinoIcons.list_bullet),
+            label: 'Log',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(CupertinoIcons.gear_alt_fill),
+            label: 'Settings',
+          ),
         ],
       ),
       tabBuilder: (context, index) => CupertinoTabView(
         navigatorKey: _navKeys[index],
         builder: (context) => switch (index) {
-          0 => HomePage(onOpenTab: (i) => _tabController.index = i),
-          1 => LogPage(initialDayFilter: _logDayFilter),
+          0 => HomePage(
+            onOpenTab: (i) => _tabController.index = i,
+            onOpenCallbacks: () => _openLogTab(callbacksOnly: true),
+          ),
+          1 => LogPage(
+            initialDayFilter: _logDayFilter,
+            initialCallbacksOnly: _logCallbacksOnly,
+          ),
           _ => const SettingsPage(),
         },
       ),

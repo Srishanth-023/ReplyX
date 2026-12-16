@@ -2,16 +2,15 @@ package cc.ubermensch.ctm
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.util.Log
 import java.util.Calendar
 
 /**
- * WorkManager cannot honour a one-minute delay under Doze — its minimum useful latency is
- * far longer than the window this app cares about. An exact alarm is the only scheduler
- * that reliably fires 60 seconds after a missed call on a dozing phone.
+ * Schedules exact alarms for delayed missed-call replies, bounded SMS retries, and
+ * daily summaries, with stale-reply expiration and reboot/timezone recovery.
  */
 object AlarmScheduler {
 
@@ -25,19 +24,18 @@ object AlarmScheduler {
 
     fun scheduleDispatch(context: Context, missedCallId: Long, delayMs: Long) {
         val am = context.getSystemService(AlarmManager::class.java)
-        val triggerAt = System.currentTimeMillis() + delayMs
+        val triggerAt = System.currentTimeMillis() + delayMs.coerceAtLeast(0L)
         val pending = dispatchIntent(context, missedCallId)
 
         try {
             if (canScheduleExact(context)) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
             } else {
-                // Without the exact-alarm permission we still fire, just with OS-chosen slack.
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
                 Db.get(context).logHealth("inexact_alarm", "exact alarm permission missing")
             }
         } catch (e: SecurityException) {
-            Log.w(TAG, "exact alarm refused, falling back", e)
+            AppLog.w(TAG, "exact alarm refused, falling back", e)
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         }
     }
@@ -47,17 +45,44 @@ object AlarmScheduler {
             .cancel(dispatchIntent(context, missedCallId))
     }
 
+    fun scheduleOutboxRetry(context: Context, outboxId: Long, delayMs: Long) {
+        val am = context.getSystemService(AlarmManager::class.java)
+        val triggerAt = System.currentTimeMillis() + delayMs.coerceAtLeast(5_000L)
+        val pending = retryIntent(context, outboxId)
+        try {
+            if (canScheduleExact(context)) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+            }
+        } catch (_: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        }
+    }
+
     private fun dispatchIntent(context: Context, missedCallId: Long): PendingIntent {
         val intent = Intent(context, MissedCallAlarmReceiver::class.java).apply {
-            action = "cc.ubermensch.ctm.DISPATCH"
+            action = MissedCallAlarmReceiver.ACTION_DISPATCH
             putExtra(MissedCallAlarmReceiver.EXTRA_CALL_ID, missedCallId)
-            // The id has to be part of the intent's identity, or several pending calls
-            // would collapse into a single alarm.
             data = android.net.Uri.parse("autoreply://dispatch/$missedCallId")
         }
         return PendingIntent.getBroadcast(
             context,
-            missedCallId.toInt(),
+            "dispatch:$missedCallId".hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun retryIntent(context: Context, outboxId: Long): PendingIntent {
+        val intent = Intent(context, MissedCallAlarmReceiver::class.java).apply {
+            action = MissedCallAlarmReceiver.ACTION_RETRY_OUTBOX
+            putExtra(MissedCallAlarmReceiver.EXTRA_OUTBOX_ID, outboxId)
+            data = android.net.Uri.parse("autoreply://retry/$outboxId")
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            "retry:$outboxId".hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -74,7 +99,7 @@ object AlarmScheduler {
             return
         }
 
-        val minuteOfDay = Settings.int(context, Settings.DAILY_SUMMARY_MINUTE, 1260)
+        val minuteOfDay = Settings.int(context, Settings.DAILY_SUMMARY_MINUTE, 1260).coerceIn(0, 1439)
         val next = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, minuteOfDay / 60)
             set(Calendar.MINUTE, minuteOfDay % 60)
@@ -89,10 +114,10 @@ object AlarmScheduler {
             } else {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
             }
-        } catch (e: SecurityException) {
+        } catch (_: SecurityException) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
         }
-        Log.i(TAG, "daily summary scheduled for ${next.time}")
+        AppLog.i(TAG, "daily summary scheduled for ${next.time}")
     }
 
     private fun dailySummaryIntent(context: Context): PendingIntent {
@@ -106,12 +131,40 @@ object AlarmScheduler {
         )
     }
 
-    /** Re-arms anything that was lost across a reboot or an app update. */
+    /**
+     * Re-arms alarms after reboot, app update, or clock/timezone changes.
+     * Expires stale scheduled calls instead of dumping old replies after downtime.
+     */
     fun rescheduleAll(context: Context) {
         scheduleDailySummary(context)
 
         val db = Db.get(context)
+        val retentionDays = Settings.int(context, Settings.HISTORY_RETENTION_DAYS, 0)
+        if (retentionDays > 0) {
+            db.pruneExpiredHistory(retentionDays)
+        }
+
         val now = System.currentTimeMillis()
+        // Reset any interrupted dispatching rows older than 5 minutes back to scheduled/expired.
+        db.writableDatabase.update(
+            "missed_calls",
+            ContentValues().apply { put("state", Db.STATE_SCHEDULED) },
+            "state = ? AND occurred_at < ?",
+            arrayOf(Db.STATE_DISPATCHING, (now - 5 * 60_000L).toString()),
+        )
+
+        // Cancel expired scheduled replies before re-arming alarms.
+        db.writableDatabase.update(
+            "missed_calls",
+            ContentValues().apply {
+                put("state", Db.STATE_CANCELLED)
+                put("cancel_reason", "expired after downtime")
+                put("explanation", "Cancelled: expired after extended downtime")
+            },
+            "state = ? AND expires_at IS NOT NULL AND expires_at < ?",
+            arrayOf(Db.STATE_SCHEDULED, now.toString()),
+        )
+
         val delayMs = Settings.int(context, Settings.DEFAULT_DELAY_SECONDS, 0) * 1000L
         db.readableDatabase.rawQuery(
             "SELECT id, occurred_at FROM missed_calls WHERE state = ?",
@@ -120,8 +173,6 @@ object AlarmScheduler {
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 val due = c.getLong(1) + delayMs
-                // Anything already overdue fires on a short fuse rather than immediately,
-                // so a reboot does not dump a burst of texts at once.
                 scheduleDispatch(context, id, if (due > now) due - now else 5_000L)
             }
         }

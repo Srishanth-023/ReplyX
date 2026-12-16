@@ -3,16 +3,22 @@ package cc.ubermensch.ctm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import android.os.UserManager
 
 /**
- * Restores the background machinery after a reboot or an app update. Without this the app
- * would look fine but quietly do nothing until the user next opened it.
+ * Restores the background machinery after a reboot, user unlock, or app update.
+ * Direct-boot safe: avoids touching credential-encrypted SQLite storage before unlock.
  */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        Log.i(TAG, "boot signal: ${intent.action}")
+        val um = context.getSystemService(UserManager::class.java)
+        if (um != null && !um.isUserUnlocked) {
+            AppLog.i(TAG, "device locked during ${intent.action}; deferring until unlock")
+            return
+        }
+
+        AppLog.i(TAG, "boot/unlock signal: ${intent.action}")
         Db.get(context).logHealth("boot", intent.action)
 
         Notifications.ensureChannels(context)

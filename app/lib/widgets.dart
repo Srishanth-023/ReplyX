@@ -10,13 +10,13 @@ class InsetSection extends StatelessWidget {
     required this.children,
     this.header,
     this.footer,
-    this.margin = const EdgeInsets.fromLTRB(20, 24, 20, 0),
+    this.margin = const EdgeInsetsDirectional.fromSTEB(20, 24, 20, 0),
   });
 
   final List<Widget> children;
   final String? header;
   final String? footer;
-  final EdgeInsets margin;
+  final EdgeInsetsGeometry margin;
 
   @override
   Widget build(BuildContext context) {
@@ -41,16 +41,26 @@ class InsetSection extends StatelessWidget {
           if (header != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                header!,
-                style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  header!,
+                  style: AppText.sectionHeader.copyWith(
+                    color: colors.secondaryLabel,
+                  ),
+                ),
               ),
             ),
           DecoratedBox(
             decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: colors.separator, width: 0.8)),
+              border: Border(
+                top: BorderSide(color: colors.separator, width: 0.8),
+              ),
             ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            ),
           ),
           if (footer != null)
             Padding(
@@ -110,7 +120,10 @@ class _InsetTileState extends State<InsetTile> {
     final content = Container(
       color: _pressed ? colors.cardPressed : null,
       constraints: const BoxConstraints(minHeight: 48),
-      padding: EdgeInsets.symmetric(horizontal: 2, vertical: widget.dense ? 8 : 11),
+      padding: EdgeInsets.symmetric(
+        horizontal: 2,
+        vertical: widget.dense ? 8 : 11,
+      ),
       child: Row(
         children: [
           if (widget.leading != null) ...[
@@ -137,7 +150,9 @@ class _InsetTileState extends State<InsetTile> {
                     widget.subtitle!,
                     maxLines: widget.maxSubtitleLines,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.footnote.copyWith(color: colors.secondaryLabel),
+                    style: AppText.footnote.copyWith(
+                      color: colors.secondaryLabel,
+                    ),
                   ),
                 ],
               ],
@@ -146,7 +161,7 @@ class _InsetTileState extends State<InsetTile> {
           if (widget.value != null)
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.only(left: 8),
+                padding: const EdgeInsetsDirectional.only(start: 8),
                 child: Text(
                   widget.value!,
                   textAlign: TextAlign.end,
@@ -155,35 +170,43 @@ class _InsetTileState extends State<InsetTile> {
               ),
             ),
           if (widget.trailing != null)
-            Padding(padding: const EdgeInsets.only(left: 8), child: widget.trailing!),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 8),
+              child: widget.trailing!,
+            ),
           if (widget.showChevron)
             Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: Icon(CupertinoIcons.chevron_right, size: 15, color: colors.tertiaryLabel),
+              padding: const EdgeInsetsDirectional.only(start: 6),
+              child: Icon(
+                CupertinoIcons.chevron_forward,
+                size: 15,
+                color: colors.tertiaryLabel,
+              ),
             ),
         ],
       ),
     );
 
-    if (!interactive) return content;
+    if (!interactive) {
+      return Semantics(container: true, child: content);
+    }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTap: widget.onTap,
-      child: content,
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onTap,
+        child: content,
+      ),
     );
   }
 }
 
 class BrandSwitch extends StatelessWidget {
-  const BrandSwitch({
-    super.key,
-    required this.value,
-    required this.onChanged,
-  });
+  const BrandSwitch({super.key, required this.value, required this.onChanged});
 
   final bool value;
   final ValueChanged<bool>? onChanged;
@@ -201,7 +224,6 @@ class BrandSwitch extends StatelessWidget {
   }
 }
 
-/// Segmented control with crisp black-on-white active segment contrast.
 class BrandSegmentedControl<T extends Object> extends StatelessWidget {
   const BrandSegmentedControl({
     super.key,
@@ -225,13 +247,20 @@ class BrandSegmentedControl<T extends Object> extends StatelessWidget {
       children: {
         for (final entry in labels.entries)
           entry.key: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
             child: Text(
               entry.value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
+                fontFamily: 'Inter',
                 fontSize: 13,
-                fontWeight: entry.key == groupValue ? FontWeight.w600 : FontWeight.w500,
-                color: entry.key == groupValue ? colors.onTint : colors.secondaryLabel,
+                fontWeight: entry.key == groupValue
+                    ? FontWeight.w600
+                    : FontWeight.w500,
+                color: entry.key == groupValue
+                    ? colors.onTint
+                    : colors.secondaryLabel,
               ),
             ),
           ),
@@ -240,9 +269,13 @@ class BrandSegmentedControl<T extends Object> extends StatelessWidget {
   }
 }
 
-/// Small circular status dot.
 class StatusDot extends StatelessWidget {
-  const StatusDot({super.key, required this.color, this.pulsing = false, this.size = 10});
+  const StatusDot({
+    super.key,
+    required this.color,
+    this.pulsing = false,
+    this.size = 10,
+  });
 
   final Color color;
   final bool pulsing;
@@ -256,6 +289,8 @@ class StatusDot extends StatelessWidget {
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
     if (!pulsing) return dot;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduceMotion) return dot;
     return _Pulse(child: dot);
   }
 }
@@ -283,14 +318,14 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => FadeTransition(
-        opacity: Tween<double>(begin: 1, end: 0.3).animate(
-          CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-        ),
-        child: widget.child,
-      );
+    opacity: Tween<double>(
+      begin: 1,
+      end: 0.3,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut)),
+    child: widget.child,
+  );
 }
 
-/// Compact counter on Home.
 class StatTile extends StatelessWidget {
   const StatTile({
     super.key,
@@ -308,43 +343,41 @@ class StatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Column(
-          children: [
-            Text(
-              '$value',
-              textAlign: TextAlign.center,
-              style: AppText.largeTitle.copyWith(
-                color: color ?? colors.label,
-                fontSize: 26,
-                fontFeatures: const [FontFeature.tabularFigures()],
+    return Semantics(
+      button: onTap != null,
+      label: '$value $label',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Column(
+            children: [
+              Text(
+                '$value',
+                textAlign: TextAlign.center,
+                style: AppText.largeTitle.copyWith(
+                  color: color ?? colors.label,
+                  fontSize: 26,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: AppText.caption.copyWith(color: colors.secondaryLabel),
-            ),
-          ],
+              const SizedBox(height: 2),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: AppText.caption.copyWith(color: colors.secondaryLabel),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Leading icon with a fixed width across rows.
 class GlyphBadge extends StatelessWidget {
-  const GlyphBadge({
-    super.key,
-    required this.icon,
-    this.color,
-    this.size = 24,
-  });
+  const GlyphBadge({super.key, required this.icon, this.color, this.size = 24});
 
   final IconData icon;
   final Color? color;
@@ -359,7 +392,9 @@ class GlyphBadge extends StatelessWidget {
       child: Icon(
         icon,
         size: size * 0.8,
-        color: color == null || color == colors.tint ? colors.secondaryLabel : color,
+        color: color == null || color == colors.tint
+            ? colors.secondaryLabel
+            : color,
       ),
     );
   }
@@ -409,7 +444,11 @@ class PrimaryButton extends StatelessWidget {
 }
 
 class FormSheet extends StatelessWidget {
-  const FormSheet({super.key, this.padding = EdgeInsets.zero, required this.child});
+  const FormSheet({
+    super.key,
+    this.padding = EdgeInsets.zero,
+    required this.child,
+  });
 
   final EdgeInsets padding;
   final Widget child;
@@ -426,7 +465,9 @@ class FormSheet extends StatelessWidget {
           borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           border: Border(top: BorderSide(color: colors.border, width: 0.8)),
         ),
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(padding: padding, child: child),
@@ -436,9 +477,13 @@ class FormSheet extends StatelessWidget {
   }
 }
 
-/// Empty-state placeholder.
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.title, this.message});
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+  });
 
   final IconData icon;
   final String title;
@@ -473,26 +518,101 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-Future<void> showError(BuildContext context, Object error, {String title = 'Something went wrong'}) {
+/// Interactive placeholder chips for SMS template & rule editors.
+class PlaceholderChipBar extends StatelessWidget {
+  const PlaceholderChipBar({super.key, required this.onInsert});
+
+  final ValueChanged<String> onInsert;
+
+  static const tokens = [
+    '{name}',
+    '{time}',
+    '{date}',
+    '{callback_time}',
+    '{reason}',
+    '{attempt}',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final token in tokens)
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            minimumSize: const Size(0, 32),
+            color: colors.fill,
+            borderRadius: BorderRadius.circular(8),
+            onPressed: () => onInsert(token),
+            child: Text(
+              token,
+              style: AppText.caption.copyWith(
+                color: colors.label,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// CupertinoAlertDialog wrapper that enforces the app font (Inter) instead of
+/// falling back to CupertinoSystemText on Android.
+Future<T?> showAppDialog<T>({
+  required BuildContext context,
+  required String title,
+  Widget? content,
+  required List<CupertinoDialogAction> actions,
+}) => showCupertinoDialog<T>(
+  context: context,
+  builder: (ctx) => CupertinoAlertDialog(
+    title: Text(title, style: const TextStyle(fontFamily: 'Inter')),
+    content: content == null
+        ? null
+        : DefaultTextStyle.merge(
+            style: const TextStyle(fontFamily: 'Inter'),
+            child: content,
+          ),
+    actions: actions
+        .map(
+          (a) => CupertinoDialogAction(
+            onPressed: a.onPressed,
+            isDefaultAction: a.isDefaultAction,
+            isDestructiveAction: a.isDestructiveAction,
+            textStyle: const TextStyle(fontFamily: 'Inter'),
+            child: a.child,
+          ),
+        )
+        .toList(),
+  ),
+);
+
+Future<void> showError(
+  BuildContext context,
+  Object error, {
+  String title = 'Something went wrong',
+}) {
   final message = switch (error) {
     PlatformException e => e.message ?? e.code,
     _ => error.toString(),
   };
-  return showCupertinoDialog(
+  return showAppDialog<void>(
     context: context,
-    builder: (context) => CupertinoAlertDialog(
-      title: Text(title),
-      content: Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text(message),
-      ),
-      actions: [
-        CupertinoDialogAction(
-          isDefaultAction: true,
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('OK'),
-        ),
-      ],
+    title: title,
+    content: Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Text(message),
     ),
+    actions: [
+      CupertinoDialogAction(
+        isDefaultAction: true,
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('OK'),
+      ),
+    ],
   );
 }

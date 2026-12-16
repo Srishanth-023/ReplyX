@@ -19,7 +19,7 @@ export const CallAgain: React.FC = () => {
       background="linear-gradient(150deg, #101820 0%, #0A0A0B 100%)"
       caption={
         <Caption
-          kicker="With Autoreply"
+          kicker="With ReplyX"
           title="The same missed call."
           body="Nothing on screen, nothing to tap. It notices the call was never answered and starts a one-minute clock."
         />

@@ -3,28 +3,43 @@ package cc.ubermensch.ctm
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CallLog
-import android.util.Log
+import android.telephony.SubscriptionManager
 
 /**
- * The call log is the second opinion. PHONE_STATE tells us a call ended, but only the log
- * can confirm it was really missed, and whether anything has happened since — which is what
- * lets us cancel a reply the moment the user calls the person back.
+ * Reconciles missed/rejected/answered calls and callback activity against Android's CallLog.
  */
 object CallLogReader {
 
     private const val TAG = "CallLogReader"
 
+    data class LoggedCall(
+        val number: String?,
+        val date: Long,
+        val type: Int,
+        val duration: Long,
+        val subscriptionId: Int?,
+    )
+
     private fun canRead(context: Context): Boolean =
         context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** Newest missed-call number logged at or after [since], used when the broadcast had none. */
-    fun latestMissedNumber(context: Context, since: Long): String? {
+    /**
+     * Resolves the newest missed/rejected call logged at or after [since], including
+     * the incoming SIM subscription ID when available.
+     */
+    fun latestMissedEntry(context: Context, since: Long): LoggedCall? {
         if (!canRead(context)) return null
         return try {
             context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.TYPE),
+                arrayOf(
+                    CallLog.Calls.NUMBER,
+                    CallLog.Calls.DATE,
+                    CallLog.Calls.TYPE,
+                    CallLog.Calls.DURATION,
+                    CallLog.Calls.PHONE_ACCOUNT_ID,
+                ),
                 "${CallLog.Calls.DATE} >= ? AND ${CallLog.Calls.TYPE} IN (?, ?)",
                 arrayOf(
                     since.toString(),
@@ -32,32 +47,82 @@ object CallLogReader {
                     CallLog.Calls.REJECTED_TYPE.toString(),
                 ),
                 "${CallLog.Calls.DATE} DESC LIMIT 1",
-            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            )?.use { c ->
+                if (!c.moveToFirst()) null
+                else LoggedCall(
+                    number = c.getString(0),
+                    date = c.getLong(1),
+                    type = c.getInt(2),
+                    duration = c.getLong(3),
+                    subscriptionId = parseSubscriptionId(context, c.getString(4)),
+                )
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "call log lookup failed", e)
+            AppLog.w(TAG, "call log lookup failed", e)
             null
         }
     }
 
+    fun latestMissedNumber(context: Context, since: Long): String? =
+        latestMissedEntry(context, since)?.number
+
     /**
-     * True when the user has since dealt with this caller themselves — either they called
-     * back, or a later call from the same number was answered. Sending an "I can't talk"
-     * text after the conversation already happened is the worst failure mode this app has,
-     * so this check runs immediately before every dispatch.
+     * Inspects CallLog entries around [ringStartedAt]..[endedAt] for [e164] to distinguish
+     * genuine missed calls, intentional rejections, and answered calls.
+     */
+    fun classifyOutcome(
+        context: Context,
+        e164: String,
+        ringStartedAt: Long,
+        endedAt: Long,
+    ): String {
+        if (!canRead(context)) return Db.OUTCOME_UNKNOWN
+        val windowStart = (if (ringStartedAt > 0L) ringStartedAt else endedAt) - 15_000L
+        val windowEnd = endedAt + 10_000L
+        return try {
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.TYPE, CallLog.Calls.DURATION),
+                "${CallLog.Calls.DATE} >= ? AND ${CallLog.Calls.DATE} <= ?",
+                arrayOf(windowStart.toString(), windowEnd.toString()),
+                "${CallLog.Calls.DATE} DESC",
+            )?.use { c ->
+                val cc = Settings.countryCode(context)
+                while (c.moveToNext()) {
+                    val logged = PhoneNumbers.toE164(c.getString(0), cc, context) ?: continue
+                    if (!PhoneNumbers.sameNumber(logged, e164)) continue
+                    return@use when (c.getInt(2)) {
+                        CallLog.Calls.MISSED_TYPE -> Db.OUTCOME_MISSED
+                        CallLog.Calls.REJECTED_TYPE -> Db.OUTCOME_REJECTED
+                        CallLog.Calls.INCOMING_TYPE -> "answered"
+                        else -> Db.OUTCOME_UNKNOWN
+                    }
+                }
+                Db.OUTCOME_UNKNOWN
+            } ?: Db.OUTCOME_UNKNOWN
+        } catch (e: Exception) {
+            AppLog.w(TAG, "call outcome classification failed", e)
+            Db.OUTCOME_UNKNOWN
+        }
+    }
+
+    /**
+     * Checks whether the user called back or answered a later call after [since].
+     * Scans all CallLog entries after [since] without an arbitrary row cap.
      */
     fun handledSince(context: Context, e164: String, since: Long): String? {
         if (!canRead(context)) return null
         return try {
             context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.TYPE),
+                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.TYPE, CallLog.Calls.DURATION),
                 "${CallLog.Calls.DATE} > ?",
                 arrayOf(since.toString()),
-                "${CallLog.Calls.DATE} DESC LIMIT 40",
+                "${CallLog.Calls.DATE} DESC",
             )?.use { c ->
                 val countryCode = Settings.countryCode(context)
                 while (c.moveToNext()) {
-                    val logged = PhoneNumbers.toE164(c.getString(0), countryCode) ?: continue
+                    val logged = PhoneNumbers.toE164(c.getString(0), countryCode, context) ?: continue
                     if (!PhoneNumbers.sameNumber(logged, e164)) continue
                     when (c.getInt(2)) {
                         CallLog.Calls.OUTGOING_TYPE -> return@use "you called them back"
@@ -67,14 +132,13 @@ object CallLogReader {
                 null
             }
         } catch (e: Exception) {
-            Log.w(TAG, "call log check failed", e)
+            AppLog.w(TAG, "call log check failed", e)
             null
         }
     }
 
     /**
-     * Timestamp of the most recent two-way conversation with this number — an answered
-     * incoming call or an outgoing one. Used by the "reset counter when we talk" mode.
+     * Timestamp of the most recent two-way conversation with [e164], used for counter resets.
      */
     fun lastConversationAt(context: Context, e164: String): Long? {
         if (!canRead(context)) return null
@@ -87,20 +151,38 @@ object CallLogReader {
                     CallLog.Calls.INCOMING_TYPE.toString(),
                     CallLog.Calls.OUTGOING_TYPE.toString(),
                 ),
-                "${CallLog.Calls.DATE} DESC LIMIT 200",
+                "${CallLog.Calls.DATE} DESC",
             )?.use { c ->
                 val countryCode = Settings.countryCode(context)
-                while (c.moveToNext()) {
-                    val logged = PhoneNumbers.toE164(c.getString(0), countryCode) ?: continue
+                var scanned = 0
+                while (c.moveToNext() && scanned < 1000) {
+                    scanned++
+                    val logged = PhoneNumbers.toE164(c.getString(0), countryCode, context) ?: continue
                     if (!PhoneNumbers.sameNumber(logged, e164)) continue
-                    // A zero-duration outgoing call never connected; it does not count as talking.
                     if (c.getLong(3) <= 0L && c.getInt(2) == CallLog.Calls.OUTGOING_TYPE) continue
                     return@use c.getLong(1)
                 }
                 null
             }
         } catch (e: Exception) {
-            Log.w(TAG, "conversation lookup failed", e)
+            AppLog.w(TAG, "conversation lookup failed", e)
+            null
+        }
+    }
+
+    private fun parseSubscriptionId(context: Context, phoneAccountId: String?): Int? {
+        if (phoneAccountId.isNullOrBlank()) return null
+        phoneAccountId.toIntOrNull()?.let { if (it >= 0) return it }
+        if (context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return null
+        return try {
+            val sm = context.getSystemService(SubscriptionManager::class.java) ?: return null
+            sm.activeSubscriptionInfoList?.firstOrNull { info ->
+                phoneAccountId.contains(info.iccId ?: "") ||
+                    phoneAccountId == info.subscriptionId.toString()
+            }?.subscriptionId
+        } catch (_: Exception) {
             null
         }
     }

@@ -1,6 +1,8 @@
 package cc.ubermensch.ctm
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Calendar
 
 data class MatchedRule(
@@ -9,21 +11,33 @@ data class MatchedRule(
     val channel: String,
     val messages: List<String>,
     val delaySeconds: Int?,
+    val allowInQuietHours: Boolean = false,
+)
+
+data class StoredRule(
+    val id: Long,
+    val position: Int,
+    val enabled: Boolean,
+    val name: String,
+    val attemptMin: Int?,
+    val attemptMax: Int?,
+    val timeStart: Int?,
+    val timeEnd: Int?,
+    val daysOfWeek: Set<Int>?, // ISO-8601 weekday: 1=Mon .. 7=Sun
+    val allowInQuietHours: Boolean,
+    val pausedUntil: Long?,
+    val specificNumbers: List<String>,
+    val contactFilter: String,
+    val channel: String,
+    val delaySeconds: Int?,
+    val messages: List<String>,
 )
 
 /**
- * Decides *whether* to reply and *what* to say. Kept free of Android plumbing so the
- * behaviour is easy to reason about: inputs are the caller, the attempt count and the
- * clock; the output is a rule or nothing.
+ * Deterministic rule evaluation engine, conflict detector, and dry-run simulator.
  */
 object RuleEngine {
 
-    /**
-     * How many times this person has called without reaching you, counting the call that
-     * just came in. The window depends on the configured reset mode — the default treats
-     * an actual conversation as wiping the slate clean, so a caller you spoke to this
-     * morning starts again at "first call" tonight.
-     */
     fun attemptIndex(context: Context, e164: String, occurredAt: Long): Int {
         val mode = Settings.str(context, Settings.COUNTER_RESET_MODE, Settings.RESET_ON_ANSWERED)
 
@@ -35,70 +49,119 @@ object RuleEngine {
         }
 
         val db = Db.get(context)
-        // Compare on the last 9 digits so a number stored with a different country-code
-        // guess still lands in the same tally.
-        val tail = e164.takeLast(9)
         db.readableDatabase.rawQuery(
             """
             SELECT COUNT(*) FROM missed_calls
-            WHERE substr(e164, -9) = ? AND occurred_at >= ? AND occurred_at <= ?
+            WHERE e164 = ? AND occurred_at >= ? AND occurred_at <= ?
             """.trimIndent(),
-            arrayOf(tail, boundary.toString(), occurredAt.toString()),
+            arrayOf(e164, boundary.toString(), occurredAt.toString()),
         ).use { c ->
             return if (c.moveToFirst()) maxOf(1, c.getInt(0)) else 1
         }
     }
 
-    /**
-     * The first enabled rule whose conditions all hold, prioritizing scheduled time-windowed
-     * rules over untimed rules, and finally falling back to the Default SMS message if enabled.
-     */
-    fun match(context: Context, e164: String, attemptIndex: Int, at: Long): MatchedRule? {
-        val known = Contacts.isKnown(context, e164)
-        val minuteOfDay = Calendar.getInstance().apply { timeInMillis = at }.let {
-            it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
+    fun loadOrderedRules(context: Context, enabledOnly: Boolean = true): List<StoredRule> {
+        val priorityMode = Settings.str(context, Settings.RULE_PRIORITY_MODE, Settings.PRIORITY_TIMED_FIRST)
+        val orderBy = if (priorityMode == Settings.PRIORITY_MANUAL) {
+            "position ASC, id ASC"
+        } else {
+            "CASE WHEN time_start IS NOT NULL AND time_end IS NOT NULL THEN 0 ELSE 1 END ASC, position ASC, id ASC"
         }
+        val where = if (enabledOnly) "WHERE enabled = 1" else ""
+        val db = Db.get(context).readableDatabase
 
-        val db = Db.get(context)
-        db.readableDatabase.rawQuery(
-            """
-            SELECT * FROM rules
-            WHERE enabled = 1
-            ORDER BY CASE WHEN time_start IS NOT NULL AND time_end IS NOT NULL THEN 0 ELSE 1 END ASC,
-                     position ASC,
-                     id ASC
-            """.trimIndent(),
+        // Load all rule messages in a single query to avoid N+1 database reads.
+        val messagesByRule = mutableMapOf<Long, MutableList<String>>()
+        db.rawQuery(
+            "SELECT rule_id, body FROM rule_messages ORDER BY rule_id ASC, position ASC, id ASC",
             null,
-        ).use { c ->
-            while (c.moveToNext()) {
-                val min = c.intOrNull("attempt_min")
-                val max = c.intOrNull("attempt_max")
-                if (min != null && attemptIndex < min) continue
-                if (max != null && attemptIndex > max) continue
-
-                val start = c.intOrNull("time_start")
-                val end = c.intOrNull("time_end")
-                if (start != null && end != null && !inWindow(minuteOfDay, start, end)) continue
-
-                when (c.str("contact_filter", "any")) {
-                    "known" -> if (!known) continue
-                    "unknown" -> if (known) continue
-                }
-
-                val id = c.long("id")
-                val messages = messagesFor(context, id)
-                if (messages.isEmpty()) continue
-                return MatchedRule(
-                    id = id,
-                    name = c.str("name", "Rule $id"),
-                    channel = c.str("channel", Db.CHANNEL_SMS),
-                    messages = messages,
-                    delaySeconds = c.intOrNull("delay_seconds"),
-                )
+        ).use { mc ->
+            while (mc.moveToNext()) {
+                val rid = mc.getLong(0)
+                messagesByRule.getOrPut(rid) { mutableListOf() }.add(mc.getString(1))
             }
         }
 
-        if (Settings.bool(context, Settings.DEFAULT_SMS_ENABLED, true)) {
+        val out = mutableListOf<StoredRule>()
+        db.rawQuery("SELECT * FROM rules $where ORDER BY $orderBy", null).use { c ->
+            while (c.moveToNext()) {
+                val id = c.long("id")
+                val daysRaw = c.strOrNull("days_of_week")
+                val days = parseDays(daysRaw)
+                val numbersRaw = c.strOrNull("specific_numbers")
+                val specificNumbers = parseSpecificNumbers(numbersRaw)
+                out.add(
+                    StoredRule(
+                        id = id,
+                        position = c.int("position"),
+                        enabled = c.bool("enabled"),
+                        name = c.str("name", "Rule $id"),
+                        attemptMin = c.intOrNull("attempt_min"),
+                        attemptMax = c.intOrNull("attempt_max"),
+                        timeStart = c.intOrNull("time_start"),
+                        timeEnd = c.intOrNull("time_end"),
+                        daysOfWeek = days,
+                        allowInQuietHours = c.bool("allow_in_quiet_hours"),
+                        pausedUntil = c.longOrNull("paused_until"),
+                        specificNumbers = specificNumbers,
+                        contactFilter = c.str("contact_filter", "any"),
+                        channel = c.str("channel", Db.CHANNEL_SMS),
+                        delaySeconds = c.intOrNull("delay_seconds"),
+                        messages = messagesByRule[id] ?: emptyList(),
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    /**
+     * Evaluates rules in priority order; returns the first matching rule or the Default SMS
+     * fallback when enabled.
+     */
+    fun match(
+        context: Context,
+        e164: String,
+        attemptIndex: Int,
+        at: Long,
+        knownOverride: Boolean? = null,
+        inQuietHoursNow: Boolean = false,
+    ): MatchedRule? {
+        val known = knownOverride ?: Contacts.isKnown(context, e164)
+        val cal = Calendar.getInstance().apply { timeInMillis = at }
+        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val isoWeekday = calendarToIsoWeekday(cal.get(Calendar.DAY_OF_WEEK))
+
+        for (rule in loadOrderedRules(context, enabledOnly = true)) {
+            if (rule.pausedUntil != null && rule.pausedUntil > at) continue
+            if (inQuietHoursNow && !rule.allowInQuietHours) continue
+            if (rule.attemptMin != null && attemptIndex < rule.attemptMin) continue
+            if (rule.attemptMax != null && attemptIndex > rule.attemptMax) continue
+            if (rule.daysOfWeek != null && isoWeekday !in rule.daysOfWeek) continue
+            if (rule.timeStart != null && rule.timeEnd != null &&
+                !Settings.inMinuteWindow(minuteOfDay, rule.timeStart, rule.timeEnd)
+            ) continue
+            if (rule.specificNumbers.isNotEmpty() &&
+                rule.specificNumbers.none { PhoneNumbers.sameNumber(it, e164) }
+            ) continue
+
+            when (rule.contactFilter) {
+                "known" -> if (!known) continue
+                "unknown" -> if (known) continue
+            }
+
+            if (rule.messages.isEmpty()) continue
+            return MatchedRule(
+                id = rule.id,
+                name = rule.name,
+                channel = rule.channel,
+                messages = rule.messages,
+                delaySeconds = rule.delaySeconds,
+                allowInQuietHours = rule.allowInQuietHours,
+            )
+        }
+
+        if (!inQuietHoursNow && Settings.bool(context, Settings.DEFAULT_SMS_ENABLED, true)) {
             val defaultBody = Settings.str(context, Settings.DEFAULT_SMS_MESSAGE, "").trim()
             if (defaultBody.isNotEmpty()) {
                 return MatchedRule(
@@ -107,6 +170,7 @@ object RuleEngine {
                     channel = Db.CHANNEL_SMS,
                     messages = listOf(defaultBody),
                     delaySeconds = null,
+                    allowInQuietHours = false,
                 )
             }
         }
@@ -122,22 +186,23 @@ object RuleEngine {
         return out
     }
 
-    /** Minute-of-day window that may wrap past midnight. */
-    private fun inWindow(minute: Int, start: Int, end: Int): Boolean =
-        if (start <= end) minute in start until end else minute >= start || minute < end
-
-    /**
-     * Applies the block/allow list. Returns a human-readable reason to skip, or null to proceed.
-     */
     fun listVeto(context: Context, e164: String): String? {
         val mode = Settings.str(context, Settings.LIST_MODE, Settings.LIST_OFF)
         if (mode == Settings.LIST_OFF) return null
 
-        val tail = e164.takeLast(9)
         val listed = Db.get(context).readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM number_list WHERE substr(e164, -9) = ?",
-            arrayOf(tail),
-        ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
+            "SELECT e164 FROM number_list",
+            null,
+        ).use { c ->
+            var match = false
+            while (c.moveToNext()) {
+                if (PhoneNumbers.sameNumber(c.getString(0), e164)) {
+                    match = true
+                    break
+                }
+            }
+            match
+        }
 
         return when (mode) {
             Settings.LIST_BLOCK -> if (listed) "number is on the block list" else null
@@ -146,24 +211,225 @@ object RuleEngine {
         }
     }
 
-    /**
-     * Guards against replying twice to someone who called repeatedly in quick succession.
-     * Returns a reason to skip, or null.
-     */
     fun dedupeVeto(context: Context, e164: String, before: Long): String? {
         val minutes = Settings.int(context, Settings.DEDUPE_MINUTES, 10)
         if (minutes <= 0) return null
         val since = before - minutes * 60_000L
-        val tail = e164.takeLast(9)
 
         val recent = Db.get(context).readableDatabase.rawQuery(
             """
             SELECT COUNT(*) FROM outbox
-            WHERE substr(to_e164, -9) = ? AND status IN (?, ?) AND sent_at >= ?
+            WHERE to_e164 = ? AND status IN (?, ?, ?, ?) AND sent_at >= ?
             """.trimIndent(),
-            arrayOf(tail, Db.STATUS_SENT, Db.STATUS_DELIVERED, since.toString()),
+            arrayOf(
+                e164,
+                Db.STATUS_SUBMITTED,
+                Db.STATUS_PARTIALLY_SENT,
+                Db.STATUS_SENT,
+                Db.STATUS_DELIVERED,
+                since.toString(),
+            ),
         ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
 
         return if (recent) "already replied within the last $minutes minutes" else null
+    }
+
+    /**
+     * Dry-run simulator: evaluates a hypothetical missed call without mutating DB or sending.
+     */
+    fun simulate(
+        context: Context,
+        rawNumber: String,
+        attemptOverride: Int?,
+        atMs: Long,
+        knownOverride: Boolean?,
+    ): JSONObject {
+        val trace = JSONArray()
+        val cc = Settings.countryCode(context)
+        val parsed = PhoneNumbers.classify(rawNumber, cc, context)
+
+        if (!parsed.isReplyAllowed || parsed.e164 == null) {
+            trace.put("Blocked destination check: ${parsed.blockReason}")
+            return JSONObject()
+                .put("decision", "cancel")
+                .put("reason", parsed.blockReason ?: "invalid destination")
+                .put("trace", trace)
+                .put("renderedMessages", JSONArray())
+        }
+        val e164 = parsed.e164
+        trace.put("Normalized destination: +$e164 (${parsed.classification.name})")
+
+        if (Settings.isEffectivelyPaused(context, atMs)) {
+            trace.put("Master auto-reply is off or temporarily paused")
+            return JSONObject()
+                .put("decision", "cancel")
+                .put("reason", "auto-reply is off or paused")
+                .put("trace", trace)
+                .put("renderedMessages", JSONArray())
+        }
+
+        listVeto(context, e164)?.let { veto ->
+            trace.put("Number list veto: $veto")
+            return JSONObject()
+                .put("decision", "cancel")
+                .put("reason", veto)
+                .put("trace", trace)
+                .put("renderedMessages", JSONArray())
+        }
+
+        val cal = Calendar.getInstance().apply { timeInMillis = atMs }
+        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val isoWeekday = calendarToIsoWeekday(cal.get(Calendar.DAY_OF_WEEK))
+        val inQuiet = Settings.inQuietHours(context, minuteOfDay)
+        if (inQuiet) trace.put("Quiet hours active at ${minuteOfDay / 60}:${(minuteOfDay % 60).toString().padStart(2, '0')}")
+
+        val known = knownOverride ?: Contacts.isKnown(context, e164)
+        val contactName = Contacts.displayName(context, e164)
+        val attempt = attemptOverride ?: attemptIndex(context, e164, atMs)
+        trace.put("Caller is ${if (known) "in contacts" else "unknown"}; simulated attempt #$attempt")
+
+        val rules = loadOrderedRules(context, enabledOnly = false)
+        var matched: MatchedRule? = null
+
+        for (rule in rules) {
+            val skipReasons = mutableListOf<String>()
+            if (!rule.enabled) skipReasons.add("disabled")
+            if (rule.pausedUntil != null && rule.pausedUntil > atMs) skipReasons.add("paused")
+            if (inQuiet && !rule.allowInQuietHours) skipReasons.add("quiet hours")
+            if (rule.attemptMin != null && attempt < rule.attemptMin) skipReasons.add("attempt < ${rule.attemptMin}")
+            if (rule.attemptMax != null && attempt > rule.attemptMax) skipReasons.add("attempt > ${rule.attemptMax}")
+            if (rule.daysOfWeek != null && isoWeekday !in rule.daysOfWeek) skipReasons.add("day not selected")
+            if (rule.timeStart != null && rule.timeEnd != null &&
+                !Settings.inMinuteWindow(minuteOfDay, rule.timeStart, rule.timeEnd)
+            ) skipReasons.add("outside time window")
+            if (rule.specificNumbers.isNotEmpty() &&
+                rule.specificNumbers.none { PhoneNumbers.sameNumber(it, e164) }
+            ) skipReasons.add("not in specific numbers")
+            if (rule.contactFilter == "known" && !known) skipReasons.add("not in contacts")
+            if (rule.contactFilter == "unknown" && known) skipReasons.add("caller is in contacts")
+            if (rule.messages.isEmpty()) skipReasons.add("no messages")
+
+            if (skipReasons.isEmpty()) {
+                trace.put("Matched rule '${rule.name}' (channel=${rule.channel})")
+                matched = MatchedRule(
+                    id = rule.id,
+                    name = rule.name,
+                    channel = rule.channel,
+                    messages = rule.messages,
+                    delaySeconds = rule.delaySeconds,
+                    allowInQuietHours = rule.allowInQuietHours,
+                )
+                break
+            } else {
+                trace.put("Skipped '${rule.name}': ${skipReasons.joinToString(", ")}")
+            }
+        }
+
+        if (matched == null) {
+            if (inQuiet) {
+                return JSONObject()
+                    .put("decision", "cancel")
+                    .put("reason", "quiet hours")
+                    .put("trace", trace)
+                    .put("renderedMessages", JSONArray())
+            }
+            if (Settings.bool(context, Settings.DEFAULT_SMS_ENABLED, true)) {
+                val body = Settings.str(context, Settings.DEFAULT_SMS_MESSAGE, "").trim()
+                if (body.isNotEmpty()) {
+                    trace.put("Matched fallback 'Default SMS'")
+                    matched = MatchedRule(0L, "Default SMS", Db.CHANNEL_SMS, listOf(body), null)
+                }
+            }
+        }
+
+        if (matched == null) {
+            return JSONObject()
+                .put("decision", "skip")
+                .put("reason", "no rule matches call #$attempt")
+                .put("trace", trace)
+                .put("renderedMessages", JSONArray())
+        }
+
+        val tplData = TemplateEngine.fromSettings(context, contactName, atMs, attempt)
+        val renderedArr = JSONArray()
+        matched.messages.forEach { rawMsg ->
+            val rendered = TemplateEngine.render(rawMsg, tplData)
+            val (chars, parts, unicode) = SmsSender.describe(context, rendered)
+            renderedArr.put(
+                JSONObject()
+                    .put("body", rendered)
+                    .put("chars", chars)
+                    .put("parts", parts)
+                    .put("unicode", unicode)
+            )
+        }
+
+        val effectiveDelay = matched.delaySeconds ?: Settings.int(context, Settings.DEFAULT_DELAY_SECONDS, 0)
+        return JSONObject()
+            .put("decision", "send")
+            .put("reason", "matched '${matched.name}'")
+            .put("ruleName", matched.name)
+            .put("channel", matched.channel)
+            .put("delaySeconds", effectiveDelay)
+            .put("trace", trace)
+            .put("renderedMessages", renderedArr)
+    }
+
+    /** Detects overlapping/shadowed/invalid rules so the Rules screen can warn the user. */
+    fun detectConflicts(rules: List<StoredRule>): List<String> {
+        val warnings = mutableListOf<String>()
+        val enabled = rules.filter { it.enabled }
+
+        for (i in enabled.indices) {
+            val a = enabled[i]
+            if (a.timeStart != null && a.timeEnd != null && a.timeStart == a.timeEnd) {
+                warnings.add("'${a.name}' has identical start and end times and will never match.")
+            }
+            for (j in i + 1 until enabled.size) {
+                val b = enabled[j]
+                if (shadows(a, b)) {
+                    warnings.add("'${a.name}' shadows '${b.name}' (same or broader conditions higher in priority).")
+                }
+            }
+        }
+        return warnings.distinct()
+    }
+
+    private fun shadows(higher: StoredRule, lower: StoredRule): Boolean {
+        // Specific numbers don't shadow general rules unless both share numbers or lower is empty.
+        if (higher.specificNumbers.isNotEmpty()) return false
+        if (higher.contactFilter != "any" && higher.contactFilter != lower.contactFilter) return false
+        if (higher.daysOfWeek != null &&
+            (lower.daysOfWeek == null || !higher.daysOfWeek.containsAll(lower.daysOfWeek))
+        ) return false
+        if (higher.timeStart != null && higher.timeEnd != null) {
+            if (lower.timeStart == null || lower.timeEnd == null) return false
+            if (higher.timeStart != lower.timeStart || higher.timeEnd != lower.timeEnd) return false
+        }
+        val minOk = higher.attemptMin == null || (lower.attemptMin != null && higher.attemptMin <= lower.attemptMin)
+        val maxOk = higher.attemptMax == null || (lower.attemptMax != null && higher.attemptMax >= lower.attemptMax)
+        return minOk && maxOk
+    }
+
+    fun calendarToIsoWeekday(calendarDayOfWeek: Int): Int = when (calendarDayOfWeek) {
+        Calendar.MONDAY -> 1
+        Calendar.TUESDAY -> 2
+        Calendar.WEDNESDAY -> 3
+        Calendar.THURSDAY -> 4
+        Calendar.FRIDAY -> 5
+        Calendar.SATURDAY -> 6
+        Calendar.SUNDAY -> 7
+        else -> 1
+    }
+
+    fun parseDays(raw: String?): Set<Int>? {
+        if (raw.isNullOrBlank()) return null
+        val parsed = raw.split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..7 }.toSet()
+        return parsed.ifEmpty { null }
+    }
+
+    fun parseSpecificNumbers(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     }
 }

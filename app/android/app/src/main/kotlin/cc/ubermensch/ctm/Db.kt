@@ -20,7 +20,7 @@ class Db private constructor(context: Context) :
 
     companion object {
         private const val NAME = "autoreply.db"
-        private const val VERSION = 3
+        const val VERSION = 4
 
         @Volatile
         private var instance: Db? = null
@@ -31,18 +31,27 @@ class Db private constructor(context: Context) :
             }
 
         const val STATE_SCHEDULED = "scheduled"
+        const val STATE_DISPATCHING = "dispatching"
         const val STATE_CANCELLED = "cancelled"
         const val STATE_DISPATCHED = "dispatched"
         const val STATE_SKIPPED = "skipped"
 
         const val STATUS_PENDING = "pending"
+        const val STATUS_SUBMITTED = "submitted"
+        const val STATUS_PARTIALLY_SENT = "partially_sent"
         const val STATUS_SENT = "sent"
+        const val STATUS_PARTIALLY_DELIVERED = "partially_delivered"
         const val STATUS_DELIVERED = "delivered"
         const val STATUS_FAILED = "failed"
+        const val STATUS_CANCELLED = "cancelled"
 
         const val CHANNEL_SMS = "sms"
         const val CHANNEL_WHATSAPP = "whatsapp"
         const val CHANNEL_BOTH = "both"
+
+        const val OUTCOME_MISSED = "missed"
+        const val OUTCOME_REJECTED = "rejected"
+        const val OUTCOME_UNKNOWN = "unknown"
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -54,20 +63,26 @@ class Db private constructor(context: Context) :
         db.execSQL(
             """
             CREATE TABLE rules (
-              id             INTEGER PRIMARY KEY AUTOINCREMENT,
-              position       INTEGER NOT NULL,
-              enabled        INTEGER NOT NULL DEFAULT 1,
-              name           TEXT NOT NULL,
-              attempt_min    INTEGER,
-              attempt_max    INTEGER,
-              time_start     INTEGER,
-              time_end       INTEGER,
-              contact_filter TEXT NOT NULL DEFAULT 'any',
-              channel        TEXT NOT NULL,
-              delay_seconds  INTEGER
+              id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+              position             INTEGER NOT NULL,
+              enabled              INTEGER NOT NULL DEFAULT 1,
+              name                 TEXT NOT NULL,
+              attempt_min          INTEGER,
+              attempt_max          INTEGER,
+              time_start           INTEGER,
+              time_end             INTEGER,
+              days_of_week         TEXT,
+              allow_in_quiet_hours INTEGER NOT NULL DEFAULT 0,
+              paused_until         INTEGER,
+              specific_numbers     TEXT,
+              contact_filter       TEXT NOT NULL DEFAULT 'any',
+              channel              TEXT NOT NULL,
+              delay_seconds        INTEGER
             )
             """.trimIndent()
         )
+        db.execSQL("CREATE INDEX idx_rules_enabled_pos ON rules(enabled, position, id)")
+
         db.execSQL(
             """
             CREATE TABLE rule_messages (
@@ -83,43 +98,62 @@ class Db private constructor(context: Context) :
         db.execSQL(
             """
             CREATE TABLE missed_calls (
-              id             INTEGER PRIMARY KEY AUTOINCREMENT,
-              number         TEXT,
-              e164           TEXT,
-              contact_name   TEXT,
-              occurred_at    INTEGER NOT NULL,
-              attempt_index  INTEGER,
-              state          TEXT NOT NULL,
-              cancel_reason  TEXT,
-              rule_id        INTEGER,
-              rule_name      TEXT,
-              dispatched_at  INTEGER
+              id              INTEGER PRIMARY KEY AUTOINCREMENT,
+              number          TEXT,
+              e164            TEXT,
+              contact_name    TEXT,
+              occurred_at     INTEGER NOT NULL,
+              attempt_index   INTEGER,
+              state           TEXT NOT NULL,
+              cancel_reason   TEXT,
+              rule_id         INTEGER,
+              rule_name       TEXT,
+              dispatched_at   INTEGER,
+              event_key       TEXT,
+              call_outcome    TEXT,
+              subscription_id INTEGER,
+              expires_at      INTEGER,
+              callback_done   INTEGER NOT NULL DEFAULT 0,
+              explanation     TEXT
             )
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX idx_missed_time ON missed_calls(occurred_at DESC)")
         db.execSQL("CREATE INDEX idx_missed_number ON missed_calls(e164, occurred_at DESC)")
+        db.execSQL("CREATE INDEX idx_missed_state_time ON missed_calls(state, occurred_at)")
+        db.execSQL("CREATE UNIQUE INDEX idx_missed_event_key ON missed_calls(event_key) WHERE event_key IS NOT NULL")
 
         db.execSQL(
             """
             CREATE TABLE outbox (
-              id             INTEGER PRIMARY KEY AUTOINCREMENT,
-              missed_call_id INTEGER REFERENCES missed_calls(id) ON DELETE CASCADE,
-              rule_id        INTEGER,
-              message_index  INTEGER NOT NULL DEFAULT 0,
-              channel        TEXT NOT NULL,
-              to_e164        TEXT NOT NULL,
-              body           TEXT NOT NULL,
-              status         TEXT NOT NULL,
-              error          TEXT,
-              scheduled_at   INTEGER NOT NULL,
-              sent_at        INTEGER,
-              delivered_at   INTEGER
+              id              INTEGER PRIMARY KEY AUTOINCREMENT,
+              missed_call_id  INTEGER REFERENCES missed_calls(id) ON DELETE CASCADE,
+              rule_id         INTEGER,
+              message_index   INTEGER NOT NULL DEFAULT 0,
+              channel         TEXT NOT NULL,
+              to_e164         TEXT NOT NULL,
+              body            TEXT NOT NULL,
+              status          TEXT NOT NULL,
+              error           TEXT,
+              scheduled_at    INTEGER NOT NULL,
+              sent_at         INTEGER,
+              delivered_at    INTEGER,
+              dispatch_uid    TEXT,
+              parts_total     INTEGER NOT NULL DEFAULT 1,
+              parts_sent      INTEGER NOT NULL DEFAULT 0,
+              parts_delivered INTEGER NOT NULL DEFAULT 0,
+              parts_failed    INTEGER NOT NULL DEFAULT 0,
+              attempt_count   INTEGER NOT NULL DEFAULT 0,
+              next_retry_at   INTEGER
             )
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX idx_outbox_call ON outbox(missed_call_id)")
         db.execSQL("CREATE INDEX idx_outbox_time ON outbox(scheduled_at DESC)")
+        db.execSQL("CREATE INDEX idx_outbox_status_sent ON outbox(status, sent_at)")
+        db.execSQL("CREATE INDEX idx_outbox_dest_time ON outbox(to_e164, scheduled_at DESC)")
+
+        createOutboxPartsTable(db)
 
         db.execSQL("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
 
@@ -161,6 +195,21 @@ class Db private constructor(context: Context) :
         )
     }
 
+    private fun createOutboxPartsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS outbox_parts (
+              outbox_id  INTEGER NOT NULL REFERENCES outbox(id) ON DELETE CASCADE,
+              part_index INTEGER NOT NULL,
+              status     TEXT NOT NULL,
+              error      TEXT,
+              updated_at INTEGER NOT NULL,
+              PRIMARY KEY (outbox_id, part_index)
+            )
+            """.trimIndent()
+        )
+    }
+
     private fun seedDefaultTemplatesIfEmpty(db: SQLiteDatabase, activeMessage: String) {
         val count = db.rawQuery("SELECT COUNT(*) FROM message_templates", null)
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
@@ -184,22 +233,8 @@ class Db private constructor(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             val fallbackMsg = "Sorry, I missed your call. I'll get back to you shortly."
-            db.insertWithOnConflict(
-                "settings", null,
-                ContentValues().apply {
-                    put("key", Settings.DEFAULT_SMS_MESSAGE)
-                    put("value", fallbackMsg)
-                },
-                SQLiteDatabase.CONFLICT_IGNORE,
-            )
-            db.insertWithOnConflict(
-                "settings", null,
-                ContentValues().apply {
-                    put("key", Settings.DEFAULT_SMS_ENABLED)
-                    put("value", "1")
-                },
-                SQLiteDatabase.CONFLICT_IGNORE,
-            )
+            insertSettingIfAbsent(db, Settings.DEFAULT_SMS_MESSAGE, fallbackMsg)
+            insertSettingIfAbsent(db, Settings.DEFAULT_SMS_ENABLED, "1")
             db.execSQL(
                 """
                 DELETE FROM rules WHERE name IN ('First call', 'Second call', 'Third call onwards')
@@ -229,6 +264,79 @@ class Db private constructor(context: Context) :
                 arrayOf(Settings.DEFAULT_DELAY_SECONDS),
             )
         }
+        if (oldVersion < 4) {
+            addColumnIfMissing(db, "rules", "days_of_week", "TEXT")
+            addColumnIfMissing(db, "rules", "allow_in_quiet_hours", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "rules", "paused_until", "INTEGER")
+            addColumnIfMissing(db, "rules", "specific_numbers", "TEXT")
+
+            addColumnIfMissing(db, "missed_calls", "event_key", "TEXT")
+            addColumnIfMissing(db, "missed_calls", "call_outcome", "TEXT")
+            addColumnIfMissing(db, "missed_calls", "subscription_id", "INTEGER")
+            addColumnIfMissing(db, "missed_calls", "expires_at", "INTEGER")
+            addColumnIfMissing(db, "missed_calls", "callback_done", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "missed_calls", "explanation", "TEXT")
+
+            addColumnIfMissing(db, "outbox", "dispatch_uid", "TEXT")
+            addColumnIfMissing(db, "outbox", "parts_total", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "outbox", "parts_sent", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "outbox", "parts_delivered", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "outbox", "parts_failed", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "outbox", "attempt_count", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "outbox", "next_retry_at", "INTEGER")
+
+            createOutboxPartsTable(db)
+
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_rules_enabled_pos ON rules(enabled, position, id)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_missed_state_time ON missed_calls(state, occurred_at)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_missed_event_key ON missed_calls(event_key) WHERE event_key IS NOT NULL")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_status_sent ON outbox(status, sent_at)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_dest_time ON outbox(to_e164, scheduled_at DESC)")
+
+            seedNewV4Settings(db)
+        }
+    }
+
+    private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, definition: String) {
+        val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            var found = false
+            val nameIdx = c.getColumnIndex("name")
+            while (c.moveToNext()) {
+                if (nameIdx >= 0 && c.getString(nameIdx) == column) {
+                    found = true
+                    break
+                }
+            }
+            found
+        }
+        if (!exists) {
+            db.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+        }
+    }
+
+    private fun insertSettingIfAbsent(db: SQLiteDatabase, key: String, value: String) {
+        db.insertWithOnConflict(
+            "settings", null,
+            ContentValues().apply {
+                put("key", key)
+                put("value", value)
+            },
+            SQLiteDatabase.CONFLICT_IGNORE,
+        )
+    }
+
+    private fun seedNewV4Settings(db: SQLiteDatabase) {
+        insertSettingIfAbsent(db, Settings.PAUSE_UNTIL, "0")
+        insertSettingIfAbsent(db, Settings.REPLY_ON_REJECTED, "0")
+        insertSettingIfAbsent(db, Settings.REPLY_EXPIRY_MINUTES, "60")
+        insertSettingIfAbsent(db, Settings.RULE_PRIORITY_MODE, Settings.PRIORITY_TIMED_FIRST)
+        insertSettingIfAbsent(db, Settings.AVAILABILITY_REASON, "in a meeting")
+        insertSettingIfAbsent(db, Settings.CALLBACK_ETA_MINUTES, "15")
+        insertSettingIfAbsent(db, Settings.MAX_REPLIES_PER_NUMBER_DAY, "5")
+        insertSettingIfAbsent(db, Settings.MAX_SMS_PER_DAY, "50")
+        insertSettingIfAbsent(db, Settings.AUTO_RETRY_SMS, "1")
+        insertSettingIfAbsent(db, Settings.NOTIFICATION_PRIVACY, Settings.PRIVACY_FULL)
+        insertSettingIfAbsent(db, Settings.HISTORY_RETENTION_DAYS, "0")
     }
 
     /** A working configuration out of the box, so the app does something useful on day one. */
@@ -236,6 +344,7 @@ class Db private constructor(context: Context) :
         val defaultMessage = "Sorry, I missed your call. I'll get back to you shortly."
         val defaults = mapOf(
             Settings.MASTER_ENABLED to "1",
+            Settings.PAUSE_UNTIL to "0",
             Settings.DEFAULT_DELAY_SECONDS to "0",
             Settings.DEFAULT_SMS_MESSAGE to defaultMessage,
             Settings.DEFAULT_SMS_ENABLED to "1",
@@ -248,11 +357,21 @@ class Db private constructor(context: Context) :
             Settings.THEME to Settings.THEME_DARK,
             Settings.WHATSAPP_MODE to Settings.WA_MODE_BRIDGE,
             Settings.BRIDGE_URL to "https://ctm.ubermensch.cc",
-            Settings.DEFAULT_COUNTRY_CODE to "90",
+            Settings.DEFAULT_COUNTRY_CODE to "auto",
             Settings.DEDUPE_MINUTES to "10",
             Settings.LIST_MODE to Settings.LIST_OFF,
-            Settings.SIM_SUBSCRIPTION_ID to "-1",
+            Settings.SIM_SUBSCRIPTION_ID to Settings.SIM_DEFAULT.toString(),
             Settings.SETUP_COMPLETE to "0",
+            Settings.REPLY_ON_REJECTED to "0",
+            Settings.REPLY_EXPIRY_MINUTES to "60",
+            Settings.RULE_PRIORITY_MODE to Settings.PRIORITY_TIMED_FIRST,
+            Settings.AVAILABILITY_REASON to "in a meeting",
+            Settings.CALLBACK_ETA_MINUTES to "15",
+            Settings.MAX_REPLIES_PER_NUMBER_DAY to "5",
+            Settings.MAX_SMS_PER_DAY to "50",
+            Settings.AUTO_RETRY_SMS to "1",
+            Settings.NOTIFICATION_PRIVACY to Settings.PRIVACY_FULL,
+            Settings.HISTORY_RETENTION_DAYS to "0",
         )
         defaults.forEach { (key, value) ->
             db.insert("settings", null, ContentValues().apply {
@@ -291,15 +410,45 @@ class Db private constructor(context: Context) :
     }
 
     fun logHealth(kind: String, detail: String? = null) {
-        writableDatabase.insert("health_events", null, ContentValues().apply {
+        val db = writableDatabase
+        db.insert("health_events", null, ContentValues().apply {
             put("kind", kind)
             put("detail", detail)
             put("created_at", System.currentTimeMillis())
         })
-        // Keep the health log bounded; it is diagnostics, not history.
-        writableDatabase.execSQL(
-            "DELETE FROM health_events WHERE id NOT IN (SELECT id FROM health_events ORDER BY created_at DESC LIMIT 500)"
+        // O(1) indexed prune by primary key keeping at most 500 recent diagnostics events.
+        db.execSQL(
+            """
+            DELETE FROM health_events
+            WHERE id <= (SELECT id FROM health_events ORDER BY id DESC LIMIT 1 OFFSET 500)
+            """.trimIndent()
         )
+    }
+
+    /** Removes call/outbox rows older than [retentionDays] when retention is enabled (> 0). */
+    fun pruneExpiredHistory(retentionDays: Int): Int {
+        if (retentionDays <= 0) return 0
+        val cutoff = System.currentTimeMillis() - retentionDays * 24L * 60L * 60L * 1000L
+        val db = writableDatabase
+        var deleted = 0
+        db.beginTransaction()
+        try {
+            // Standalone testSends have missed_call_id IS NULL; prune them by scheduled_at too.
+            deleted += db.delete(
+                "outbox",
+                "missed_call_id IS NULL AND scheduled_at < ?",
+                arrayOf(cutoff.toString()),
+            )
+            deleted += db.delete(
+                "missed_calls",
+                "occurred_at < ? AND state != ?",
+                arrayOf(cutoff.toString(), STATE_SCHEDULED),
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return deleted
     }
 }
 

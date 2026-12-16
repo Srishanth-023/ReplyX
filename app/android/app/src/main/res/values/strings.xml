@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ReplyX</string>
+    <string name="shortcut_log">View Log</string>
     <string name="whatsapp_automation_description">Lets ReplyX tap Send in WhatsApp for you when on-device delivery is enabled. Only used for the replies you configured; nothing is read or stored.</string>
 </resources>

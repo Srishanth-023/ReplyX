@@ -5,8 +5,7 @@ import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// The block/allow list. One list, two meanings, chosen by the mode above it — which is
-/// simpler to reason about than maintaining two separate lists that can contradict.
+/// Searchable block/allow number filter list.
 class NumbersPage extends StatefulWidget {
   const NumbersPage({super.key});
 
@@ -16,11 +15,18 @@ class NumbersPage extends StatefulWidget {
 
 class _NumbersPageState extends State<NumbersPage> {
   List<ListedNumber>? _numbers;
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -38,6 +44,13 @@ class _NumbersPageState extends State<NumbersPage> {
     final status = app.status;
     final colors = AppColors.of(context);
     final numbers = _numbers;
+    final query = _searchController.text.trim().toLowerCase();
+    final filtered = numbers?.where((n) {
+      if (query.isEmpty) return true;
+      return n.pretty.toLowerCase().contains(query) ||
+          n.e164.contains(query) ||
+          (n.note?.toLowerCase().contains(query) ?? false);
+    }).toList();
 
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
@@ -48,11 +61,13 @@ class _NumbersPageState extends State<NumbersPage> {
             : ListView(
                 children: [
                   InsetSection(
-                    margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    margin: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
                     header: 'Mode',
                     footer: switch (status.listMode) {
-                      'blocklist' => 'Everyone gets replies except the numbers below.',
-                      'allowlist' => 'Only the numbers below get replies. Everyone else is ignored.',
+                      'blocklist' =>
+                        'Everyone gets replies except the numbers below.',
+                      'allowlist' =>
+                        'Only the numbers below get replies. Everyone else is ignored.',
                       _ => 'The list is ignored. Everyone gets replies.',
                     },
                     children: [
@@ -60,7 +75,8 @@ class _NumbersPageState extends State<NumbersPage> {
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                         child: BrandSegmentedControl<String>(
                           groupValue: status.listMode,
-                          onValueChanged: (v) => v == null ? null : app.set('list_mode', v),
+                          onValueChanged: (v) =>
+                              v == null ? null : app.set('list_mode', v),
                           labels: const {
                             'off': 'Off',
                             'blocklist': 'Block these',
@@ -76,31 +92,54 @@ class _NumbersPageState extends State<NumbersPage> {
                       child: Center(child: CupertinoActivityIndicator()),
                     )
                   else ...[
-                    if (numbers.isEmpty)
-                      const EmptyState(
+                    if (numbers.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                        child: CupertinoSearchTextField(
+                          controller: _searchController,
+                          placeholder: 'Filter numbers or notes',
+                          backgroundColor: colors.fill,
+                          style: AppText.subhead.copyWith(color: colors.label),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                    if (filtered == null || filtered.isEmpty)
+                      EmptyState(
                         icon: CupertinoIcons.person_2,
-                        title: 'The list is empty',
-                        message: 'Add a number to start filtering.',
+                        title: numbers.isEmpty
+                            ? 'The list is empty'
+                            : 'No matching numbers',
+                        message: numbers.isEmpty
+                            ? 'Add a number to start filtering.'
+                            : null,
                       )
                     else
                       InsetSection(
                         header: 'Numbers',
-                        children: numbers
-                            .map((n) => InsetTile(
-                                  title: n.pretty,
-                                  subtitle: n.note,
-                                  leading: GlyphBadge(
-                                    icon: CupertinoIcons.person_fill,
-                                    color: colors.secondaryLabel,
+                        children: filtered
+                            .map(
+                              (n) => InsetTile(
+                                title: n.pretty,
+                                subtitle: n.note,
+                                leading: GlyphBadge(
+                                  icon: CupertinoIcons.person_fill,
+                                  color: colors.secondaryLabel,
+                                ),
+                                trailing: CupertinoButton(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
                                   ),
-                                  trailing: CupertinoButton(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                                    minimumSize: Size.zero,
-                                    onPressed: () => _remove(n.id),
-                                    child: Icon(CupertinoIcons.minus_circle_fill,
-                                        size: 19, color: colors.danger),
+                                  minimumSize: Size.zero,
+                                  onPressed: () => _remove(n.id),
+                                  child: Icon(
+                                    CupertinoIcons.minus_circle_fill,
+                                    size: 19,
+                                    color: colors.danger,
+                                    semanticLabel: 'Remove ${n.pretty}',
                                   ),
-                                ))
+                                ),
+                              ),
+                            )
                             .toList(),
                       ),
                     InsetSection(
@@ -108,7 +147,10 @@ class _NumbersPageState extends State<NumbersPage> {
                         InsetTile(
                           title: 'Add a number',
                           titleColor: colors.tint,
-                          leading: GlyphBadge(icon: CupertinoIcons.add, color: colors.tint),
+                          leading: GlyphBadge(
+                            icon: CupertinoIcons.add,
+                            color: colors.tint,
+                          ),
                           onTap: _addNumber,
                         ),
                       ],
@@ -134,47 +176,49 @@ class _NumbersPageState extends State<NumbersPage> {
     final numberController = TextEditingController();
     final noteController = TextEditingController();
 
-    final added = await showCupertinoDialog<bool>(
+    final added = await showAppDialog<bool>(
       context: context,
-      builder: (context) => CupertinoAlertDialog(
-        title: const Text('Add a number'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Column(
-            children: [
-              CupertinoTextField(
-                controller: numberController,
-                placeholder: 'Phone number',
-                keyboardType: TextInputType.phone,
-                autofocus: true,
-              ),
-              const SizedBox(height: 8),
-              CupertinoTextField(
-                controller: noteController,
-                placeholder: 'Note (optional)',
-              ),
-            ],
-          ),
+      title: 'Add a number',
+      content: Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Column(
+          children: [
+            CupertinoTextField(
+              controller: numberController,
+              placeholder: 'Phone number',
+              keyboardType: TextInputType.phone,
+              autofocus: true,
+              style: const TextStyle(fontFamily: 'Inter'),
+            ),
+            const SizedBox(height: 8),
+            CupertinoTextField(
+              controller: noteController,
+              placeholder: 'Note (optional)',
+              style: const TextStyle(fontFamily: 'Inter'),
+            ),
+          ],
         ),
-        actions: [
-          CupertinoDialogAction(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Add'),
-          ),
-        ],
       ),
+      actions: [
+        CupertinoDialogAction(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        CupertinoDialogAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Add'),
+        ),
+      ],
     );
 
     if (added == true) {
       try {
         final numbers = await Native.addNumber(
           numberController.text,
-          note: noteController.text.trim().isEmpty ? null : noteController.text.trim(),
+          note: noteController.text.trim().isEmpty
+              ? null
+              : noteController.text.trim(),
         );
         if (mounted) setState(() => _numbers = numbers);
       } catch (e) {

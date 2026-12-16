@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Autoreply — answers the calls you miss</title>
-<meta name="description" content="Can't get to your calls? Autoreply sends them a message for you — over SMS or WhatsApp, one minute after a call you didn't answer.">
-<meta name="theme-color" content="#0A84FF">
-<meta property="og:title" content="Autoreply — answers the calls you miss">
-<meta property="og:description" content="Can't get to your calls? Send them a message instead. Automatically, one minute later.">
+<title>ReplyX — answers the calls you miss</title>
+<meta name="description" content="Can't get to your calls? ReplyX automatically replies to missed calls with a configurable SMS or scheduled message — safely, locally, and silently.">
+<meta name="theme-color" content="#111111">
+<meta property="og:title" content="ReplyX — answers the calls you miss">
+<meta property="og:description" content="Can't get to your calls? ReplyX detects genuine missed calls and sends the reply you configured automatically.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ctm.ubermensch.cc/">
 <meta property="og:image" content="https://ctm.ubermensch.cc/icon.png">
@@ -346,7 +346,7 @@
   <div class="nav-in">
     <a class="nav-brand" href="#top">
       <img src="/icon.png" alt="">
-      <span>Autoreply</span>
+      <span>ReplyX</span>
     </a>
     <div class="nav-spacer"></div>
     <div class="nav-links">
@@ -359,11 +359,11 @@
 </nav>
 
 <header id="top" class="hero wide">
-  <div class="pill"><i></i> Android · free · no account</div>
+  <div class="pill"><i></i> Android 8.0+ · local-first · no account</div>
   <h1>Can’t get to your calls?<br><em>Send them a message.</em></h1>
   <p class="lede">
-    Autoreply notices the calls you didn’t answer and replies for you — a minute later,
-    over WhatsApp or a plain text. Your phone never leaves your pocket.
+    ReplyX detects the calls you didn’t answer and sends a plain SMS for you — immediately
+    or after a chosen wait. Everything runs locally on your phone.
   </p>
   <div class="cta-row">
     <a class="btn btn-primary" href="#download">
@@ -416,7 +416,7 @@
         <span class="badge" style="background:var(--success)"><svg class="glyph"><use href="#i-send"/></svg></span>
         <div class="row-body">
           <div class="row-title">It sends, silently</div>
-          <div class="row-sub">WhatsApp through the server bridge, or SMS straight from the phone. Nothing appears on screen and the device can stay locked.</div>
+          <div class="row-sub">SMS goes out straight through your selected SIM. Nothing appears on screen and the device can stay locked (standard carrier SMS rates apply).</div>
         </div>
       </div>
     </div>
@@ -451,7 +451,7 @@
         <span class="badge" style="background:var(--success)"><svg class="glyph"><use href="#i-lock"/></svg></span>
         <div class="row-body">
           <div class="row-title">Works locked</div>
-          <div class="row-sub">SMS goes out through the radio, WhatsApp through the bridge. Neither needs the screen on.</div>
+          <div class="row-sub">SMS goes out silently through your SIM radio with multipart delivery tracking, even while the screen stays off.</div>
         </div>
       </div>
       <div class="row">
@@ -486,15 +486,15 @@
   <div class="group">
     <div class="group-head">Choose a build</div>
     <div class="list" id="dlList">
-      <a class="row" href="/download/Autoreply-arm64-v8a.apk" download data-abi="arm64-v8a">
+      <a class="row" href="/download/ReplyX-arm64-v8a.apk" download data-abi="arm64-v8a">
         <span class="badge" style="background:var(--tint)"><svg class="glyph"><use href="#i-smartphone"/></svg></span>
         <div class="row-body">
           <div class="row-title">arm64-v8a <span class="tag">Most phones</span></div>
-          <div class="row-sub" data-base="Every Android phone from the last few years">Every Android phone from the last few years</div>
+          <div class="row-sub" data-base="Every modern 64-bit Android phone">Every modern 64-bit Android phone</div>
         </div>
         <svg class="glyph chev"><use href="#i-download"/></svg>
       </a>
-      <a class="row" href="/download/Autoreply-universal.apk" download data-abi="universal">
+      <a class="row" href="/download/ReplyX-universal.apk" download data-abi="universal">
         <span class="badge" style="background:#5e5ce6"><svg class="glyph"><use href="#i-globe"/></svg></span>
         <div class="row-body">
           <div class="row-title">Universal</div>
@@ -502,7 +502,7 @@
         </div>
         <svg class="glyph chev"><use href="#i-download"/></svg>
       </a>
-      <a class="row" href="/download/Autoreply-armeabi-v7a.apk" download data-abi="armeabi-v7a">
+      <a class="row" href="/download/ReplyX-armeabi-v7a.apk" download data-abi="armeabi-v7a">
         <span class="badge" style="background:#8e8e93"><svg class="glyph"><use href="#i-smartphone"/></svg></span>
         <div class="row-body">
           <div class="row-title">armeabi-v7a</div>
@@ -510,7 +510,7 @@
         </div>
         <svg class="glyph chev"><use href="#i-download"/></svg>
       </a>
-      <a class="row" href="/download/Autoreply-x86_64.apk" download data-abi="x86_64">
+      <a class="row" href="/download/ReplyX-x86_64.apk" download data-abi="x86_64">
         <span class="badge" style="background:#8e8e93"><svg class="glyph"><use href="#i-monitor"/></svg></span>
         <div class="row-body">
           <div class="row-title">x86_64</div>
@@ -520,19 +520,18 @@
       </a>
     </div>
     <div class="group-foot">
-      Not sure? Take arm64-v8a — it covers essentially every phone sold in recent years.
+      Not sure? Take arm64-v8a (~16 MB) — it covers almost every Android 8.0+ phone. Verify downloads with the matching <code>.sha256</code> file before installing.
     </div>
   </div>
 
   <div class="group">
     <div class="callout">
-      <span class="badge" style="background:var(--warning)"><svg class="glyph"><use href="#i-key"/></svg></span>
+      <span class="badge" style="background:var(--warning)"><svg class="glyph"><use href="#i-shield"/></svg></span>
       <div>
-        <h3>You’ll need an invite key</h3>
+        <h3>Local-first privacy &amp; carrier SMS</h3>
         <p>
-          WhatsApp delivery runs through a private bridge, so the app asks for a one-time
-          invite key during setup. Message me on any account below and I’ll send you one.
-          SMS replies work straight away without it.
+          ReplyX stores call rules, numbers, and logs strictly on your device with Android cloud backups disabled.
+          Replies are sent through your phone’s own SIM card, so your carrier’s standard SMS plan and charges apply.
         </p>
       </div>
     </div>
@@ -588,20 +587,20 @@
         <p>Play restricts the SMS permission to apps that are your default messaging app. Installing the APK directly avoids that, and keeps the app free of any account or tracking.</p>
       </details>
       <details>
-        <summary>Do I need the invite key?<svg class="glyph plus"><use href="#i-plus"/></svg></summary>
-        <p>Only for WhatsApp. Text replies work the moment you install it. The key links your phone to the bridge that sends WhatsApp messages on your behalf.</p>
+        <summary>What permissions does ReplyX need?<svg class="glyph plus"><use href="#i-plus"/></svg></summary>
+        <p>Phone state (to detect rings), Call log (to confirm missed calls and cancel replies if you call back), Contacts (to display caller names and evaluate known/unknown rules), Send SMS, and Notifications (for the quiet watcher status and failed-reply alerts).</p>
       </details>
       <details>
         <summary>Will it reply after I’ve already called back?<svg class="glyph plus"><use href="#i-plus"/></svg></summary>
-        <p>No. Just before sending, it re-reads the call log. If you called them back, or answered a later call from the same number, the reply is cancelled and the log records why.</p>
+        <p>No. Just before sending, ReplyX re-reads the call log. If you called them back, or answered a later call from the same number, the reply is cancelled and the log records why.</p>
       </details>
       <details>
-        <summary>Does WhatsApp appear on my screen?<svg class="glyph plus"><use href="#i-plus"/></svg></summary>
-        <p>Not in the default mode — the bridge sends it from the server while your phone stays locked. There is an optional on-device mode that opens WhatsApp and taps send, but it needs the screen unlocked and is off by default.</p>
+        <summary>Does it reply to emergency numbers, short codes, or declined calls?<svg class="glyph plus"><use href="#i-plus"/></svg></summary>
+        <p>Emergency numbers, short codes (OTP/bank alerts), and premium-rate numbers are always blocked from auto-replies. Calls you intentionally reject stay silent by default unless you enable that option in Settings.</p>
       </details>
       <details>
-        <summary>I have a Xiaomi, Redmi or POCO phone.<svg class="glyph plus"><use href="#i-plus"/></svg></summary>
-        <p>Then the setup wizard has extra steps for you. MIUI kills background apps unless Autostart is on and the battery policy is set to “No restrictions”. The app walks you to both, and warns you on the home screen if the system starts blocking it again.</p>
+        <summary>I have a Xiaomi, Samsung, Vivo, or OPPO phone.<svg class="glyph plus"><use href="#i-plus"/></svg></summary>
+        <p>OEM battery managers often kill background watchers. During setup, ReplyX guides you to Unrestricted battery usage and OEM settings like MIUI Autostart, Samsung Sleeping Apps, or Vivo High Background Power Usage.</p>
       </details>
     </div>
   </div>
@@ -610,8 +609,8 @@
 <footer>
   <div class="mark">QIYAS CC</div>
   <div class="fine">
-    Designed and built by Qiyas CC · ctm.ubermensch.cc<br>
-    Autoreply is not affiliated with WhatsApp or Meta.
+    Designed and built by Arunaw Rishe M, Srishanth PM &amp; Qiyas CC · ctm.ubermensch.cc<br>
+    ReplyX is local-first software distributed under the MIT License.
   </div>
 </footer>
 

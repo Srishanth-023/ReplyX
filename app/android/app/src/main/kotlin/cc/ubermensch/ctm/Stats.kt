@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.util.Calendar
 
-/** Counters for the Home screen, the ongoing notification and the daily summary. */
+/** Counters for Home, Log, ongoing notification, operational health, and daily summary. */
 object Stats {
 
     fun startOfToday(): Long = startOfDay(System.currentTimeMillis())
@@ -55,7 +55,12 @@ object Stats {
 
         return DayCounts(
             missed = missed,
-            sent = outboxCount(Db.STATUS_SENT, Db.STATUS_DELIVERED),
+            sent = outboxCount(
+                Db.STATUS_SENT,
+                Db.STATUS_DELIVERED,
+                Db.STATUS_PARTIALLY_SENT,
+                Db.STATUS_PARTIALLY_DELIVERED,
+            ),
             failed = outboxCount(Db.STATUS_FAILED),
             cancelled = callCount(Db.STATE_CANCELLED),
             skipped = callCount(Db.STATE_SKIPPED),
@@ -74,13 +79,11 @@ object Stats {
         .put("cancelled", counts.cancelled)
         .put("skipped", counts.skipped)
 
-    /**
-     * How healthy the background machinery looks — the honest answer to "is this thing
-     * actually running?", which matters more than usual on aggressive ROMs.
-     */
     fun health(context: Context): JSONObject {
         val db = Db.get(context).readableDatabase
-        val since = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        val now = System.currentTimeMillis()
+        val since = now - 24 * 60 * 60 * 1000L
+        val weekSince = now - 7 * 24 * 60 * 60 * 1000L
 
         fun countKind(kind: String): Int = db.rawQuery(
             "SELECT COUNT(*) FROM health_events WHERE kind = ? AND created_at >= ?",
@@ -92,12 +95,40 @@ object Stats {
             null,
         ).use { c -> if (c.moveToFirst()) c.getString(0) to c.getLong(1) else null }
 
+        val lastDispatchAt = db.rawQuery(
+            "SELECT MAX(dispatched_at) FROM missed_calls WHERE state = ?",
+            arrayOf(Db.STATE_DISPATCHED),
+        ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+
+        val pendingOutbox = db.rawQuery(
+            "SELECT COUNT(*) FROM outbox WHERE status IN (?, ?)",
+            arrayOf(Db.STATUS_PENDING, Db.STATUS_SUBMITTED),
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+        val pendingCallbacks = db.rawQuery(
+            "SELECT COUNT(*) FROM missed_calls WHERE callback_done = 0 AND e164 IS NOT NULL AND occurred_at >= ?",
+            arrayOf(weekSince.toString()),
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+        val smsAvailable = SmsSender.canSend(context)
+        val permsGranted = DeviceSetup.RUNTIME_PERMISSIONS.all { DeviceSetup.isGranted(context, it) }
+        val batteryOk = DeviceSetup.ignoringBatteryOptimizations(context)
+        val exactAlarmsOk = DeviceSetup.canScheduleExactAlarms(context)
+
         return JSONObject()
             .put("ringsSeen24h", countKind("ringing"))
             .put("alarmsFired24h", countKind("alarm_fired"))
             .put("watchdogRestarts24h", countKind("watchdog_started"))
             .put("startRefusals24h", countKind("watchdog_start_refused"))
+            .put("inexactAlarms24h", countKind("inexact_alarm"))
             .put("lastEventKind", lastEvent?.first ?: JSONObject.NULL)
             .put("lastEventAt", lastEvent?.second ?: JSONObject.NULL)
+            .put("lastDispatchAt", lastDispatchAt ?: JSONObject.NULL)
+            .put("pendingOutbox", pendingOutbox)
+            .put("pendingCallbacks", pendingCallbacks)
+            .put("smsReady", smsAvailable)
+            .put("permissionsGranted", permsGranted)
+            .put("batteryUnrestricted", batteryOk)
+            .put("exactAlarms", exactAlarmsOk)
     }
 }

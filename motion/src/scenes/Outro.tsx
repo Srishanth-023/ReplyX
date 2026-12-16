@@ -53,7 +53,7 @@ export const Outro: React.FC = () => {
           opacity: text,
         }}
       >
-        Autoreply
+        ReplyX
       </div>
       <div
         style={{

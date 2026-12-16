@@ -1,10 +1,20 @@
 @echo off
 setlocal enabledelayedexpansion
 
-REM Build the ReplyX release APK, install it onto a connected Android phone,
-REM copy ReplyX.apk to /sdcard/Download/, and launch the app.
+REM Build ReplyX per-ABI release APKs, generate SHA-256 checksum, verify signature,
+REM install onto a connected Android phone (preserving data), push to /sdcard/Download/,
+REM and launch the app.
 
-if not defined JAVA_HOME if exist "C:\jdk-17\bin\java.exe" set "JAVA_HOME=C:\jdk-17"
+set "_NEED_JDK=0"
+if not defined JAVA_HOME set "_NEED_JDK=1"
+if defined JAVA_HOME if not exist "%JAVA_HOME%\bin\java.exe" set "_NEED_JDK=1"
+if "%_NEED_JDK%"=="1" (
+    if exist "D:\Dev\Projects\Expense Tracker\TrackX\.trackx-tooling\jdk-21.0.13.1+2\bin\java.exe" (
+        set "JAVA_HOME=D:\Dev\Projects\Expense Tracker\TrackX\.trackx-tooling\jdk-21.0.13.1+2"
+    ) else if exist "C:\jdk-17\bin\java.exe" (
+        set "JAVA_HOME=C:\jdk-17"
+    )
+)
 if not defined ANDROID_SDK_ROOT if exist "%LOCALAPPDATA%\Android\Sdk" set "ANDROID_SDK_ROOT=%LOCALAPPDATA%\Android\Sdk"
 if not defined ANDROID_HOME set "ANDROID_HOME=%ANDROID_SDK_ROOT%"
 
@@ -31,6 +41,12 @@ set "APP_DIR=%ROOT_DIR%app"
 set "OUT_DIR=%APP_DIR%\build\app\outputs\flutter-apk"
 set "SYMBOLS_DIR=%APP_DIR%\build\app\outputs\symbols"
 set "APK_OUT=%OUT_DIR%\ReplyX.apk"
+set "SHA_OUT=%OUT_DIR%\ReplyX.apk.sha256"
+
+if not exist "%APP_DIR%\android\key.properties" (
+    echo [WARN] app\android\key.properties not found; opting into local debug signing for dev test build.
+    set "REPLYX_ALLOW_DEBUG_SIGNING=1"
+)
 
 echo [1/4] Building ReplyX release APKs...
 pushd "%APP_DIR%"
@@ -63,6 +79,30 @@ if not exist "%APK_SRC%" set "APK_SRC=%OUT_DIR%\app-arm64-v8a-release.apk"
 copy /y "%APK_SRC%" "%APK_OUT%" >nul
 echo Built: %APK_OUT% (%TARGET_ABI%)
 
+for /f "skip=1 delims=" %%H in ('certutil -hashfile "%APK_OUT%" SHA256 ^| findstr /v "CertUtil"') do (
+    if not defined APK_HASH set "APK_HASH=%%H"
+)
+if defined APK_HASH (
+    > "%SHA_OUT%" echo !APK_HASH!  ReplyX.apk
+    echo SHA-256: !APK_HASH!
+)
+
+if defined ANDROID_SDK_ROOT (
+    for /f "delims=" %%B in ('dir /b /ad /o-n "%ANDROID_SDK_ROOT%\build-tools" 2^>nul') do (
+        if not defined APKSIGNER_BIN if exist "%ANDROID_SDK_ROOT%\build-tools\%%B\apksigner.bat" (
+            set "APKSIGNER_BIN=%ANDROID_SDK_ROOT%\build-tools\%%B\apksigner.bat"
+        )
+    )
+)
+if defined APKSIGNER_BIN (
+    call "%APKSIGNER_BIN%" verify "%APK_OUT%" >nul 2>&1
+    if errorlevel 1 (
+        echo Signature verification failed for %APK_OUT%.
+        exit /b 1
+    )
+    echo Signature verified.
+)
+
 if not defined DEVICE_ID (
     echo No connected Android phone found over ADB.
     echo Plug in your phone with USB debugging enabled, or copy:
@@ -80,24 +120,13 @@ type "%INSTALL_LOG%"
 if not "%INSTALL_RC%"=="0" (
     findstr /C:"INSTALL_FAILED_UPDATE_INCOMPATIBLE" "%INSTALL_LOG%" >nul 2>&1
     if not errorlevel 1 (
-        echo Existing cc.ubermensch.ctm has a different signing key; uninstalling and reinstalling...
-        "%ADB_BIN%" -s %DEVICE_ID% uninstall cc.ubermensch.ctm
-        if errorlevel 1 (
-            del /f /q "%INSTALL_LOG%" >nul 2>&1
-            echo Uninstall failed.
-            exit /b 1
-        )
-        "%ADB_BIN%" -s %DEVICE_ID% install "%APK_OUT%"
-        if errorlevel 1 (
-            del /f /q "%INSTALL_LOG%" >nul 2>&1
-            echo Install failed.
-            exit /b 1
-        )
-    ) else (
-        del /f /q "%INSTALL_LOG%" >nul 2>&1
-        echo Install failed.
-        exit /b 1
+        echo.
+        echo Install blocked: existing cc.ubermensch.ctm on %DEVICE_ID% uses a different signing key.
+        echo Preserving existing app data; back up your rules/settings and uninstall manually before installing this build.
     )
+    del /f /q "%INSTALL_LOG%" >nul 2>&1
+    echo Install failed.
+    exit /b 1
 )
 del /f /q "%INSTALL_LOG%" >nul 2>&1
 

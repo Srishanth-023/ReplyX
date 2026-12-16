@@ -1,19 +1,25 @@
-import java.util.Properties
 import java.io.FileInputStream
+import java.util.Properties
+import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release signing is read from android/key.properties, which is not in version control.
-// Falling back to the debug key keeps `flutter build apk` working on a fresh checkout.
+// Production release signing is read from android/key.properties (not in version control).
+// Production builds fail fast unless key.properties is present, preventing accidental
+// public distribution signed with a machine-specific debug keystore. Local dev builds
+// can explicitly opt in with REPLYX_ALLOW_DEBUG_SIGNING=1 or -PallowDebugSigning=true.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseKey = keystorePropertiesFile.exists()
 if (hasReleaseKey) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
+val allowDebugSigning =
+    (project.findProperty("allowDebugSigning") as String?) == "true" ||
+        System.getenv("REPLYX_ALLOW_DEBUG_SIGNING") == "1"
 
 android {
     namespace = "cc.ubermensch.ctm"
@@ -27,12 +33,11 @@ android {
 
     defaultConfig {
         applicationId = "cc.ubermensch.ctm"
-        // 26 buys notification channels and adaptive icons without compatibility shims.
+        // 26 buys notification channels, Quick Settings tiles, and adaptive icons cleanly.
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        resourceConfigurations += listOf("en")
     }
 
     signingConfigs {
@@ -48,10 +53,22 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKey) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            signingConfig = when {
+                hasReleaseKey -> signingConfigs.getByName("release")
+                allowDebugSigning -> signingConfigs.getByName("debug")
+                else -> {
+                    val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
+                        it.contains("Release", ignoreCase = true) ||
+                            it.contains("bundle", ignoreCase = true)
+                    }
+                    if (isReleaseBuildRequested) {
+                        throw GradleException(
+                            "Release build blocked: android/key.properties is missing. " +
+                                "Provide a production keystore or set REPLYX_ALLOW_DEBUG_SIGNING=1 for local dev testing only."
+                        )
+                    }
+                    signingConfigs.getByName("debug")
+                }
             }
             isMinifyEnabled = true
             isShrinkResources = true
@@ -65,6 +82,10 @@ android {
     lint {
         checkReleaseBuilds = false
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 kotlin {
@@ -75,4 +96,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
 }

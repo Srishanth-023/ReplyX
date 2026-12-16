@@ -2,64 +2,124 @@ package cc.ubermensch.ctm
 
 import android.content.ContentValues
 import android.content.Context
-import android.util.Log
 import java.util.Calendar
+import java.util.UUID
 
 /**
- * Everything that happens one minute after a missed call.
+ * Orchestrates missed-call validation, transactional job claiming, cancellation checks,
+ * rule matching, durable outbox persistence, and transmission.
  *
- * The order matters: every reason *not* to send is checked before anything is sent, and
- * the cheapest, most important check — "did the user already deal with this person?" —
- * is re-run against the live call log at the last possible moment.
+ * Preserves the WhatsApp bridge & accessibility transport boundaries unchanged.
  */
 object Dispatcher {
 
     private const val TAG = "Dispatcher"
     private const val GAP_BETWEEN_MESSAGES_MS = 3_000L
+    private const val CALL_LOG_SETTLE_MS = 350L
 
     fun dispatch(context: Context, callId: Long) {
         val db = Db.get(context)
 
-        val call = loadCall(context, callId) ?: run {
-            Log.w(TAG, "dispatch for unknown call $callId")
+        // Transactional job claim: only one worker/alarm can transition scheduled -> dispatching.
+        val claimed = db.writableDatabase.update(
+            "missed_calls",
+            ContentValues().apply { put("state", Db.STATE_DISPATCHING) },
+            "id = ? AND state = ?",
+            arrayOf(callId.toString(), Db.STATE_SCHEDULED),
+        )
+        if (claimed == 0) {
+            AppLog.i(TAG, "call $callId already claimed or settled, skipping")
             return
         }
-        if (call.state != Db.STATE_SCHEDULED) {
-            Log.i(TAG, "call $callId already ${call.state}, nothing to do")
-            return
-        }
-        val e164 = call.e164 ?: return cancel(context, callId, "caller id was withheld")
 
-        if (!Settings.bool(context, Settings.MASTER_ENABLED, true)) {
-            return cancel(context, callId, "auto-reply is switched off")
+        val call = loadCall(context, callId) ?: run {
+            AppLog.w(TAG, "dispatch for unknown call $callId")
+            return
         }
 
         val now = System.currentTimeMillis()
-        val minuteOfDay = Calendar.getInstance().apply { timeInMillis = now }.let {
-            it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
+        if (call.expiresAt != null && now > call.expiresAt) {
+            return cancel(context, callId, "expired before dispatch")
         }
-        if (Settings.inQuietHours(context, minuteOfDay)) {
-            return cancel(context, callId, "quiet hours")
+
+        val e164 = call.e164 ?: return cancel(context, callId, "caller id was withheld")
+
+        if (Settings.isEffectivelyPaused(context, now)) {
+            return cancel(context, callId, "auto-reply is paused or switched off")
+        }
+
+        // Reconcile CallLog if initial outcome at IDLE was still pending OS write.
+        if (call.callOutcome == null || call.callOutcome == Db.OUTCOME_UNKNOWN) {
+            if (now - call.occurredAt < CALL_LOG_SETTLE_MS) {
+                try {
+                    Thread.sleep(CALL_LOG_SETTLE_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+            val refined = CallLogReader.classifyOutcome(
+                context, e164, call.occurredAt - 10_000L, call.occurredAt,
+            )
+            if (refined != Db.OUTCOME_UNKNOWN) {
+                db.writableDatabase.update(
+                    "missed_calls",
+                    ContentValues().apply { put("call_outcome", refined) },
+                    "id = ?",
+                    arrayOf(callId.toString()),
+                )
+            }
+            if (refined == "answered") {
+                return cancel(context, callId, "call was answered")
+            }
+            if (refined == Db.OUTCOME_REJECTED &&
+                !Settings.bool(context, Settings.REPLY_ON_REJECTED, false)
+            ) {
+                return cancel(context, callId, "call was intentionally rejected")
+            }
         }
 
         RuleEngine.listVeto(context, e164)?.let { return cancel(context, callId, it) }
 
-        // The decisive check. If they have been called back, or a later call was answered,
-        // an apology text is worse than silence.
         CallLogReader.handledSince(context, e164, call.occurredAt)?.let {
             return cancel(context, callId, it)
         }
 
         RuleEngine.dedupeVeto(context, e164, now)?.let { return cancel(context, callId, it) }
 
+        val minuteOfDay = Calendar.getInstance().apply { timeInMillis = now }.let {
+            it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
+        }
+        val inQuiet = Settings.inQuietHours(context, minuteOfDay)
+
         val attempt = RuleEngine.attemptIndex(context, e164, call.occurredAt)
-        val rule = RuleEngine.match(context, e164, attempt, now)
-            ?: return skip(context, callId, attempt, "no rule matches call #$attempt")
+        val rule = RuleEngine.match(
+            context = context,
+            e164 = e164,
+            attemptIndex = attempt,
+            at = now,
+            inQuietHoursNow = inQuiet,
+        ) ?: return if (inQuiet) {
+            cancel(context, callId, "quiet hours")
+        } else {
+            skip(context, callId, attempt, "no rule matches call #$attempt")
+        }
 
         if (rule.messages.isEmpty()) {
             return skip(context, callId, attempt, "rule '${rule.name}' has no messages")
         }
 
+        if (rule.channel != Db.CHANNEL_WHATSAPP) {
+            SafetyLimits.check(context, e164, now)?.let { limitReason ->
+                return cancel(context, callId, limitReason)
+            }
+        }
+
+        val channels = when (rule.channel) {
+            Db.CHANNEL_BOTH -> listOf(Db.CHANNEL_SMS, Db.CHANNEL_WHATSAPP)
+            else -> listOf(rule.channel)
+        }
+
+        val explanation = "Matched '${rule.name}' on attempt #$attempt via ${channels.joinToString("+")}"
         db.writableDatabase.update(
             "missed_calls",
             ContentValues().apply {
@@ -68,25 +128,42 @@ object Dispatcher {
                 put("rule_name", rule.name)
                 put("state", Db.STATE_DISPATCHED)
                 put("dispatched_at", now)
+                put("explanation", explanation)
             },
             "id = ?",
             arrayOf(callId.toString()),
         )
 
-        val channels = when (rule.channel) {
-            Db.CHANNEL_BOTH -> listOf(Db.CHANNEL_SMS, Db.CHANNEL_WHATSAPP)
-            else -> listOf(rule.channel)
-        }
+        AppLog.i(TAG, "dispatching call $callId attempt=$attempt rule='${rule.name}' channels=$channels")
 
-        Log.i(TAG, "dispatching call $callId attempt=$attempt rule='${rule.name}' channels=$channels")
-
+        val tplData = TemplateEngine.fromSettings(context, call.contactName, now, attempt)
         var isFirst = true
-        for ((index, body) in rule.messages.withIndex()) {
+        for ((index, rawBody) in rule.messages.withIndex()) {
+            val renderedBody = TemplateEngine.render(rawBody, tplData)
             for (channel in channels) {
-                // A small gap keeps carriers and WhatsApp from treating a burst as spam.
-                if (!isFirst) Thread.sleep(GAP_BETWEEN_MESSAGES_MS)
+                if (!isFirst) {
+                    try {
+                        Thread.sleep(GAP_BETWEEN_MESSAGES_MS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return
+                    }
+                    // Revalidate before subsequent bursts in case user paused or called back.
+                    if (Settings.isEffectivelyPaused(context)) return
+                    if (CallLogReader.handledSince(context, e164, call.occurredAt) != null) return
+                }
                 isFirst = false
-                sendOne(context, callId, rule, index, channel, e164, body, call.contactName)
+                sendOne(
+                    context = context,
+                    callId = callId,
+                    rule = rule,
+                    messageIndex = index,
+                    channel = channel,
+                    toE164 = e164,
+                    body = renderedBody,
+                    contactName = call.contactName,
+                    incomingSubscriptionId = call.subscriptionId,
+                )
             }
         }
     }
@@ -100,6 +177,7 @@ object Dispatcher {
         toE164: String,
         body: String,
         contactName: String?,
+        incomingSubscriptionId: Int?,
     ) {
         val db = Db.get(context)
         val outboxId = db.writableDatabase.insert("outbox", null, ContentValues().apply {
@@ -111,16 +189,18 @@ object Dispatcher {
             put("body", body)
             put("status", Db.STATUS_PENDING)
             put("scheduled_at", System.currentTimeMillis())
+            put("dispatch_uid", UUID.randomUUID().toString())
+            put("attempt_count", 1)
         })
 
         try {
             when (channel) {
                 Db.CHANNEL_SMS -> {
-                    SmsSender.send(context, outboxId, toE164, body)
-                    // The radio confirms asynchronously; SmsResultReceiver settles the status.
+                    SmsSender.send(context, outboxId, toE164, body, incomingSubscriptionId)
                 }
 
                 Db.CHANNEL_WHATSAPP -> {
+                    // Preserved excluded WhatsApp delivery path.
                     val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_BRIDGE)
                     if (mode == Settings.WA_MODE_DEVICE) {
                         WhatsAppAutomationService.send(context, toE164, body)
@@ -141,8 +221,7 @@ object Dispatcher {
                 "id = ?",
                 arrayOf(outboxId.toString()),
             )
-            Log.w(TAG, "send failed on $channel for outbox=$outboxId: $reason")
-            // Configured behaviour is give-up-and-tell-me rather than a silent retry queue.
+            AppLog.w(TAG, "send failed on $channel for outbox=$outboxId: $reason")
             Notifications.replyFailed(
                 context,
                 outboxId,
@@ -173,33 +252,46 @@ object Dispatcher {
     fun retry(context: Context, outboxId: Long) {
         val db = Db.get(context)
         val row = db.readableDatabase.rawQuery(
-            "SELECT * FROM outbox WHERE id = ?",
+            "SELECT channel, to_e164, body, attempt_count, missed_call_id FROM outbox WHERE id = ?",
             arrayOf(outboxId.toString()),
         ).use { c ->
             if (!c.moveToFirst()) return
-            Triple(c.str("channel"), c.str("to_e164"), c.str("body"))
+            RetryRow(
+                channel = c.getString(0),
+                toE164 = c.getString(1),
+                body = c.getString(2),
+                attemptCount = c.getInt(3),
+                missedCallId = if (c.isNull(4)) null else c.getLong(4),
+            )
         }
-        val (channel, toE164, body) = row
+
+        val incomingSubId = row.missedCallId?.let { loadCall(context, it)?.subscriptionId }
 
         db.writableDatabase.update(
             "outbox",
             ContentValues().apply {
                 put("status", Db.STATUS_PENDING)
+                put("attempt_count", row.attemptCount + 1)
                 putNull("error")
+                putNull("next_retry_at")
             },
             "id = ?",
             arrayOf(outboxId.toString()),
         )
 
         try {
-            when (channel) {
-                Db.CHANNEL_SMS -> SmsSender.send(context, outboxId, toE164, body)
+            when (row.channel) {
+                Db.CHANNEL_SMS -> {
+                    SafetyLimits.check(context, row.toE164)?.let { throw SmsSender.SmsFailure(it) }
+                    SmsSender.send(context, outboxId, row.toE164, row.body, incomingSubId)
+                }
                 else -> {
+                    // Preserved excluded WhatsApp retry path.
                     val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_BRIDGE)
                     if (mode == Settings.WA_MODE_DEVICE) {
-                        WhatsAppAutomationService.send(context, toE164, body)
+                        WhatsAppAutomationService.send(context, row.toE164, row.body)
                     } else {
-                        BridgeClient.sendWhatsApp(context, toE164, body)
+                        BridgeClient.sendWhatsApp(context, row.toE164, row.body)
                     }
                     markSent(context, outboxId)
                 }
@@ -218,15 +310,45 @@ object Dispatcher {
         }
     }
 
+    /**
+     * Bounded automatic retry invoked by AlarmScheduler for safe transient SMS radio failures
+     * (NO_SERVICE / RADIO_OFF). Never retries if paused, called back, or WhatsApp.
+     */
+    fun retryIfSafe(context: Context, outboxId: Long) {
+        if (!Settings.bool(context, Settings.AUTO_RETRY_SMS, true)) return
+        if (Settings.isEffectivelyPaused(context)) return
+
+        val db = Db.get(context).readableDatabase
+        val info = db.rawQuery(
+            "SELECT status, channel, to_e164, scheduled_at FROM outbox WHERE id = ?",
+            arrayOf(outboxId.toString()),
+        ).use { c ->
+            if (!c.moveToFirst()) null
+            else listOf(c.getString(0), c.getString(1), c.getString(2), c.getLong(3).toString())
+        } ?: return
+
+        if (info[0] != Db.STATUS_FAILED || info[1] != Db.CHANNEL_SMS) return
+        val toE164 = info[2]
+        val scheduledAt = info[3].toLongOrNull() ?: 0L
+        if (CallLogReader.handledSince(context, toE164, scheduledAt) != null) return
+
+        try {
+            retry(context, outboxId)
+        } catch (e: Exception) {
+            AppLog.w(TAG, "bounded auto-retry failed for outbox=$outboxId", e)
+        }
+    }
+
     // ---- outcomes that are not sends -------------------------------------------------
 
     private fun cancel(context: Context, callId: Long, reason: String) {
-        Log.i(TAG, "call $callId cancelled: $reason")
+        AppLog.i(TAG, "call $callId cancelled: $reason")
         Db.get(context).writableDatabase.update(
             "missed_calls",
             ContentValues().apply {
                 put("state", Db.STATE_CANCELLED)
                 put("cancel_reason", reason)
+                put("explanation", "Cancelled: $reason")
             },
             "id = ?",
             arrayOf(callId.toString()),
@@ -234,18 +356,27 @@ object Dispatcher {
     }
 
     private fun skip(context: Context, callId: Long, attempt: Int, reason: String) {
-        Log.i(TAG, "call $callId skipped: $reason")
+        AppLog.i(TAG, "call $callId skipped: $reason")
         Db.get(context).writableDatabase.update(
             "missed_calls",
             ContentValues().apply {
                 put("state", Db.STATE_SKIPPED)
                 put("attempt_index", attempt)
                 put("cancel_reason", reason)
+                put("explanation", "Skipped on attempt #$attempt: $reason")
             },
             "id = ?",
             arrayOf(callId.toString()),
         )
     }
+
+    private data class RetryRow(
+        val channel: String,
+        val toE164: String,
+        val body: String,
+        val attemptCount: Int,
+        val missedCallId: Long?,
+    )
 
     private data class Call(
         val id: Long,
@@ -253,6 +384,9 @@ object Dispatcher {
         val contactName: String?,
         val occurredAt: Long,
         val state: String,
+        val callOutcome: String?,
+        val subscriptionId: Int?,
+        val expiresAt: Long?,
     )
 
     private fun loadCall(context: Context, callId: Long): Call? =
@@ -267,6 +401,9 @@ object Dispatcher {
                 contactName = c.strOrNull("contact_name"),
                 occurredAt = c.long("occurred_at"),
                 state = c.str("state"),
+                callOutcome = c.strOrNull("call_outcome"),
+                subscriptionId = c.intOrNull("subscription_id"),
+                expiresAt = c.longOrNull("expires_at"),
             )
         }
 }

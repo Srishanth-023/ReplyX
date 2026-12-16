@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="view_log"
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_autoreply"
+        android:shortcutShortLabel="@string/shortcut_log">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cc.ubermensch.ctm"
+            android:targetClass="cc.ubermensch.ctm.MainActivity">
+            <extra android:name="route" android:value="/log"/>
+        </intent>
+    </shortcut>
+</shortcuts>

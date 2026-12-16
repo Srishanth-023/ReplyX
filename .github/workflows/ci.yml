@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  flutter-and-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.44.5'
+
+      - name: Flutter format check
+        working-directory: app
+        run: dart format --output=none --set-exit-if-changed $(find lib test -name '*.dart' ! -path 'lib/pages/whatsapp_link_page.dart')
+
+      - name: Flutter analyze
+        working-directory: app
+        run: flutter analyze
+
+      - name: Flutter widget tests
+        working-directory: app
+        run: flutter test
+
+      - name: Android Kotlin unit tests
+        working-directory: app/android
+        run: ./gradlew testDebugUnitTest
+
+      - name: Verify release build (dev-signed CI smoke build)
+        working-directory: app
+        env:
+          REPLYX_ALLOW_DEBUG_SIGNING: '1'
+        run: flutter build apk --release --split-per-abi --split-debug-info=build/app/outputs/symbols
+
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Type-check bridge server
+        working-directory: server
+        run: npm ci && npx tsc --noEmit

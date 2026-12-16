@@ -4,8 +4,8 @@ import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// One missed call, end to end: who called, which rule matched, what was sent, and —
-/// when something went wrong — exactly what the failure was.
+/// One missed call, end to end: who called, outcome/explanation, multipart SMS status,
+/// callback status, and retry controls.
 class DetailPage extends StatefulWidget {
   const DetailPage({super.key, required this.callId});
 
@@ -19,6 +19,7 @@ class _DetailPageState extends State<DetailPage> {
   LogDetail? _detail;
   Object? _error;
   int? _retrying;
+  bool _updatingCallback = false;
 
   @override
   void initState() {
@@ -40,6 +41,18 @@ class _DetailPageState extends State<DetailPage> {
     }
   }
 
+  Future<void> _toggleCallback(bool done) async {
+    setState(() => _updatingCallback = true);
+    try {
+      await Native.markCallbackDone(widget.callId, done);
+      await _load();
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    } finally {
+      if (mounted) setState(() => _updatingCallback = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
@@ -56,15 +69,16 @@ class _DetailPageState extends State<DetailPage> {
                 message: '$_error',
               )
             : detail == null
-                ? const Center(child: CupertinoActivityIndicator())
-                : ListView(
-                    children: [
-                      _headerCard(context, detail),
-                      _outcomeSection(context, detail),
-                      ..._messageSections(context, detail),
-                      const SizedBox(height: 28),
-                    ],
-                  ),
+            ? const Center(child: CupertinoActivityIndicator())
+            : ListView(
+                children: [
+                  _headerCard(context, detail),
+                  _outcomeSection(context, detail),
+                  _callbackSection(context, detail),
+                  ..._messageSections(context, detail),
+                  const SizedBox(height: 28),
+                ],
+              ),
       ),
     );
   }
@@ -78,15 +92,27 @@ class _DetailPageState extends State<DetailPage> {
           Container(
             width: 62,
             height: 62,
-            decoration: BoxDecoration(color: colors.fill, shape: BoxShape.circle),
-            child: Icon(CupertinoIcons.person_fill, size: 32, color: colors.secondaryLabel),
+            decoration: BoxDecoration(
+              color: colors.fill,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              CupertinoIcons.person_fill,
+              size: 32,
+              color: colors.secondaryLabel,
+            ),
           ),
           const SizedBox(height: 12),
-          Text(detail.display, style: AppText.title.copyWith(color: colors.label)),
+          Text(
+            detail.display,
+            style: AppText.title.copyWith(color: colors.label),
+          ),
           if (detail.contactName != null) ...[
             const SizedBox(height: 2),
-            Text(detail.prettyNumber,
-                style: AppText.subhead.copyWith(color: colors.secondaryLabel)),
+            Text(
+              detail.prettyNumber,
+              style: AppText.subhead.copyWith(color: colors.secondaryLabel),
+            ),
           ],
           const SizedBox(height: 4),
           Text(
@@ -102,44 +128,105 @@ class _DetailPageState extends State<DetailPage> {
     final colors = AppColors.of(context);
     final rows = <Widget>[];
 
+    if (detail.callOutcome != null) {
+      final outcomeLabel = switch (detail.callOutcome) {
+        'missed' => 'Missed call',
+        'rejected' => 'Rejected call',
+        _ => 'Unanswered call',
+      };
+      rows.add(
+        InsetTile(
+          title: 'Call classification',
+          value: outcomeLabel,
+          leading: GlyphBadge(
+            icon: CupertinoIcons.phone_down,
+            color: colors.secondaryLabel,
+          ),
+        ),
+      );
+    }
+
     if (detail.attemptIndex != null) {
-      rows.add(InsetTile(
-        title: 'Call number',
-        value: '#${detail.attemptIndex}',
-        leading: GlyphBadge(icon: CupertinoIcons.number, color: colors.tint),
-      ));
+      rows.add(
+        InsetTile(
+          title: 'Call number',
+          value: '#${detail.attemptIndex}',
+          leading: GlyphBadge(icon: CupertinoIcons.number, color: colors.tint),
+        ),
+      );
     }
     if (detail.ruleName != null) {
-      rows.add(InsetTile(
-        title: 'Rule matched',
-        value: detail.ruleName,
-        leading: GlyphBadge(icon: CupertinoIcons.slider_horizontal_3, color: colors.tint),
-      ));
+      rows.add(
+        InsetTile(
+          title: 'Rule matched',
+          value: detail.ruleName,
+          leading: GlyphBadge(
+            icon: CupertinoIcons.slider_horizontal_3,
+            color: colors.tint,
+          ),
+        ),
+      );
     }
 
     final (icon, color, label) = switch (detail.state) {
       'dispatched' => (CupertinoIcons.checkmark_alt, colors.success, 'Replied'),
       'cancelled' => (CupertinoIcons.clear, colors.secondaryLabel, 'Cancelled'),
       'skipped' => (CupertinoIcons.minus, colors.secondaryLabel, 'Skipped'),
+      'dispatching' => (CupertinoIcons.clock, colors.warning, 'Dispatching'),
       _ => (CupertinoIcons.clock, colors.warning, 'Waiting to reply'),
     };
 
-    rows.add(InsetTile(
-      title: label,
-      subtitle: detail.cancelReason,
-      leading: GlyphBadge(icon: icon, color: color),
-    ));
+    rows.add(
+      InsetTile(
+        title: label,
+        subtitle: detail.explanation ?? detail.cancelReason,
+        maxSubtitleLines: 4,
+        leading: GlyphBadge(icon: icon, color: color),
+      ),
+    );
 
     if (detail.dispatchedAt != null) {
       final gap = (detail.dispatchedAt! - detail.occurredAt) ~/ 1000;
-      rows.add(InsetTile(
-        title: 'Reply sent after',
-        value: When.duration(gap),
-        leading: GlyphBadge(icon: CupertinoIcons.timer, color: colors.secondaryLabel),
-      ));
+      rows.add(
+        InsetTile(
+          title: 'Reply sent after',
+          value: When.duration(gap),
+          leading: GlyphBadge(
+            icon: CupertinoIcons.timer,
+            color: colors.secondaryLabel,
+          ),
+        ),
+      );
     }
 
     return InsetSection(header: 'Outcome', children: rows);
+  }
+
+  Widget _callbackSection(BuildContext context, LogDetail detail) {
+    final colors = AppColors.of(context);
+    return InsetSection(
+      header: 'Callback follow-up',
+      children: [
+        InsetTile(
+          title: 'Called back',
+          subtitle: detail.callbackDone
+              ? 'Marked complete'
+              : 'Track whether you returned this call',
+          leading: GlyphBadge(
+            icon: detail.callbackDone
+                ? CupertinoIcons.checkmark_circle_fill
+                : CupertinoIcons.phone_arrow_up_right,
+            color: detail.callbackDone ? colors.success : colors.secondaryLabel,
+          ),
+          trailing: _updatingCallback
+              ? const CupertinoActivityIndicator(radius: 9)
+              : BrandSwitch(
+                  value: detail.callbackDone,
+                  onChanged: _toggleCallback,
+                ),
+        ),
+      ],
+    );
   }
 
   List<Widget> _messageSections(BuildContext context, LogDetail detail) {
@@ -152,7 +239,9 @@ class _DetailPageState extends State<DetailPage> {
           children: [
             InsetTile(
               title: 'Nothing was sent',
-              subtitle: detail.cancelReason ?? 'No message was generated for this call',
+              subtitle:
+                  detail.cancelReason ??
+                  'No message was generated for this call',
               titleColor: colors.secondaryLabel,
             ),
           ],
@@ -165,11 +254,18 @@ class _DetailPageState extends State<DetailPage> {
         .toList();
   }
 
-  Widget _messageSection(BuildContext context, OutboxMessage message, AppColors colors) {
+  Widget _messageSection(
+    BuildContext context,
+    OutboxMessage message,
+    AppColors colors,
+  ) {
     final isWhatsApp = message.channel == 'whatsapp';
     final (statusColor, statusLabel) = switch (message.status) {
       'delivered' => (colors.success, 'Delivered'),
+      'partially_delivered' => (colors.warning, 'Partially delivered'),
       'sent' => (colors.success, 'Sent'),
+      'partially_sent' => (colors.warning, 'Partially sent'),
+      'submitted' => (colors.warning, 'Submitted to carrier'),
       'failed' => (colors.danger, 'Failed'),
       _ => (colors.warning, 'Pending'),
     };
@@ -182,31 +278,49 @@ class _DetailPageState extends State<DetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(message.body, style: AppText.body.copyWith(color: colors.label)),
+              Text(
+                message.body,
+                style: AppText.body.copyWith(color: colors.label),
+              ),
               const SizedBox(height: 12),
               Row(
                 children: [
                   StatusDot(color: statusColor, size: 8),
                   const SizedBox(width: 7),
-                  Text(statusLabel,
-                      style: AppText.footnote.copyWith(color: statusColor)),
+                  Text(
+                    statusLabel,
+                    style: AppText.footnote.copyWith(color: statusColor),
+                  ),
                   const Spacer(),
                   Text(
                     When.time(message.sentAt ?? message.scheduledAt),
-                    style: AppText.footnote.copyWith(color: colors.secondaryLabel),
+                    style: AppText.footnote.copyWith(
+                      color: colors.secondaryLabel,
+                    ),
                   ),
                 ],
               ),
             ],
           ),
         ),
+        if (!isWhatsApp && message.partsTotal > 1)
+          InsetTile(
+            dense: true,
+            title: 'SMS parts',
+            value:
+                '${message.partsSent}/${message.partsTotal} sent · ${message.partsDelivered}/${message.partsTotal} delivered',
+            titleColor: colors.secondaryLabel,
+          ),
         if (message.error != null)
           InsetTile(
             dense: true,
             title: message.error!,
             titleColor: colors.danger,
-            leading: Icon(CupertinoIcons.exclamationmark_circle,
-                size: 17, color: colors.danger),
+            leading: Icon(
+              CupertinoIcons.exclamationmark_circle,
+              size: 17,
+              color: colors.danger,
+            ),
           ),
         if (message.deliveredAt != null)
           InsetTile(

@@ -9,9 +9,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 
 /**
- * All user-facing notifications are posted natively. The alarm that reports a failure can
- * fire with no Flutter engine alive, so routing this through a Dart plugin would mean the
- * one notification you most need — "I couldn't reply" — is the one most likely to go missing.
+ * Native notifications for ongoing service status, delivery failures, and daily summaries.
+ * Respects lock-screen privacy configuration and supports quick pause/resume actions.
  */
 object Notifications {
 
@@ -22,6 +21,7 @@ object Notifications {
     const val ID_WATCHDOG = 1
     const val ID_SUMMARY = 2
     private const val ID_FAILURE_BASE = 1000
+    private const val REQUEST_TOGGLE_PAUSE = 9001
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -62,6 +62,10 @@ object Notifications {
         context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
 
+    private fun hideDetails(context: Context): Boolean =
+        Settings.str(context, Settings.NOTIFICATION_PRIVACY, Settings.PRIVACY_FULL) ==
+            Settings.PRIVACY_HIDE_DETAILS
+
     private fun openApp(context: Context, route: String?): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -75,16 +79,37 @@ object Notifications {
         )
     }
 
-    /** The foreground-service notification. Kept at minimum importance so it sits silently. */
-    fun watchdog(context: Context, summary: String): Notification =
-        Notification.Builder(context, CHANNEL_ONGOING)
+    private fun togglePauseIntent(context: Context): PendingIntent {
+        val intent = Intent(context, WatchdogService::class.java)
+            .setAction(WatchdogService.ACTION_TOGGLE_PAUSE)
+        return PendingIntent.getService(
+            context,
+            REQUEST_TOGGLE_PAUSE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    fun watchdog(context: Context, summary: String): Notification {
+        val paused = Settings.isEffectivelyPaused(context)
+        val actionLabel = if (paused) "Resume" else "Pause 1h"
+        val action = Notification.Action.Builder(
+            null,
+            actionLabel,
+            togglePauseIntent(context),
+        ).build()
+
+        return Notification.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_stat_autoreply)
-            .setContentTitle("ReplyX is watching for calls")
+            .setContentTitle(if (paused) "ReplyX is paused" else "ReplyX is watching for calls")
             .setContentText(summary)
             .setOngoing(true)
             .setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(action)
             .setContentIntent(openApp(context, null))
             .build()
+    }
 
     fun updateWatchdog(context: Context, summary: String) {
         if (!canPost(context)) return
@@ -94,26 +119,45 @@ object Notifications {
 
     fun replyFailed(context: Context, outboxId: Long, message: String) {
         if (!canPost(context)) return
-        val notification = Notification.Builder(context, CHANNEL_ALERTS)
+        val private = hideDetails(context)
+        val publicStub = Notification.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_autoreply)
             .setContentTitle("ReplyX could not send")
-            .setContentText(message)
-            .setStyle(Notification.BigTextStyle().bigText(message))
-            .setAutoCancel(true)
-            .setContentIntent(openApp(context, "/log/outbox/$outboxId"))
+            .setContentText("Open ReplyX to review the failed reply.")
             .build()
+
+        val builder = Notification.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_autoreply)
+            .setContentTitle("ReplyX could not send")
+            .setContentText(if (private) "Tap to review failed reply" else message)
+            .setStyle(Notification.BigTextStyle().bigText(if (private) "Tap to review failed reply" else message))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(if (private) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
+            .setPublicVersion(publicStub)
+            .setContentIntent(openApp(context, "/log/outbox/$outboxId"))
+
         context.getSystemService(NotificationManager::class.java)
-            .notify(ID_FAILURE_BASE + outboxId.toInt(), notification)
+            .notify(ID_FAILURE_BASE + outboxId.toInt(), builder.build())
     }
 
     fun dailySummary(context: Context, title: String, body: String, dayStart: Long) {
         if (!canPost(context)) return
+        val private = hideDetails(context)
+        val publicStub = Notification.Builder(context, CHANNEL_SUMMARY)
+            .setSmallIcon(R.drawable.ic_stat_autoreply)
+            .setContentTitle("ReplyX daily summary")
+            .setContentText("Tap to view today's call activity.")
+            .build()
+
         val notification = Notification.Builder(context, CHANNEL_SUMMARY)
             .setSmallIcon(R.drawable.ic_stat_autoreply)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setAutoCancel(true)
+            .setVisibility(if (private) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
+            .setPublicVersion(publicStub)
             .setContentIntent(openApp(context, "/log?day=$dayStart"))
             .build()
         context.getSystemService(NotificationManager::class.java).notify(ID_SUMMARY, notification)

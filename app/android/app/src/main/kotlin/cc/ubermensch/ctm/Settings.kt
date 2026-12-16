@@ -5,6 +5,7 @@ import android.content.Context
 /** Typed access to the settings table, plus the vocabulary the UI and engine share. */
 object Settings {
     const val MASTER_ENABLED = "master_enabled"
+    const val PAUSE_UNTIL = "pause_until"
     const val DEFAULT_DELAY_SECONDS = "default_delay_seconds"
     const val DEFAULT_SMS_MESSAGE = "default_sms_message"
     const val DEFAULT_SMS_ENABLED = "default_sms_enabled"
@@ -26,6 +27,18 @@ object Settings {
     const val SIM_SUBSCRIPTION_ID = "sim_subscription_id"
     const val SETUP_COMPLETE = "setup_complete"
 
+    // New non-WhatsApp reliability, safety, privacy, and rule settings.
+    const val REPLY_ON_REJECTED = "reply_on_rejected"
+    const val REPLY_EXPIRY_MINUTES = "reply_expiry_minutes"
+    const val RULE_PRIORITY_MODE = "rule_priority_mode"
+    const val AVAILABILITY_REASON = "availability_reason"
+    const val CALLBACK_ETA_MINUTES = "callback_eta_minutes"
+    const val MAX_REPLIES_PER_NUMBER_DAY = "max_replies_per_number_day"
+    const val MAX_SMS_PER_DAY = "max_sms_per_day"
+    const val AUTO_RETRY_SMS = "auto_retry_sms"
+    const val NOTIFICATION_PRIVACY = "notification_privacy"
+    const val HISTORY_RETENTION_DAYS = "history_retention_days"
+
     /** Counter reset modes — how far back "how many times has this person called" looks. */
     const val RESET_ON_ANSWERED = "answered"
     const val RESET_6H = "6h"
@@ -45,16 +58,61 @@ object Settings {
     const val LIST_BLOCK = "blocklist"
     const val LIST_ALLOW = "allowlist"
 
+    const val PRIORITY_TIMED_FIRST = "timed_first"
+    const val PRIORITY_MANUAL = "manual_order"
+
+    const val PRIVACY_FULL = "full"
+    const val PRIVACY_HIDE_DETAILS = "hide_details"
+
+    const val SIM_DEFAULT = -1
+    const val SIM_MATCH_INCOMING = -2
+
     fun bool(context: Context, key: String, fallback: Boolean = false): Boolean =
         Db.get(context).getSetting(key, if (fallback) "1" else "0") == "1"
 
     fun int(context: Context, key: String, fallback: Int): Int =
         Db.get(context).getSetting(key, fallback.toString()).toIntOrNull() ?: fallback
 
+    fun long(context: Context, key: String, fallback: Long): Long =
+        Db.get(context).getSetting(key, fallback.toString()).toLongOrNull() ?: fallback
+
     fun str(context: Context, key: String, fallback: String): String =
         Db.get(context).getSetting(key, fallback)
 
-    fun countryCode(context: Context): String = str(context, DEFAULT_COUNTRY_CODE, "90")
+    /**
+     * Resolves the effective country calling code (digits only, without '+').
+     * When set to "auto" (or blank), dynamically detects from SIM -> Network -> Locale.
+     */
+    fun countryCode(context: Context, subscriptionId: Int = -1): String {
+        val configured = str(context, DEFAULT_COUNTRY_CODE, "auto").trim()
+        if (configured.isEmpty() || configured.equals("auto", ignoreCase = true)) {
+            return PhoneNumbers.detectDeviceCountryCode(context, subscriptionId)
+        }
+        val digits = configured.filter { it.isDigit() }
+        return digits.ifEmpty { PhoneNumbers.detectDeviceCountryCode(context, subscriptionId) }
+    }
+
+    /**
+     * Returns true when automation is either switched off OR temporarily paused.
+     * Automatically clears an expired [PAUSE_UNTIL] timestamp.
+     */
+    fun isEffectivelyPaused(context: Context, now: Long = System.currentTimeMillis()): Boolean {
+        if (!bool(context, MASTER_ENABLED, true)) return true
+        val pauseUntil = long(context, PAUSE_UNTIL, 0L)
+        if (pauseUntil <= 0L) return false
+        if (pauseUntil > now) return true
+        Db.get(context).setSetting(PAUSE_UNTIL, "0")
+        return false
+    }
+
+    fun pauseUntilMs(context: Context, now: Long = System.currentTimeMillis()): Long {
+        val pauseUntil = long(context, PAUSE_UNTIL, 0L)
+        if (pauseUntil <= now) {
+            if (pauseUntil > 0L) Db.get(context).setSetting(PAUSE_UNTIL, "0")
+            return 0L
+        }
+        return pauseUntil
+    }
 
     /**
      * The window over which repeat calls are counted, in milliseconds, or null when the
@@ -68,12 +126,17 @@ object Settings {
         else -> null
     }
 
-    /** True when `minuteOfDay` falls inside the configured quiet window (which may wrap midnight). */
+    /** True when [minuteOfDay] falls inside the configured quiet window (which may wrap midnight). */
     fun inQuietHours(context: Context, minuteOfDay: Int): Boolean {
         if (!bool(context, QUIET_ENABLED)) return false
         val start = int(context, QUIET_START, 1380)
         val end = int(context, QUIET_END, 480)
-        return if (start <= end) {
+        return inMinuteWindow(minuteOfDay, start, end)
+    }
+
+    fun inMinuteWindow(minuteOfDay: Int, start: Int, end: Int): Boolean {
+        if (start == end) return false
+        return if (start < end) {
             minuteOfDay in start until end
         } else {
             minuteOfDay >= start || minuteOfDay < end

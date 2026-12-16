@@ -6,8 +6,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'rule_editor_page.dart';
 
-/// The rule list. Rules are evaluated top to bottom and the first match wins, so the
-/// order on this screen is the order the engine uses — hence the explicit reordering.
+/// Rule priority list with conflict warnings and a dry-run Rule Simulator.
 class ConfigurationPage extends StatefulWidget {
   const ConfigurationPage({super.key});
 
@@ -17,6 +16,7 @@ class ConfigurationPage extends StatefulWidget {
 
 class _ConfigurationPageState extends State<ConfigurationPage> {
   List<Rule>? _rules;
+  List<String> _conflicts = const [];
   Object? _error;
   bool _editing = false;
 
@@ -28,11 +28,12 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
   Future<void> _load() async {
     try {
-      final rules = await Native.rules();
+      final payload = await Native.rulesWithConflicts();
       if (!mounted) return;
-      AppScope.of(context).adoptRules(rules);
+      AppScope.of(context).adoptRulesPayload(payload);
       setState(() {
-        _rules = rules;
+        _rules = payload.rules;
+        _conflicts = payload.conflicts;
         _error = null;
       });
     } catch (e) {
@@ -86,6 +87,22 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_conflicts.isNotEmpty)
+          InsetSection(
+            header: 'Rule conflicts detected',
+            children: [
+              for (final warning in _conflicts)
+                InsetTile(
+                  dense: true,
+                  title: warning,
+                  maxTitleLines: 3,
+                  leading: GlyphBadge(
+                    icon: CupertinoIcons.exclamationmark_triangle_fill,
+                    color: colors.warning,
+                  ),
+                ),
+            ],
+          ),
         if (rules.isEmpty)
           const EmptyState(
             icon: CupertinoIcons.slider_horizontal_3,
@@ -94,10 +111,12 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           )
         else
           InsetSection(
-            footer: 'Rules are checked from the top down and the first match wins. '
+            footer:
+                'Rules are checked from the top down and the first match wins. '
                 'Put your most specific conditions above the general ones.',
             children: [
-              for (var i = 0; i < rules.length; i++) _ruleTile(context, colors, rules, i),
+              for (var i = 0; i < rules.length; i++)
+                _ruleTile(context, colors, rules, i),
             ],
           ),
         InsetSection(
@@ -108,13 +127,28 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
               leading: GlyphBadge(icon: CupertinoIcons.add, color: colors.tint),
               onTap: () => _openEditor(context, null),
             ),
+            InsetTile(
+              title: 'Test rules (Rule Simulator)',
+              subtitle: 'Dry-run a missed call without sending any message',
+              leading: GlyphBadge(
+                icon: CupertinoIcons.lab_flask,
+                color: colors.tint,
+              ),
+              showChevron: true,
+              onTap: () => _openSimulator(context),
+            ),
           ],
         ),
       ],
     );
   }
 
-  Widget _ruleTile(BuildContext context, AppColors colors, List<Rule> rules, int index) {
+  Widget _ruleTile(
+    BuildContext context,
+    AppColors colors,
+    List<Rule> rules,
+    int index,
+  ) {
     final rule = rules[index];
     final channelIcon = switch (rule.channel) {
       'whatsapp' => CupertinoIcons.chat_bubble_fill,
@@ -122,9 +156,16 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       _ => CupertinoIcons.text_bubble_fill,
     };
 
-    final preview = rule.messages.isEmpty
-        ? 'No message set'
-        : '“${rule.messages.first}”${rule.messages.length > 1 ? ' +${rule.messages.length - 1} more' : ''}';
+    final meta = <String>[
+      if (rule.isPaused) 'Paused',
+      if (rule.daysOfWeek != null && rule.daysOfWeek!.isNotEmpty)
+        rule.daysLabel,
+      if (rule.allowInQuietHours) 'Quiet override',
+      if (rule.messages.isEmpty)
+        'No message set'
+      else
+        '“${rule.messages.first}”${rule.messages.length > 1 ? ' +${rule.messages.length - 1} more' : ''}',
+    ].join(' · ');
 
     if (_editing) {
       return InsetTile(
@@ -140,10 +181,14 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
             CupertinoButton(
               padding: const EdgeInsets.symmetric(horizontal: 6),
               minimumSize: Size.zero,
-              onPressed: index == 0 ? null : () => _move(rules, index, index - 1),
-              child: Icon(CupertinoIcons.chevron_up,
-                  size: 18,
-                  color: index == 0 ? colors.tertiaryLabel : colors.tint),
+              onPressed: index == 0
+                  ? null
+                  : () => _move(rules, index, index - 1),
+              child: Icon(
+                CupertinoIcons.chevron_up,
+                size: 18,
+                color: index == 0 ? colors.tertiaryLabel : colors.tint,
+              ),
             ),
             CupertinoButton(
               padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -151,11 +196,13 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
               onPressed: index == rules.length - 1
                   ? null
                   : () => _move(rules, index, index + 1),
-              child: Icon(CupertinoIcons.chevron_down,
-                  size: 18,
-                  color: index == rules.length - 1
-                      ? colors.tertiaryLabel
-                      : colors.tint),
+              child: Icon(
+                CupertinoIcons.chevron_down,
+                size: 18,
+                color: index == rules.length - 1
+                    ? colors.tertiaryLabel
+                    : colors.tint,
+              ),
             ),
           ],
         ),
@@ -164,12 +211,14 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
     return InsetTile(
       title: rule.attemptLabel,
-      subtitle: preview,
+      subtitle: meta,
       leading: GlyphBadge(
         icon: channelIcon,
-        color: rule.enabled ? colors.tint : colors.secondaryLabel,
+        color: rule.enabled && !rule.isPaused
+            ? colors.tint
+            : colors.secondaryLabel,
       ),
-      value: rule.enabled ? null : 'Off',
+      value: rule.enabled ? (rule.isPaused ? 'Paused' : null) : 'Off',
       showChevron: true,
       onTap: () => _openEditor(context, rule),
     );
@@ -182,12 +231,15 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     setState(() => _rules = reordered);
 
     try {
-      final saved = await Native.reorderRules(
+      final saved = await Native.reorderRulesWithConflicts(
         reordered.map((r) => r.id!).toList(),
       );
       if (mounted) {
-        AppScope.of(context).adoptRules(saved);
-        setState(() => _rules = saved);
+        AppScope.of(context).adoptRulesPayload(saved);
+        setState(() {
+          _rules = saved.rules;
+          _conflicts = saved.conflicts;
+        });
       }
     } catch (e) {
       if (mounted) await showError(context, e);
@@ -200,5 +252,227 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       CupertinoPageRoute<bool>(builder: (_) => RuleEditorPage(rule: rule)),
     );
     if (changed == true) await _load();
+  }
+
+  Future<void> _openSimulator(BuildContext context) async {
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (_) => const _RuleSimulatorSheet(),
+    );
+  }
+}
+
+class _RuleSimulatorSheet extends StatefulWidget {
+  const _RuleSimulatorSheet();
+
+  @override
+  State<_RuleSimulatorSheet> createState() => _RuleSimulatorSheetState();
+}
+
+class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
+  final TextEditingController _numberController = TextEditingController(
+    text: '+15550101234',
+  );
+  int _attempt = 1;
+  bool _known = false;
+  DateTime _when = DateTime.now();
+  SimulationResult? _result;
+  bool _running = false;
+
+  @override
+  void dispose() {
+    _numberController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run() async {
+    setState(() => _running = true);
+    try {
+      final res = await Native.simulateRule(
+        number: _numberController.text.trim(),
+        attempt: _attempt,
+        atMs: _when.millisecondsSinceEpoch,
+        known: _known,
+      );
+      if (mounted) setState(() => _result = res);
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final res = _result;
+
+    return FormSheet(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Rule Simulator',
+                style: AppText.headline.copyWith(color: colors.label),
+              ),
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(
+                  'Close',
+                  style: AppText.subhead.copyWith(color: colors.secondaryLabel),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: colors.border, width: 0.8),
+            ),
+            child: CupertinoTextField.borderless(
+              controller: _numberController,
+              keyboardType: TextInputType.phone,
+              placeholder: 'Caller phone number',
+              style: AppText.body.copyWith(color: colors.label),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: BrandSegmentedControl<int>(
+                  groupValue: _attempt,
+                  onValueChanged: (v) {
+                    if (v != null) setState(() => _attempt = v);
+                  },
+                  labels: const {1: '#1', 2: '#2', 3: '#3', 4: '#4'},
+                ),
+              ),
+              const SizedBox(width: 8),
+              BrandSegmentedControl<bool>(
+                groupValue: _known,
+                onValueChanged: (v) {
+                  if (v != null) setState(() => _known = v);
+                },
+                labels: const {false: 'Unknown', true: 'Known'},
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          InsetTile(
+            title: 'Simulated time',
+            value: When.stamp(_when.millisecondsSinceEpoch),
+            showChevron: true,
+            onTap: () async {
+              var picked = _when;
+              await showCupertinoModalPopup<void>(
+                context: context,
+                builder: (ctx) => Container(
+                  height: 250,
+                  color: colors.card,
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      children: [
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: CupertinoButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            child: const Text('Done'),
+                          ),
+                        ),
+                        Expanded(
+                          child: CupertinoDatePicker(
+                            initialDateTime: _when,
+                            use24hFormat: true,
+                            onDateTimeChanged: (dt) => picked = dt,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+              if (mounted) setState(() => _when = picked);
+            },
+          ),
+          const SizedBox(height: 12),
+          PrimaryButton(
+            label: 'Run simulation',
+            busy: _running,
+            onPressed: _run,
+          ),
+          if (res != null) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: colors.border, width: 0.8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Decision: ${res.decision.toUpperCase()}',
+                    style: AppText.headline.copyWith(
+                      color: res.decision == 'send'
+                          ? colors.success
+                          : colors.warning,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    res.reason,
+                    style: AppText.subhead.copyWith(color: colors.label),
+                  ),
+                  for (final msg in res.renderedMessages) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '“${msg.body}” (${msg.chars} chars · ${msg.parts} ${msg.parts == 1 ? 'part' : 'parts'})',
+                      style: AppText.footnote.copyWith(
+                        color: colors.secondaryLabel,
+                      ),
+                    ),
+                  ],
+                  if (res.trace.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Evaluation trace:',
+                      style: AppText.caption.copyWith(
+                        color: colors.tertiaryLabel,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    for (final line in res.trace)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Text(
+                          '• $line',
+                          style: AppText.caption.copyWith(
+                            color: colors.secondaryLabel,
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

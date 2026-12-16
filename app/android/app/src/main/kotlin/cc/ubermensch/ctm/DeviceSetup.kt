@@ -13,11 +13,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Runtime permissions plus the vendor settings that decide whether any of this actually
- * runs. On Xiaomi's MIUI/HyperOS — the target phone here is a Poco M4 Pro 5G — granting
- * permissions is not enough: without Autostart and an unrestricted battery policy the OS
- * kills the process between the ring and the alarm, and the app looks broken while
- * reporting itself perfectly healthy.
+ * Runtime permissions plus OEM-specific background execution guidance across Xiaomi,
+ * Samsung, Vivo/iQOO, OPPO/Realme/OnePlus, and stock/Pixel/Motorola/Nothing devices.
  */
 object DeviceSetup {
 
@@ -41,7 +38,7 @@ object DeviceSetup {
         android.Manifest.permission.READ_PHONE_STATE to
             "Detects when a call starts ringing and when it ends.",
         android.Manifest.permission.READ_CALL_LOG to
-            "Confirms a call was really missed, reads the caller's number, and cancels the reply if you call back.",
+            "Confirms a call was missed, reads the caller's number, and cancels the reply if you call back.",
         android.Manifest.permission.READ_CONTACTS to
             "Shows names instead of numbers, and powers the known/unknown caller rules.",
         android.Manifest.permission.SEND_SMS to
@@ -53,21 +50,29 @@ object DeviceSetup {
     fun isGranted(context: Context, permission: String): Boolean =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    fun isXiaomi(): Boolean {
-        val vendor = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
-        return listOf("xiaomi", "redmi", "poco").any { vendor.contains(it) }
-    }
+    private fun vendorKey(): String =
+        "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
+
+    fun isXiaomi(): Boolean =
+        listOf("xiaomi", "redmi", "poco").any { vendorKey().contains(it) }
+
+    fun isSamsung(): Boolean = vendorKey().contains("samsung")
+
+    fun isVivo(): Boolean =
+        listOf("vivo", "iqoo").any { vendorKey().contains(it) }
+
+    fun isOppoFamily(): Boolean =
+        listOf("oppo", "realme", "oneplus").any { vendorKey().contains(it) }
 
     fun ignoringBatteryOptimizations(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)
-            .isIgnoringBatteryOptimizations(context.packageName)
+            ?.isIgnoringBatteryOptimizations(context.packageName) ?: false
 
     fun canScheduleExactAlarms(context: Context): Boolean {
-        val am = context.getSystemService(AlarmManager::class.java)
+        val am = context.getSystemService(AlarmManager::class.java) ?: return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) am.canScheduleExactAlarms() else true
     }
 
-    /** The full checklist the setup wizard walks through, as JSON for the Flutter UI. */
     fun status(context: Context): JSONObject {
         val permissions = JSONArray()
         RUNTIME_PERMISSIONS.forEach { permission ->
@@ -111,20 +116,14 @@ object DeviceSetup {
             .setData(Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /**
-     * MIUI's autostart screen. The component names have moved between MIUI versions, so
-     * every known one is tried before falling back to the generic app-info page.
-     */
     fun autostartIntent(context: Context): Intent {
         val candidates = listOf(
-            ComponentName(
-                "com.miui.securitycenter",
-                "com.miui.permcenter.autostart.AutoStartManagementActivity",
-            ),
-            ComponentName(
-                "com.miui.securitycenter",
-                "com.miui.permcenter.autostart.AutoStartDetailManagementActivity",
-            ),
+            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartDetailManagementActivity"),
+            ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
+            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
+            ComponentName("com.oplus.safecenter", "com.oplus.safecenter.startupapp.StartupAppListActivity"),
         )
         for (component in candidates) {
             val intent = Intent().setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -133,57 +132,64 @@ object DeviceSetup {
         return appSettingsIntent(context)
     }
 
-    /** MIUI's per-app battery policy ("No restrictions"), which is separate from Doze. */
     fun batterySaverIntent(context: Context): Intent {
         val miui = Intent().setComponent(
-            ComponentName(
-                "com.miui.powerkeeper",
-                "com.miui.powerkeeper.ui.HiddenAppsConfigActivity",
-            )
+            ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
         ).putExtra("package_name", context.packageName)
             .putExtra("package_label", "ReplyX")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        return if (miui.resolveActivity(context.packageManager) != null) miui
-        else batteryOptimizationIntent(context)
+        if (miui.resolveActivity(context.packageManager) != null) return miui
+
+        val vivo = Intent().setComponent(
+            ComponentName("com.vivo.abe", "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (vivo.resolveActivity(context.packageManager) != null) return vivo
+
+        return appSettingsIntent(context)
     }
 
-    /** Vendor-specific steps the wizard shows, with the intent key that opens each one. */
     fun vendorSteps(context: Context): JSONArray {
         val steps = JSONArray()
-        if (!isXiaomi()) return steps
-
-        steps.put(
-            JSONObject()
-                .put("key", "autostart")
-                .put("title", "Turn on Autostart")
-                .put(
-                    "detail",
-                    "MIUI blocks apps from starting themselves after a reboot. Without this, " +
-                        "ReplyX stops working the next time you restart your phone."
-                )
-        )
-        steps.put(
-            JSONObject()
-                .put("key", "battery_saver")
-                .put("title", "Set battery saver to No restrictions")
-                .put(
-                    "detail",
-                    "MIUI's own battery policy kills background apps even when Android's is " +
-                        "already unrestricted. Choose \"No restrictions\" for ReplyX."
-                )
-        )
-        steps.put(
-            JSONObject()
-                .put("key", "lock_recents")
-                .put("title", "Lock the app in Recents")
-                .put(
-                    "detail",
-                    "Open Recents, swipe down on the ReplyX card and tap the padlock. " +
-                        "This stops \"clear all\" from killing the call watcher."
-                )
-                .put("manualOnly", true)
-        )
+        when {
+            isXiaomi() -> {
+                steps.put(step("autostart", "Turn on Autostart",
+                    "MIUI blocks apps from starting after reboot. Enable Autostart for ReplyX."))
+                steps.put(step("battery_saver", "Set battery saver to No restrictions",
+                    "Choose \"No restrictions\" in MIUI's per-app battery policy so the watcher stays alive."))
+                steps.put(step("lock_recents", "Lock ReplyX in Recents",
+                    "Swipe down on ReplyX in Recents and tap the padlock so \"Clear all\" preserves it.", manualOnly = true))
+            }
+            isVivo() -> {
+                steps.put(step("battery_saver", "Allow high background power usage",
+                    "Funtouch/OriginOS restricts background receivers. Set Battery usage to Unrestricted / High background power usage."))
+                steps.put(step("autostart", "Enable Autostart",
+                    "Allow ReplyX to auto-start in iManager / App permissions so reboot recovery works."))
+                steps.put(step("lock_recents", "Lock ReplyX in Recents",
+                    "Swipe down on ReplyX in the app switcher and lock it to prevent background kills.", manualOnly = true))
+            }
+            isSamsung() -> {
+                steps.put(step("app_settings", "Keep out of Sleeping apps",
+                    "In App info -> Battery, pick Unrestricted and ensure ReplyX is not added to Sleeping or Deep sleeping apps."))
+            }
+            isOppoFamily() -> {
+                steps.put(step("autostart", "Enable Auto-launch",
+                    "Allow ReplyX to auto-launch in App management so missed calls wake it reliably."))
+                steps.put(step("app_settings", "Allow background activity",
+                    "In App info -> Battery usage, enable Allow background activity."))
+            }
+        }
         return steps
     }
+
+    private fun step(
+        key: String,
+        title: String,
+        detail: String,
+        manualOnly: Boolean = false,
+    ): JSONObject = JSONObject()
+        .put("key", key)
+        .put("title", title)
+        .put("detail", detail)
+        .apply { if (manualOnly) put("manualOnly", true) }
 }

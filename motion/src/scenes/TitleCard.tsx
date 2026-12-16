@@ -63,7 +63,7 @@ export const TitleCard: React.FC = () => {
           transform: `translateY(${(1 - subIn) * 14}px)`,
         }}
       >
-        Autoreply answers the calls you miss — for you.
+        ReplyX answers the calls you miss — for you.
       </div>
     </AbsoluteFill>
   )

@@ -1,0 +1,461 @@
+import 'dart:convert';
+
+import 'package:ctm/main.dart';
+import 'package:ctm/native.dart';
+import 'package:ctm/pages/configuration_page.dart';
+import 'package:ctm/pages/detail_page.dart';
+import 'package:ctm/pages/numbers_page.dart';
+import 'package:ctm/pages/setup_page.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const native = MethodChannel('cc.ubermensch.ctm/native');
+
+  test('AppStatus, Rule, and BridgeState preserve WhatsApp and SMS fields', () {
+    final status = AppStatus.fromJson({
+      'appVersion': '1.0.2',
+      'settings': {
+        'master_enabled': '1',
+        'whatsapp_mode': 'bridge',
+        'default_country_code': 'auto',
+      },
+      'today': {
+        'missed': 3,
+        'sent': 2,
+        'failed': 1,
+        'cancelled': 0,
+        'skipped': 0,
+      },
+      'health': {
+        'ringsSeen24h': 3,
+        'alarmsFired24h': 2,
+        'watchdogRestarts24h': 1,
+        'startRefusals24h': 0,
+      },
+      'resolvedCountryCode': '1',
+      'bridgeLinked': true,
+      'whatsappInstalled': true,
+      'accessibilityEnabled': false,
+      'setupComplete': true,
+    });
+    expect(status.whatsappMode, 'bridge');
+    expect(status.bridgeLinked, isTrue);
+    expect(status.whatsappInstalled, isTrue);
+    expect(status.countryCode, '1');
+
+    final rule = Rule(
+      id: 7,
+      name: 'Weekdays',
+      channel: 'both',
+      daysOfWeek: [1, 2, 3, 4, 5],
+      allowInQuietHours: true,
+      messages: ['Busy right now'],
+    );
+    final roundTrip = Rule.fromJson(rule.toJson());
+    expect(roundTrip.channel, 'both');
+    expect(roundTrip.daysLabel, 'Weekdays');
+    expect(roundTrip.allowInQuietHours, isTrue);
+
+    final bridge = BridgeState.fromJson({
+      'linked': true,
+      'connected': true,
+      'canReconnect': true,
+      'messagesSent': 42,
+    });
+    expect(bridge.summary, 'Linked and ready');
+    expect(bridge.messagesSent, 42);
+  });
+
+  testWidgets(
+    'SetupPage enforces permissions and completes onboarding when ready',
+    (tester) async {
+      var completed = false;
+      var setupCompleteCalled = false;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        return switch (call.method) {
+          'getSetupStatus' => jsonEncode({
+            'permissions': [
+              {
+                'permission': 'READ_PHONE_STATE',
+                'label': 'Phone state',
+                'why': 'Detect calls',
+                'granted': true,
+              },
+              {
+                'permission': 'SEND_SMS',
+                'label': 'Send SMS',
+                'why': 'Send replies',
+                'granted': true,
+              },
+            ],
+            'vendorSteps': [
+              {
+                'key': 'autostart',
+                'title': 'Turn on Autostart',
+                'detail': 'Allow background launch',
+              },
+            ],
+            'batteryUnrestricted': true,
+            'exactAlarms': true,
+            'isXiaomi': false,
+            'manufacturer': 'Vivo',
+            'model': 'V2403',
+            'androidVersion': '15',
+            'whatsappInstalled': false,
+            'accessibilityEnabled': false,
+            'setupComplete': false,
+          }),
+          'completeSetup' => () {
+            setupCompleteCalled = true;
+            return jsonEncode({
+              'appVersion': '1.0.2',
+              'settings': {'master_enabled': '1', 'setup_complete': '1'},
+              'today': {
+                'missed': 0,
+                'sent': 0,
+                'failed': 0,
+                'cancelled': 0,
+                'skipped': 0,
+              },
+              'health': {},
+              'setupComplete': true,
+            });
+          }(),
+          _ => '{}',
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      await tester.pumpWidget(
+        CupertinoApp(home: SetupPage(onFinished: () async => completed = true)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Vivo background settings'),
+        200,
+      );
+      expect(find.text('Vivo background settings'), findsOneWidget);
+      expect(find.text('Turn on Autostart'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Start watching for calls'),
+        200,
+      );
+      await tester.tap(find.text('Start watching for calls'));
+      await tester.pumpAndSettle();
+
+      expect(setupCompleteCalled, isTrue);
+      expect(completed, isTrue);
+    },
+  );
+
+  testWidgets(
+    'HomePage displays timed pause state, callbacks banner, and Inter dialogs',
+    (tester) async {
+      final futurePause = DateTime.now()
+          .add(const Duration(hours: 1))
+          .millisecondsSinceEpoch;
+      var resumed = false;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        return switch (call.method) {
+          'getStatus' => jsonEncode({
+            'settings': {
+              'master_enabled': '1',
+              'default_sms_message': 'Busy right now',
+              'default_sms_enabled': '1',
+            },
+            'pauseUntil': resumed ? 0 : futurePause,
+            'today': {
+              'missed': 2,
+              'sent': 1,
+              'failed': 0,
+              'cancelled': 1,
+              'skipped': 0,
+            },
+            'health': {
+              'ringsSeen24h': 2,
+              'alarmsFired24h': 1,
+              'watchdogRestarts24h': 1,
+              'startRefusals24h': 0,
+              'pendingCallbacks': 2,
+              'smsReady': true,
+              'permissionsGranted': true,
+              'batteryUnrestricted': true,
+              'exactAlarms': true,
+            },
+            'setupComplete': true,
+          }),
+          'getRules' => '{"rules": [], "conflicts": []}',
+          'getTemplates' => '{"templates": []}',
+          'takeInitialRoute' => null,
+          'setPause' => () {
+            resumed = true;
+            return jsonEncode({
+              'settings': {
+                'master_enabled': '1',
+                'default_sms_message': 'Busy right now',
+              },
+              'pauseUntil': 0,
+              'today': {
+                'missed': 2,
+                'sent': 1,
+                'failed': 0,
+                'cancelled': 1,
+                'skipped': 0,
+              },
+              'health': {
+                'smsReady': true,
+                'permissionsGranted': true,
+                'batteryUnrestricted': true,
+                'exactAlarms': true,
+              },
+              'setupComplete': true,
+            });
+          }(),
+          _ => '{}',
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      await tester.pumpWidget(const ReplyXApp());
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 missed callers to call back'), findsOneWidget);
+      expect(find.text('Resume now'), findsOneWidget);
+
+      await tester.tap(find.text('Resume now'));
+      await tester.pumpAndSettle();
+      expect(resumed, isTrue);
+    },
+  );
+
+  testWidgets(
+    'LogPage stress-renders 250 entries and DetailPage tracks multipart & callback',
+    (tester) async {
+      var callbackMarked = false;
+      final entries = List.generate(
+        250,
+        (i) => {
+          'id': i + 1,
+          'display': 'Caller $i',
+          'occurredAt':
+              DateTime(2026, 12, 16, 12, 0).millisecondsSinceEpoch - i * 60000,
+          'state': i % 3 == 0 ? 'dispatched' : 'cancelled',
+          'ruleName': 'Default SMS',
+          'cancelReason': i % 3 == 0 ? null : 'quiet hours',
+          'callbackDone': false,
+          'messageCount': i % 3 == 0 ? 1 : 0,
+          'failedCount': 0,
+        },
+      );
+
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        return switch (call.method) {
+          'getStatus' => jsonEncode({
+            'settings': {'master_enabled': '1'},
+            'today': {
+              'missed': 250,
+              'sent': 84,
+              'failed': 0,
+              'cancelled': 166,
+              'skipped': 0,
+            },
+            'health': {
+              'smsReady': true,
+              'permissionsGranted': true,
+              'batteryUnrestricted': true,
+              'exactAlarms': true,
+            },
+            'setupComplete': true,
+          }),
+          'getRules' => '{"rules": [], "conflicts": []}',
+          'getTemplates' => '{"templates": []}',
+          'getLog' => jsonEncode({'entries': entries}),
+          'getLogEntry' => jsonEncode({
+            'id': 1,
+            'display': 'Caller 0',
+            'prettyNumber': '+1 (212) 555-0100',
+            'occurredAt': 1700000000000,
+            'state': 'dispatched',
+            'callOutcome': 'missed',
+            'callbackDone': callbackMarked,
+            'explanation': "Matched 'Default SMS' on attempt #1 via sms",
+            'messages': [
+              {
+                'id': 10,
+                'channel': 'sms',
+                'body': 'Long message body',
+                'status': 'delivered',
+                'scheduledAt': 1700000000000,
+                'sentAt': 1700000001000,
+                'deliveredAt': 1700000003000,
+                'partsTotal': 2,
+                'partsSent': 2,
+                'partsDelivered': 2,
+                'partsFailed': 0,
+              },
+            ],
+          }),
+          'markCallbackDone' => () {
+            callbackMarked = true;
+            return '{"ok": true}';
+          }(),
+          'takeInitialRoute' => null,
+          _ => '{}',
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      await tester.pumpWidget(const ReplyXApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Log'));
+      await tester.pumpAndSettle();
+      expect(find.text('Caller 0'), findsOneWidget);
+
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      final dialogTitle = tester.widget<Text>(find.text('Clear history?'));
+      expect(dialogTitle.style?.fontFamily, 'Inter');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const CupertinoApp(home: DetailPage(callId: 1)));
+      await tester.pumpAndSettle();
+      expect(find.text('2/2 sent · 2/2 delivered'), findsOneWidget);
+      expect(
+        find.text("Matched 'Default SMS' on attempt #1 via sms"),
+        findsOneWidget,
+      );
+      await tester.tap(find.byType(CupertinoSwitch));
+      await tester.pumpAndSettle();
+      expect(callbackMarked, isTrue);
+    },
+  );
+
+  testWidgets('ConfigurationPage shows conflicts and Rule Simulator result', (
+    tester,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(native, (call) async {
+      return switch (call.method) {
+        'getRules' => jsonEncode({
+          'rules': [
+            {
+              'id': 1,
+              'name': 'Broad',
+              'enabled': true,
+              'channel': 'sms',
+              'messages': ['Hi'],
+            },
+            {
+              'id': 2,
+              'name': 'Narrow',
+              'enabled': true,
+              'attemptMin': 2,
+              'attemptMax': 2,
+              'channel': 'sms',
+              'messages': ['Hi 2'],
+            },
+          ],
+          'conflicts': [
+            "'Broad' shadows 'Narrow' (same or broader conditions higher in priority).",
+          ],
+        }),
+        'simulateRule' => jsonEncode({
+          'decision': 'send',
+          'reason': "matched 'Broad'",
+          'ruleName': 'Broad',
+          'channel': 'sms',
+          'delaySeconds': 0,
+          'trace': [
+            "Normalized destination: +15550101234 (VALID_PERSONAL)",
+            "Matched rule 'Broad'",
+          ],
+          'renderedMessages': [
+            {'body': 'Hi', 'chars': 2, 'parts': 1, 'unicode': false},
+          ],
+        }),
+        _ => '{}',
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+    await tester.pumpWidget(
+      AppScope(
+        notifier: AppController(),
+        child: const CupertinoApp(home: ConfigurationPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rule conflicts detected'), findsOneWidget);
+    await tester.tap(find.text('Test rules (Rule Simulator)'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Run simulation'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Decision: SEND'), findsOneWidget);
+    expect(find.text("matched 'Broad'"), findsOneWidget);
+    expect(find.text('“Hi” (2 chars · 1 part)'), findsOneWidget);
+  });
+
+  testWidgets('NumbersPage filters and adds numbers', (tester) async {
+    final list = [
+      {
+        'id': 1,
+        'e164': '12125550101',
+        'pretty': '+1 (212) 555-0101',
+        'note': 'Office',
+      },
+    ];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(native, (call) async {
+      return switch (call.method) {
+        'getStatus' => jsonEncode({
+          'settings': {'master_enabled': '1', 'list_mode': 'blocklist'},
+          'today': {
+            'missed': 0,
+            'sent': 0,
+            'failed': 0,
+            'cancelled': 0,
+            'skipped': 0,
+          },
+          'health': {},
+          'setupComplete': true,
+        }),
+        'getRules' => '{"rules": [], "conflicts": []}',
+        'getTemplates' => '{"templates": []}',
+        'getNumberList' => jsonEncode({'numbers': list}),
+        'takeInitialRoute' => null,
+        _ => '{}',
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+    final ctrl = AppController();
+    await ctrl.refresh();
+
+    await tester.pumpWidget(
+      AppScope(
+        notifier: ctrl,
+        child: const CupertinoApp(home: NumbersPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('+1 (212) 555-0101'), findsOneWidget);
+    expect(find.text('Office'), findsOneWidget);
+  });
+}

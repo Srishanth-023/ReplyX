@@ -3,9 +3,9 @@ package cc.ubermensch.ctm
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
@@ -13,20 +13,21 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * The whole surface Flutter can touch.
- *
- * Native code owns the database and every background path, so the UI is a thin client:
- * it asks questions and issues commands over this channel and renders whatever comes
- * back. Results are JSON strings — one encoding rule, no platform-map gymnastics.
+ * MethodChannel surface between Flutter and the native Kotlin engine.
+ * Preserves all existing contracts including the excluded WhatsApp bridge/automation APIs.
  */
 class NativeApi(private val context: Context, private val activity: () -> Activity?) {
 
     private val io = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
 
+    fun shutdown() {
+        io.shutdown()
+    }
+
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            // ---- state ------------------------------------------------------------
+            // ---- state & pause ----------------------------------------------------
             "getStatus" -> reply(result) { status() }
             "getSettings" -> reply(result) { Db.get(context).allSettings() }
             "setSetting" -> reply(result) {
@@ -35,18 +36,43 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 applySetting(key, value)
                 Db.get(context).allSettings()
             }
+            "setPause" -> reply(result) {
+                val untilMs = call.argument<Number>("untilMs")?.toLong() ?: 0L
+                val masterEnabled = call.argument<Boolean>("masterEnabled")
+                val db = Db.get(context)
+                if (masterEnabled != null) {
+                    db.setSetting(Settings.MASTER_ENABLED, if (masterEnabled) "1" else "0")
+                }
+                db.setSetting(Settings.PAUSE_UNTIL, untilMs.coerceAtLeast(0L).toString())
+                if (Settings.bool(context, Settings.MASTER_ENABLED, true)) {
+                    WatchdogService.ensureRunning(context)
+                } else {
+                    WatchdogService.stop(context)
+                }
+                WatchdogService.requestTileRefresh(context)
+                status()
+            }
 
-            // ---- rules ------------------------------------------------------------
-            "getRules" -> reply(result) { JSONObject().put("rules", rules()) }
+            // ---- rules & simulator ------------------------------------------------
+            "getRules" -> reply(result) {
+                JSONObject()
+                    .put("rules", rulesJson())
+                    .put("conflicts", conflictsJson())
+            }
             "saveRule" -> reply(result) {
                 val id = saveRule(JSONObject(call.argument<String>("rule")!!))
-                JSONObject().put("id", id).put("rules", rules())
+                JSONObject()
+                    .put("id", id)
+                    .put("rules", rulesJson())
+                    .put("conflicts", conflictsJson())
             }
             "deleteRule" -> reply(result) {
                 Db.get(context).writableDatabase.delete(
                     "rules", "id = ?", arrayOf(call.argument<Int>("id")!!.toString())
                 )
-                JSONObject().put("rules", rules())
+                JSONObject()
+                    .put("rules", rulesJson())
+                    .put("conflicts", conflictsJson())
             }
             "toggleRule" -> reply(result) {
                 val id = call.argument<Int>("id")!!.toLong()
@@ -57,7 +83,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     "id = ?",
                     arrayOf(id.toString()),
                 )
-                JSONObject().put("rules", rules())
+                JSONObject()
+                    .put("rules", rulesJson())
+                    .put("conflicts", conflictsJson())
             }
             "reorderRules" -> reply(result) {
                 val ids = call.argument<List<Int>>("ids")!!
@@ -71,7 +99,18 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 } finally {
                     db.endTransaction()
                 }
-                JSONObject().put("rules", rules())
+                JSONObject()
+                    .put("rules", rulesJson())
+                    .put("conflicts", conflictsJson())
+            }
+            "simulateRule" -> reply(result) {
+                RuleEngine.simulate(
+                    context = context,
+                    rawNumber = call.argument<String>("number") ?: "",
+                    attemptOverride = call.argument<Int>("attempt"),
+                    atMs = call.argument<Number>("atMs")?.toLong() ?: System.currentTimeMillis(),
+                    knownOverride = call.argument<Boolean>("known"),
+                )
             }
 
             // ---- templates --------------------------------------------------------
@@ -90,16 +129,18 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 JSONObject().put("templates", templates())
             }
 
-            // ---- history ----------------------------------------------------------
+            // ---- history & callbacks ----------------------------------------------
             "getLog" -> reply(result) {
                 JSONObject().put(
                     "entries",
                     logEntries(
                         limit = call.argument<Int>("limit") ?: 100,
                         offset = call.argument<Int>("offset") ?: 0,
-                        dayStart = call.argument<Long>("dayStart"),
+                        dayStart = call.argument<Number>("dayStart")?.toLong(),
                         statusFilter = call.argument<String>("status"),
                         channelFilter = call.argument<String>("channel"),
+                        search = call.argument<String>("search"),
+                        pendingCallbacksOnly = call.argument<Boolean>("pendingCallbacksOnly") == true,
                     )
                 )
             }
@@ -109,10 +150,22 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 val callId = Db.get(context).readableDatabase.rawQuery(
                     "SELECT missed_call_id FROM outbox WHERE id = ?",
                     arrayOf(outboxId.toString()),
-                ).use { c -> if (c.moveToFirst()) c.getLong(0) else -1L }
+                ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L }
                 if (callId < 0) JSONObject() else logEntry(callId)
             }
-            "retryOutbox" -> reply(result) {
+            "markCallbackDone" -> reply(result) {
+                val callId = call.argument<Int>("id")!!.toLong()
+                val done = if (call.argument<Boolean>("done") == true) 1 else 0
+                Db.get(context).writableDatabase.update(
+                    "missed_calls",
+                    ContentValues().apply { put("callback_done", done) },
+                    "id = ?",
+                    arrayOf(callId.toString()),
+                )
+                JSONObject().put("ok", true)
+            }
+            // Executed off the main thread so WhatsApp retries cannot throw NetworkOnMainThreadException.
+            "retryOutbox" -> replyAsync(result) {
                 Dispatcher.retry(context, call.argument<Int>("outboxId")!!.toLong())
                 JSONObject().put("ok", true)
             }
@@ -127,9 +180,13 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             // ---- number list ------------------------------------------------------
             "getNumberList" -> reply(result) { JSONObject().put("numbers", numberList()) }
             "addNumber" -> reply(result) {
-                val e164 = PhoneNumbers.toE164(
-                    call.argument<String>("number"), Settings.countryCode(context)
-                ) ?: throw IllegalArgumentException("That does not look like a phone number")
+                val parsed = PhoneNumbers.classify(
+                    call.argument<String>("number"), Settings.countryCode(context), context
+                )
+                val e164 = if (parsed.isReplyAllowed) parsed.e164 else null
+                e164 ?: throw IllegalArgumentException(
+                    parsed.blockReason ?: "That does not look like a valid phone number"
+                )
                 Db.get(context).writableDatabase.insertWithOnConflict(
                     "number_list", null,
                     ContentValues().apply {
@@ -147,6 +204,14 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 JSONObject().put("numbers", numberList())
             }
 
+            // ---- backup & diagnostics ---------------------------------------------
+            "exportConfig" -> reply(result) { exportConfig() }
+            "importConfig" -> reply(result) {
+                importConfig(JSONObject(call.argument<String>("json")!!))
+                status()
+            }
+            "exportDiagnostics" -> reply(result) { exportDiagnostics() }
+
             // ---- device setup -----------------------------------------------------
             "getSetupStatus" -> reply(result) {
                 DeviceSetup.status(context).put("vendorSteps", DeviceSetup.vendorSteps(context))
@@ -156,13 +221,16 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 if (activity == null) {
                     result.error("no_activity", "The app window is not available", null)
                 } else {
-                    activity.requestPermissions(
-                        DeviceSetup.RUNTIME_PERMISSIONS.filterNot {
-                            DeviceSetup.isGranted(context, it)
-                        }.toTypedArray(),
-                        MainActivity.PERMISSION_REQUEST_CODE,
-                    )
-                    result.success(JSONObject().put("requested", true).toString())
+                    val missing = DeviceSetup.RUNTIME_PERMISSIONS.filterNot {
+                        DeviceSetup.isGranted(context, it)
+                    }
+                    if (missing.isNotEmpty()) {
+                        activity.requestPermissions(
+                            missing.toTypedArray(),
+                            MainActivity.PERMISSION_REQUEST_CODE,
+                        )
+                    }
+                    result.success(JSONObject().put("requested", missing.isNotEmpty()).toString())
                 }
             }
             "openSystemPage" -> reply(result) {
@@ -173,10 +241,11 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 Db.get(context).setSetting(Settings.SETUP_COMPLETE, "1")
                 WatchdogService.ensureRunning(context)
                 AlarmScheduler.scheduleDailySummary(context)
+                WatchdogService.requestTileRefresh(context)
                 status()
             }
 
-            // ---- SIM / message helpers -------------------------------------------
+            // ---- SIM / message / country helpers ----------------------------------
             "getSims" -> reply(result) {
                 val sims = JSONArray()
                 SmsSender.subscriptions(context).forEach { (id, label) ->
@@ -184,19 +253,42 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 }
                 JSONObject().put("sims", sims)
             }
+            "getCountries" -> reply(result) {
+                val list = JSONArray()
+                PhoneNumbers.supportedCountries().forEach { c ->
+                    list.put(
+                        JSONObject()
+                            .put("iso", c.iso)
+                            .put("code", c.callingCode)
+                            .put("name", c.name)
+                    )
+                }
+                JSONObject()
+                    .put("detected", PhoneNumbers.detectDeviceCountryCode(context))
+                    .put("countries", list)
+            }
             "describeMessage" -> reply(result) {
-                val (chars, parts, unicode) = SmsSender.describe(
-                    context, call.argument<String>("body") ?: ""
-                )
-                JSONObject().put("chars", chars).put("parts", parts).put("unicode", unicode)
+                val raw = call.argument<String>("body") ?: ""
+                val substitute = call.argument<Boolean>("substitute") == true
+                val effective = if (substitute) {
+                    TemplateEngine.render(raw, TemplateEngine.fromSettings(context, "Alex"))
+                } else raw
+                val (chars, parts, unicode) = SmsSender.describe(context, effective)
+                val unknown = TemplateEngine.unknownPlaceholders(raw)
+                JSONObject()
+                    .put("chars", chars)
+                    .put("parts", parts)
+                    .put("unicode", unicode)
+                    .put("preview", effective)
+                    .put("unknownPlaceholders", JSONArray(unknown))
             }
 
-            // ---- bridge -----------------------------------------------------------
+            // ---- preserved excluded WhatsApp bridge surface -----------------------
             "bridgeRegister" -> replyAsync(result) {
                 BridgeClient.registerDevice(
                     context,
                     call.argument<String>("inviteCode")!!.trim(),
-                    call.argument<String>("name") ?: android.os.Build.MODEL,
+                    call.argument<String>("name") ?: Build.MODEL,
                 )
                 status()
             }
@@ -227,9 +319,13 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
 
             "testSend" -> replyAsync(result) {
                 val channel = call.argument<String>("channel")!!
-                val to = PhoneNumbers.toE164(
-                    call.argument<String>("to"), Settings.countryCode(context)
-                ) ?: throw IllegalArgumentException("That does not look like a phone number")
+                val parsed = PhoneNumbers.classify(
+                    call.argument<String>("to"), Settings.countryCode(context), context
+                )
+                val to = if (parsed.isReplyAllowed) parsed.e164 else null
+                to ?: throw IllegalArgumentException(
+                    parsed.blockReason ?: "That does not look like a valid phone number"
+                )
                 val text = call.argument<String>("text") ?: "Test from ReplyX."
                 testSend(channel, to, text)
                 JSONObject().put("ok", true)
@@ -239,72 +335,114 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         }
     }
 
-    // ---- implementations ---------------------------------------------------------
-
     private fun status(): JSONObject {
         val today = Stats.today(context)
-        // Read the version from the package rather than repeating it in Dart, so
-        // "which build is this?" always has one answer.
         val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+        val now = System.currentTimeMillis()
         return JSONObject()
             .put("appVersion", pkg.versionName ?: "?")
             .put("settings", Db.get(context).allSettings())
             .put("today", Stats.asJson(today))
             .put("health", Stats.health(context))
+            .put("resolvedCountryCode", Settings.countryCode(context))
+            .put("pauseUntil", Settings.pauseUntilMs(context, now))
             .put("bridgeLinked", BridgeClient.isLinked(context))
             .put("whatsappInstalled", WhatsAppAutomationService.isWhatsAppInstalled(context))
             .put("accessibilityEnabled", WhatsAppAutomationService.isEnabled(context))
             .put("setupComplete", Settings.bool(context, Settings.SETUP_COMPLETE))
-            .put("recent", logEntries(limit = 5, offset = 0, dayStart = null, statusFilter = null, channelFilter = null))
+            .put("recent", logEntries(limit = 5, offset = 0, dayStart = null, statusFilter = null, channelFilter = null, search = null, pendingCallbacksOnly = false))
     }
 
-    /** Settings that need something to happen beyond writing the row. */
     private fun applySetting(key: String, value: String) {
-        Db.get(context).setSetting(key, value)
+        val db = Db.get(context)
+        db.setSetting(key, value)
         when (key) {
-            Settings.MASTER_ENABLED ->
-                if (value == "1") WatchdogService.ensureRunning(context) else WatchdogService.stop(context)
+            Settings.MASTER_ENABLED -> {
+                if (value == "1") {
+                    db.setSetting(Settings.PAUSE_UNTIL, "0")
+                    WatchdogService.ensureRunning(context)
+                } else {
+                    WatchdogService.stop(context)
+                }
+                WatchdogService.requestTileRefresh(context)
+            }
+
+            Settings.PAUSE_UNTIL -> {
+                WatchdogService.ensureRunning(context)
+                WatchdogService.requestTileRefresh(context)
+            }
 
             Settings.DAILY_SUMMARY_ENABLED, Settings.DAILY_SUMMARY_MINUTE ->
                 AlarmScheduler.scheduleDailySummary(context)
+
+            Settings.HISTORY_RETENTION_DAYS -> {
+                val days = value.toIntOrNull() ?: 0
+                if (days > 0) db.pruneExpiredHistory(days)
+            }
         }
     }
 
-    private fun rules(): JSONArray {
-        val db = Db.get(context).readableDatabase
+    private fun rulesJson(): JSONArray {
         val out = JSONArray()
-        db.rawQuery("SELECT * FROM rules ORDER BY position ASC, id ASC", null).use { c ->
-            while (c.moveToNext()) {
-                val id = c.long("id")
-                val messages = JSONArray()
-                RuleEngine.messagesFor(context, id).forEach { messages.put(it) }
-                out.put(
-                    JSONObject()
-                        .put("id", id)
-                        .put("position", c.int("position"))
-                        .put("enabled", c.bool("enabled"))
-                        .put("name", c.str("name"))
-                        .putOrNull("attemptMin", c.intOrNull("attempt_min"))
-                        .putOrNull("attemptMax", c.intOrNull("attempt_max"))
-                        .putOrNull("timeStart", c.intOrNull("time_start"))
-                        .putOrNull("timeEnd", c.intOrNull("time_end"))
-                        .put("contactFilter", c.str("contact_filter", "any"))
-                        .put("channel", c.str("channel"))
-                        .putOrNull("delaySeconds", c.intOrNull("delay_seconds"))
-                        .put("messages", messages)
-                )
-            }
+        RuleEngine.loadOrderedRules(context, enabledOnly = false).forEach { r ->
+            val messages = JSONArray().apply { r.messages.forEach { put(it) } }
+            val days = r.daysOfWeek?.sorted()?.let { JSONArray(it) }
+            val nums = JSONArray().apply { r.specificNumbers.forEach { put(it) } }
+            out.put(
+                JSONObject()
+                    .put("id", r.id)
+                    .put("position", r.position)
+                    .put("enabled", r.enabled)
+                    .put("name", r.name)
+                    .putOrNull("attemptMin", r.attemptMin)
+                    .putOrNull("attemptMax", r.attemptMax)
+                    .putOrNull("timeStart", r.timeStart)
+                    .putOrNull("timeEnd", r.timeEnd)
+                    .putOrNull("daysOfWeek", days)
+                    .put("allowInQuietHours", r.allowInQuietHours)
+                    .putOrNull("pausedUntil", r.pausedUntil)
+                    .put("specificNumbers", nums)
+                    .put("contactFilter", r.contactFilter)
+                    .put("channel", r.channel)
+                    .putOrNull("delaySeconds", r.delaySeconds)
+                    .put("messages", messages)
+            )
         }
         return out
     }
 
+    private fun conflictsJson(): JSONArray {
+        val warnings = RuleEngine.detectConflicts(RuleEngine.loadOrderedRules(context, enabledOnly = false))
+        return JSONArray(warnings)
+    }
+
     private fun saveRule(json: JSONObject): Long {
         val db = Db.get(context).writableDatabase
+        val cc = Settings.countryCode(context)
+
+        val daysStr = if (json.isNull("daysOfWeek")) null else {
+            val arr = json.optJSONArray("daysOfWeek")
+            if (arr == null || arr.length() == 0) null
+            else (0 until arr.length()).map { arr.getInt(it) }.filter { it in 1..7 }.distinct().sorted().joinToString(",")
+        }
+
+        val numbersStr = if (json.isNull("specificNumbers")) null else {
+            val arr = json.optJSONArray("specificNumbers")
+            if (arr == null || arr.length() == 0) null
+            else (0 until arr.length()).mapNotNull {
+                PhoneNumbers.toReplyE164(arr.optString(it), cc, context)
+            }.distinct().joinToString(",").ifEmpty { null }
+        }
+
         val values = ContentValues().apply {
             put("name", json.optString("name", "Rule"))
             put("enabled", if (json.optBoolean("enabled", true)) 1 else 0)
             put("contact_filter", json.optString("contactFilter", "any"))
             put("channel", json.optString("channel", Db.CHANNEL_SMS))
+            put("allow_in_quiet_hours", if (json.optBoolean("allowInQuietHours", false)) 1 else 0)
+            if (daysStr == null) putNull("days_of_week") else put("days_of_week", daysStr)
+            if (numbersStr == null) putNull("specific_numbers") else put("specific_numbers", numbersStr)
+            if (json.isNull("pausedUntil")) putNull("paused_until") else put("paused_until", json.getLong("pausedUntil"))
             fun optInt(key: String, column: String) {
                 if (json.isNull(key)) putNull(column) else put(column, json.getInt(key))
             }
@@ -389,6 +527,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         dayStart: Long?,
         statusFilter: String?,
         channelFilter: String?,
+        search: String?,
+        pendingCallbacksOnly: Boolean,
     ): JSONArray {
         val where = StringBuilder("1 = 1")
         val args = mutableListOf<String>()
@@ -398,17 +538,35 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             args.add(dayStart.toString())
             args.add((dayStart + 24 * 60 * 60 * 1000L).toString())
         }
+        if (pendingCallbacksOnly) {
+            where.append(" AND mc.callback_done = 0 AND mc.e164 IS NOT NULL")
+        }
         if (!statusFilter.isNullOrBlank() && statusFilter != "all") {
-            where.append(
-                " AND EXISTS (SELECT 1 FROM outbox o WHERE o.missed_call_id = mc.id AND o.status = ?)"
-            )
-            args.add(statusFilter)
+            when (statusFilter) {
+                "cancelled" -> where.append(" AND mc.state IN ('cancelled', 'skipped')")
+                "sent" -> where.append(
+                    " AND EXISTS (SELECT 1 FROM outbox o WHERE o.missed_call_id = mc.id AND o.status IN ('sent', 'delivered', 'partially_sent', 'partially_delivered'))"
+                )
+                else -> {
+                    where.append(
+                        " AND EXISTS (SELECT 1 FROM outbox o WHERE o.missed_call_id = mc.id AND o.status = ?)"
+                    )
+                    args.add(statusFilter)
+                }
+            }
         }
         if (!channelFilter.isNullOrBlank() && channelFilter != "all") {
             where.append(
                 " AND EXISTS (SELECT 1 FROM outbox o WHERE o.missed_call_id = mc.id AND o.channel = ?)"
             )
             args.add(channelFilter)
+        }
+        if (!search.isNullOrBlank()) {
+            val q = "%${search.trim()}%"
+            where.append(
+                " AND (mc.contact_name LIKE ? OR mc.e164 LIKE ? OR mc.number LIKE ? OR mc.rule_name LIKE ?)"
+            )
+            args.add(q); args.add(q); args.add(q); args.add(q)
         }
 
         val out = JSONArray()
@@ -423,21 +581,23 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             ORDER BY mc.occurred_at DESC
             LIMIT ? OFFSET ?
             """.trimIndent(),
-            (args + listOf(limit.toString(), offset.toString())).toTypedArray(),
+            (args + listOf(limit.coerceIn(1, 500).toString(), offset.coerceAtLeast(0).toString())).toTypedArray(),
         ).use { c ->
             while (c.moveToNext()) {
                 out.put(
                     JSONObject()
                         .put("id", c.long("id"))
                         .putOrNull("e164", c.strOrNull("e164"))
-                        .put("display", c.strOrNull("contact_name")
-                            ?: PhoneNumbers.pretty(c.strOrNull("e164")))
+                        .put("display", c.strOrNull("contact_name") ?: PhoneNumbers.pretty(c.strOrNull("e164")))
                         .putOrNull("contactName", c.strOrNull("contact_name"))
                         .put("occurredAt", c.long("occurred_at"))
                         .putOrNull("attemptIndex", c.intOrNull("attempt_index"))
                         .put("state", c.str("state"))
                         .putOrNull("cancelReason", c.strOrNull("cancel_reason"))
                         .putOrNull("ruleName", c.strOrNull("rule_name"))
+                        .putOrNull("callOutcome", c.strOrNull("call_outcome"))
+                        .put("callbackDone", c.bool("callback_done"))
+                        .putOrNull("explanation", c.strOrNull("explanation"))
                         .put("messageCount", c.int("message_count"))
                         .put("failedCount", c.int("failed_count"))
                         .putOrNull("channels", c.strOrNull("channels"))
@@ -456,8 +616,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("id", c.long("id"))
                     .putOrNull("e164", c.strOrNull("e164"))
                     .putOrNull("rawNumber", c.strOrNull("number"))
-                    .put("display", c.strOrNull("contact_name")
-                        ?: PhoneNumbers.pretty(c.strOrNull("e164")))
+                    .put("display", c.strOrNull("contact_name") ?: PhoneNumbers.pretty(c.strOrNull("e164")))
                     .putOrNull("contactName", c.strOrNull("contact_name"))
                     .put("prettyNumber", PhoneNumbers.pretty(c.strOrNull("e164")))
                     .put("occurredAt", c.long("occurred_at"))
@@ -467,6 +626,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .putOrNull("ruleName", c.strOrNull("rule_name"))
                     .putOrNull("ruleId", c.intOrNull("rule_id"))
                     .putOrNull("dispatchedAt", c.longOrNull("dispatched_at"))
+                    .putOrNull("callOutcome", c.strOrNull("call_outcome"))
+                    .put("callbackDone", c.bool("callback_done"))
+                    .putOrNull("explanation", c.strOrNull("explanation"))
             }
 
         val messages = JSONArray()
@@ -485,6 +647,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                         .put("scheduledAt", c.long("scheduled_at"))
                         .putOrNull("sentAt", c.longOrNull("sent_at"))
                         .putOrNull("deliveredAt", c.longOrNull("delivered_at"))
+                        .put("partsTotal", c.int("parts_total", 1))
+                        .put("partsSent", c.int("parts_sent", 0))
+                        .put("partsDelivered", c.int("parts_delivered", 0))
+                        .put("partsFailed", c.int("parts_failed", 0))
                 )
             }
         }
@@ -509,6 +675,141 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         return out
     }
 
+    private fun exportConfig(): JSONObject {
+        val allSettings = Db.get(context).allSettings()
+        val safeSettings = JSONObject()
+        val excluded = setOf(
+            Settings.BRIDGE_TOKEN,
+            Settings.BRIDGE_DEVICE_ID,
+            Settings.BRIDGE_SESSION_ID,
+        )
+        allSettings.keys().forEach { k ->
+            if (k !in excluded) safeSettings.put(k, allSettings.get(k))
+        }
+        return JSONObject()
+            .put("schemaVersion", Db.VERSION)
+            .put("exportedAt", System.currentTimeMillis())
+            .put("settings", safeSettings)
+            .put("rules", rulesJson())
+            .put("templates", templates())
+            .put("numbers", numberList())
+    }
+
+    private fun importConfig(payload: JSONObject) {
+        val settingsObj = payload.optJSONObject("settings")
+        val rulesArr = payload.optJSONArray("rules")
+        val templatesArr = payload.optJSONArray("templates")
+        val numbersArr = payload.optJSONArray("numbers")
+        if (settingsObj == null && rulesArr == null && templatesArr == null && numbersArr == null) {
+            throw IllegalArgumentException("Backup file contains no ReplyX configuration data")
+        }
+
+        val excluded = setOf(
+            Settings.BRIDGE_TOKEN,
+            Settings.BRIDGE_DEVICE_ID,
+            Settings.BRIDGE_SESSION_ID,
+            Settings.SETUP_COMPLETE,
+        )
+
+        val db = Db.get(context).writableDatabase
+        db.beginTransaction()
+        try {
+            settingsObj?.keys()?.forEach { key ->
+                if (key !in excluded) {
+                    db.insertWithOnConflict(
+                        "settings", null,
+                        ContentValues().apply {
+                            put("key", key)
+                            put("value", settingsObj.optString(key, ""))
+                        },
+                        android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE,
+                    )
+                }
+            }
+
+            if (rulesArr != null) {
+                db.delete("rule_messages", null, null)
+                db.delete("rules", null, null)
+                for (i in 0 until rulesArr.length()) {
+                    val obj = rulesArr.getJSONObject(i)
+                    val clone = JSONObject(obj.toString()).apply { remove("id") }
+                    saveRule(clone)
+                }
+            }
+
+            if (templatesArr != null) {
+                db.delete("message_templates", null, null)
+                for (i in 0 until templatesArr.length()) {
+                    val body = templatesArr.getJSONObject(i).optString("body", "").trim()
+                    if (body.isNotEmpty()) {
+                        db.insert("message_templates", null, ContentValues().apply {
+                            put("body", body)
+                            put("created_at", System.currentTimeMillis() + i)
+                        })
+                    }
+                }
+            }
+
+            if (numbersArr != null) {
+                db.delete("number_list", null, null)
+                val cc = Settings.countryCode(context)
+                for (i in 0 until numbersArr.length()) {
+                    val obj = numbersArr.getJSONObject(i)
+                    val e164 = PhoneNumbers.toReplyE164(obj.optString("e164", ""), cc, context) ?: continue
+                    db.insertWithOnConflict(
+                        "number_list", null,
+                        ContentValues().apply {
+                            put("e164", e164)
+                            if (!obj.isNull("note")) put("note", obj.optString("note"))
+                        },
+                        android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE,
+                    )
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+
+        AlarmScheduler.rescheduleAll(context)
+        WatchdogService.ensureRunning(context)
+    }
+
+    /** Produces a PII-redacted diagnostics JSON snapshot for troubleshooting. */
+    private fun exportDiagnostics(): JSONObject {
+        val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+        val recentEvents = JSONArray()
+        Db.get(context).readableDatabase.rawQuery(
+            "SELECT kind, detail, created_at FROM health_events ORDER BY created_at DESC LIMIT 30",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val rawDetail = c.getString(1)
+                val safeDetail = if (rawDetail != null && rawDetail.all { it.isDigit() } && rawDetail.length > 6) {
+                    AppLog.redactNumber(rawDetail)
+                } else rawDetail
+                recentEvents.put(
+                    JSONObject()
+                        .put("kind", c.getString(0))
+                        .putOrNull("detail", safeDetail)
+                        .put("createdAt", c.getLong(2))
+                )
+            }
+        }
+
+        return JSONObject()
+            .put("app", "ReplyX")
+            .put("version", pkg.versionName ?: "?")
+            .put("manufacturer", Build.MANUFACTURER)
+            .put("model", Build.MODEL)
+            .put("android", Build.VERSION.RELEASE)
+            .put("sdkInt", Build.VERSION.SDK_INT)
+            .put("health", Stats.health(context))
+            .put("today", Stats.asJson(Stats.today(context)))
+            .put("ruleCount", RuleEngine.loadOrderedRules(context, enabledOnly = false).size)
+            .put("recentHealthEvents", recentEvents)
+    }
+
     private fun testSend(channel: String, toE164: String, text: String) {
         when (channel) {
             Db.CHANNEL_SMS -> {
@@ -519,6 +820,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                         put("body", text)
                         put("status", Db.STATUS_PENDING)
                         put("scheduled_at", System.currentTimeMillis())
+                        put("attempt_count", 1)
                     })
                 SmsSender.send(context, outboxId, toE164, text)
             }
@@ -546,26 +848,22 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         (activity() ?: context).startActivity(intent)
     }
 
-    // ---- plumbing -----------------------------------------------------------------
-
-    /** Runs on the calling (main) thread; for cheap database work. */
     private fun reply(result: MethodChannel.Result, block: () -> JSONObject) {
         try {
             result.success(block().toString())
         } catch (e: Exception) {
-            Log.w(TAG, "channel call failed", e)
+            AppLog.w(TAG, "channel call failed", e)
             result.error(errorCode(e), e.message ?: e.javaClass.simpleName, null)
         }
     }
 
-    /** Runs off the main thread; for anything that touches the network. */
     private fun replyAsync(result: MethodChannel.Result, block: () -> JSONObject) {
         io.execute {
             try {
                 val value = block().toString()
                 main.post { result.success(value) }
             } catch (e: Exception) {
-                Log.w(TAG, "async channel call failed", e)
+                AppLog.w(TAG, "async channel call failed", e)
                 main.post { result.error(errorCode(e), e.message ?: e.javaClass.simpleName, null) }
             }
         }
