@@ -67,7 +67,8 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
 
   @override
   Widget build(BuildContext context) {
-    final status = AppScope.of(context).status;
+    final app = AppScope.of(context);
+    final status = app.status;
     final colors = AppColors.of(context);
 
     return CupertinoPageScaffold(
@@ -77,9 +78,36 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
         child: status == null
             ? const Center(child: CupertinoActivityIndicator())
             : ListView(
-                children: status.whatsappMode == 'device'
-                    ? _deviceMode(status, colors)
-                    : _bridgeMode(status, colors),
+                children: [
+                  InsetSection(
+                    margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    header: 'Delivery mode',
+                    footer: status.whatsappMode == 'bridge'
+                        ? 'Sends silently in the background via Linked Devices — works even when your phone or WhatsApp is locked.'
+                        : 'Opens WhatsApp on screen and taps Send automatically. Cannot run while the screen or WhatsApp is locked.',
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                        child: BrandSegmentedControl<String>(
+                          groupValue: status.whatsappMode == 'bridge' ? 'bridge' : 'device',
+                          onValueChanged: (value) {
+                            if (value != null && value != status.whatsappMode) {
+                              app.set('whatsapp_mode', value);
+                            }
+                          },
+                          labels: const {
+                            'bridge': 'Background link',
+                            'device': 'On-screen tap',
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (status.whatsappMode == 'bridge')
+                    ..._bridgeMode(status, colors)
+                  else
+                    ..._deviceMode(status, colors),
+                ],
               ),
       ),
     );
@@ -123,19 +151,20 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
   List<Widget> _bridgeMode(AppStatus status, AppColors colors) {
     final registered = status.settings['bridge_token']?.isNotEmpty ?? false;
 
-    if (!registered) return [_inviteStep(colors)];
+    if (!registered) return [_inviteStep(status, colors)];
     if (_sessionState == 'connected') return _connectedStep(status, colors);
     if (_session != null) return [_codeStep(colors)];
     return [_phoneStep(status, colors)];
   }
 
-  Widget _inviteStep(AppColors colors) => Column(
+  Widget _inviteStep(AppStatus status, AppColors colors) => Column(
         children: [
           _hero(
             colors,
-            icon: CupertinoIcons.ticket_fill,
-            title: 'Register this phone',
-            message: 'Enter the invite code from the bridge. It works once.',
+            icon: CupertinoIcons.link,
+            title: 'Link for background replies',
+            message:
+                'Register once, then pair via WhatsApp › Linked devices so messages send silently even when your phone or WhatsApp is locked.',
           ),
           InsetSection(
             children: [
@@ -143,7 +172,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: CupertinoTextField.borderless(
                   controller: _inviteController,
-                  placeholder: 'XXXX-XXXX-XXXX',
+                  placeholder: 'Invite code (XXXX-XXXX-XXXX)',
                   autocorrect: false,
                   textCapitalization: TextCapitalization.characters,
                   padding: const EdgeInsets.symmetric(vertical: 14),
@@ -153,6 +182,12 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
+              ),
+              InsetTile(
+                title: 'Bridge server',
+                value: Uri.tryParse(status.bridgeUrl)?.host ?? status.bridgeUrl,
+                showChevron: true,
+                onTap: () => _editBridgeUrl(status.bridgeUrl),
               ),
             ],
           ),
@@ -172,6 +207,46 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
           ),
         ],
       );
+
+  Future<void> _editBridgeUrl(String current) async {
+    final controller = TextEditingController(text: current);
+    final updated = await showCupertinoDialog<String>(
+      context: context,
+      builder: (dialogContext) => CupertinoAlertDialog(
+        title: const Text('Bridge server URL'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: CupertinoTextField(
+            controller: controller,
+            placeholder: 'https://ctm.ubermensch.cc',
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (updated == null || updated.isEmpty) return;
+    final parsed = Uri.tryParse(updated);
+    if (parsed == null || parsed.scheme != 'https' || parsed.host.isEmpty) {
+      if (mounted) {
+        await showError(context, 'Enter a valid https:// bridge server URL.');
+      }
+      return;
+    }
+    if (mounted) await AppScope.of(context).set('bridge_url', updated);
+  }
 
   Widget _phoneStep(AppStatus status, AppColors colors) => Column(
         children: [
@@ -336,8 +411,9 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
         _hero(
           colors,
           icon: CupertinoIcons.checkmark_seal_fill,
-          title: 'WhatsApp is linked',
-          message: 'Replies will be sent silently by the bridge, even with the phone locked.',
+          title: 'WhatsApp is bonded',
+          message:
+              'Replies send silently in the background without opening WhatsApp — even with the phone or WhatsApp locked.',
           iconColor: colors.success,
         ),
         InsetSection(

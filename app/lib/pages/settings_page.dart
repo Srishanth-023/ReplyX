@@ -303,13 +303,19 @@ class _SettingsPageState extends State<SettingsPage> {
           },
         ),
       InsetTile(
-        title: 'WhatsApp (this phone)',
-        subtitle: status.whatsappInstalled
-            ? (status.accessibilityEnabled
-                  ? 'Ready to send from your WhatsApp'
-                  : 'Tap to enable Accessibility access')
-            : 'WhatsApp is not installed',
-        value: status.accessibilityEnabled ? 'Ready' : 'Setup',
+        title: 'WhatsApp delivery',
+        subtitle: status.whatsappMode == 'bridge'
+            ? (status.bridgeLinked
+                  ? 'Background link active (works when locked)'
+                  : 'Tap to pair for silent background sending')
+            : (status.whatsappInstalled
+                  ? (status.accessibilityEnabled
+                        ? 'On-screen tap ready (needs phone unlocked)'
+                        : 'Tap to configure Background link or Accessibility')
+                  : 'WhatsApp is not installed'),
+        value: status.whatsappMode == 'bridge'
+            ? (status.bridgeLinked ? 'Linked' : 'Pair')
+            : (status.accessibilityEnabled ? 'Ready' : 'Setup'),
         showChevron: true,
         onTap: () => Navigator.of(
           context,
@@ -977,16 +983,22 @@ class _SettingsPageState extends State<SettingsPage> {
                         Navigator.of(sheetContext).pop();
                       }
                       if (mounted) {
+                        final isBridge =
+                            AppScope.of(context).status?.whatsappMode == 'bridge';
                         await showAppDialog<void>(
                           context: context,
                           title: channel == 'whatsapp'
-                              ? 'WhatsApp test launched'
+                              ? (isBridge
+                                    ? 'Test WhatsApp sent'
+                                    : 'WhatsApp test launched')
                               : 'Test SMS submitted',
                           content: Padding(
                             padding: const EdgeInsets.only(top: 8),
                             child: Text(
                               channel == 'whatsapp'
-                                  ? 'Opened WhatsApp on this phone to send the message.'
+                                  ? (isBridge
+                                        ? 'Sent silently via your linked WhatsApp session.'
+                                        : 'Opened WhatsApp on this phone to send the message.')
                                   : 'SMS handed to your carrier. Delivery confirmation depends on your mobile network.',
                             ),
                           ),

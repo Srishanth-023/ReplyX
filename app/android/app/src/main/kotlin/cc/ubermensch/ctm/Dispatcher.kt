@@ -215,12 +215,7 @@ object Dispatcher {
                 }
 
                 Db.CHANNEL_WHATSAPP -> {
-                    val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_DEVICE)
-                    if (mode == Settings.WA_MODE_BRIDGE && BridgeClient.isLinked(context)) {
-                        BridgeClient.sendWhatsApp(context, toE164, body)
-                    } else {
-                        WhatsAppAutomationService.send(context, toE164, body)
-                    }
+                    sendWhatsAppChannel(context, toE164, body)
                     markSent(context, outboxId)
                 }
             }
@@ -246,6 +241,21 @@ object Dispatcher {
                     append(reason)
                 },
             )
+        }
+    }
+
+    /** Routes WhatsApp through the linked background bridge or on-device Accessibility without cross-fallback. */
+    internal fun sendWhatsAppChannel(context: Context, toE164: String, body: String) {
+        val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_DEVICE)
+        if (mode == Settings.WA_MODE_BRIDGE) {
+            if (!BridgeClient.isLinked(context)) {
+                throw IllegalStateException(
+                    "WhatsApp is not linked — open ReplyX › WhatsApp delivery to pair this phone"
+                )
+            }
+            BridgeClient.sendWhatsApp(context, toE164, body)
+        } else {
+            WhatsAppAutomationService.send(context, toE164, body)
         }
     }
 
@@ -309,12 +319,7 @@ object Dispatcher {
                     SmsSender.send(context, outboxId, row.toE164, row.body, incomingSubId)
                 }
                 else -> {
-                    val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_DEVICE)
-                    if (mode == Settings.WA_MODE_BRIDGE && BridgeClient.isLinked(context)) {
-                        BridgeClient.sendWhatsApp(context, row.toE164, row.body)
-                    } else {
-                        WhatsAppAutomationService.send(context, row.toE164, row.body)
-                    }
+                    sendWhatsAppChannel(context, row.toE164, row.body)
                     markSent(context, outboxId)
                 }
             }

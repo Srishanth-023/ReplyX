@@ -4,6 +4,7 @@ import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'whatsapp_link_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({
@@ -210,39 +211,64 @@ class _HomePageState extends State<HomePage> {
     final usesWhatsApp =
         status.defaultChannel != 'sms' ||
         rules.any((r) => r.enabled && r.channel != 'sms');
-    if (usesWhatsApp && status.whatsappMode == 'device') {
-      if (!status.whatsappInstalled) {
+    if (usesWhatsApp) {
+      if (status.whatsappMode == 'bridge' && !status.bridgeLinked) {
         return InsetSection(
           children: [
             InsetTile(
-              title: 'WhatsApp not installed',
-              subtitle: 'Install WhatsApp on this phone or switch channel to SMS',
+              title: 'Link WhatsApp for background replies',
+              subtitle:
+                  'Pair your WhatsApp once so replies send silently even when locked',
               leading: GlyphBadge(
-                icon: CupertinoIcons.chat_bubble,
+                icon: CupertinoIcons.link,
                 color: colors.warning,
               ),
               showChevron: true,
-              onTap: () => widget.onOpenTab(2),
+              onTap: () => Navigator.of(context).push(
+                CupertinoPageRoute<void>(builder: (_) => const WhatsAppLinkPage()),
+              ),
             ),
           ],
         );
       }
-      if (!status.accessibilityEnabled) {
-        return InsetSection(
-          children: [
-            InsetTile(
-              title: 'Enable WhatsApp access',
-              subtitle:
-                  'Allow ReplyX in Accessibility to send from your WhatsApp',
-              leading: GlyphBadge(
-                icon: CupertinoIcons.chat_bubble,
-                color: colors.warning,
+      if (status.whatsappMode == 'device') {
+        if (!status.whatsappInstalled) {
+          return InsetSection(
+            children: [
+              InsetTile(
+                title: 'WhatsApp not installed',
+                subtitle: 'Install WhatsApp on this phone or switch channel to SMS',
+                leading: GlyphBadge(
+                  icon: CupertinoIcons.chat_bubble,
+                  color: colors.warning,
+                ),
+                showChevron: true,
+                onTap: () => widget.onOpenTab(2),
               ),
-              showChevron: true,
-              onTap: () => Native.openSystemPage('accessibility'),
-            ),
-          ],
-        );
+            ],
+          );
+        }
+        if (!status.accessibilityEnabled) {
+          return InsetSection(
+            children: [
+              InsetTile(
+                title: 'Finish WhatsApp setup',
+                subtitle:
+                    'Enable Accessibility (unlocked) or switch to Background link (works locked)',
+                leading: GlyphBadge(
+                  icon: CupertinoIcons.chat_bubble,
+                  color: colors.warning,
+                ),
+                showChevron: true,
+                onTap: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(
+                    builder: (_) => const WhatsAppLinkPage(),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
       }
     }
     if (status.legacyCountryWarning) {

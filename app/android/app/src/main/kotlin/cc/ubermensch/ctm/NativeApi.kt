@@ -935,12 +935,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 SmsSender.send(context, outboxId, toE164, text)
             }
             else -> {
-                val mode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_DEVICE)
-                if (mode == Settings.WA_MODE_BRIDGE && BridgeClient.isLinked(context)) {
-                    BridgeClient.sendWhatsApp(context, toE164, text)
-                } else {
-                    WhatsAppAutomationService.send(context, toE164, text)
-                }
+                Dispatcher.sendWhatsAppChannel(context, toE164, text)
             }
         }
     }
