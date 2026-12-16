@@ -5,7 +5,6 @@ import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// ReplyX Home: 1-tap master toggle, timed SMS schedules, default SMS, and today's activity.
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.onOpenTab});
 
@@ -35,7 +34,6 @@ class _HomePageState extends State<HomePage> {
           (r) => r!.isActiveAt(now),
           orElse: () => null,
         );
-    final customUntimedCount = rules.where((r) => !r.isTimeRule && r.enabled).length;
 
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
@@ -47,10 +45,11 @@ class _HomePageState extends State<HomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _masterCard(context, status, activeTimeRule),
-                if (!status.health.looksHealthy) _healthWarning(context, status),
-                _timedSmsSection(context, app, colors, timeRules, now),
-                _defaultSmsSection(context, app, status, colors, activeTimeRule, customUntimedCount),
+                _autoReply(context, status, activeTimeRule),
+                if (!status.health.looksHealthy) _healthWarning(context),
+                _defaultReply(context, app, status),
+                _schedules(context, app, timeRules, now),
+                _templates(context, app, status),
                 const SizedBox(height: 32),
               ],
             ),
@@ -60,36 +59,34 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  // ---- master status -----------------------------------------------------------------
-
-  Widget _masterCard(BuildContext context, AppStatus status, Rule? activeTimeRule) {
-    final colors = AppColors.of(context);
+  Widget _autoReply(BuildContext context, AppStatus status, Rule? activeRule) {
     final on = status.masterEnabled;
-
-    final subtitle = !on
-        ? 'Turn on to auto-reply to missed calls'
-        : activeTimeRule != null
-            ? 'Active schedule (${When.minuteOfDay(activeTimeRule.timeStart!)}–${When.minuteOfDay(activeTimeRule.timeEnd!)}) · ${When.duration(status.delaySeconds)}'
-            : status.delaySeconds <= 0
-                ? 'Sending SMS immediately on missed call'
-                : 'Sending SMS ${When.duration(status.delaySeconds)} after a missed call';
+    final String subtitle;
+    if (!on) {
+      subtitle = 'Off';
+    } else if (activeRule != null) {
+      final start = When.minuteOfDay(activeRule.timeStart!);
+      final end = When.minuteOfDay(activeRule.timeEnd!);
+      subtitle = 'Schedule active · $start–$end';
+    } else {
+      final delay = status.delaySeconds;
+      subtitle = delay == 0 ? 'Replies immediately' : 'Waits ${When.duration(delay)} before replying';
+    }
 
     return InsetSection(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       children: [
         InsetTile(
-          title: on ? 'Auto-reply active' : 'Paused',
+          title: 'Auto-reply',
           subtitle: subtitle,
-          leading: StatusDot(
-            color: on ? colors.success : colors.tertiaryLabel,
-            pulsing: on,
-            size: 10,
-          ),
           trailing: _togglingMaster
               ? const CupertinoActivityIndicator(radius: 9)
-              : BrandSwitch(
-                  value: on,
-                  onChanged: (value) => _toggleMaster(context, value),
+              : Semantics(
+                  label: 'Auto-reply',
+                  child: BrandSwitch(
+                    value: on,
+                    onChanged: (value) => _toggleMaster(context, value),
+                  ),
                 ),
         ),
       ],
@@ -107,17 +104,14 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  // ---- health warning ----------------------------------------------------------------
-
-  Widget _healthWarning(BuildContext context, AppStatus status) {
+  Widget _healthWarning(BuildContext context) {
     final colors = AppColors.of(context);
     return InsetSection(
-      header: 'Attention',
       children: [
         InsetTile(
-          title: 'Background service blocked (${status.health.startRefusals}×)',
-          subtitle: 'Tap to review battery & autostart settings',
-          leading: GlyphBadge(icon: CupertinoIcons.exclamationmark, color: colors.warning),
+          title: 'Background access blocked',
+          subtitle: 'Review permissions and battery settings',
+          leading: GlyphBadge(icon: CupertinoIcons.exclamationmark_triangle, color: colors.warning),
           showChevron: true,
           onTap: () => widget.onOpenTab(2),
         ),
@@ -125,128 +119,37 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  // ---- timed SMS schedules -----------------------------------------------------------
-
-  Widget _timedSmsSection(
+  Widget _schedules(
     BuildContext context,
     AppController app,
-    AppColors colors,
-    List<Rule> timeRules,
+    List<Rule> rules,
     DateTime now,
   ) {
     return InsetSection(
-      header: 'Timed SMS',
-      headerTrailing: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _openTimeSheet(context, app, null),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(CupertinoIcons.add, size: 15, color: colors.tint),
-              const SizedBox(width: 4),
-              Text(
-                'Schedule',
-                style: AppText.footnote.copyWith(
-                  color: colors.tint,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      footer: timeRules.isEmpty
-          ? 'Send a different SMS during specific hours (e.g. work, meetings, or sleep).'
-          : 'During a scheduled time window, its SMS overrides the default message.',
+      header: 'Schedules',
       children: [
-        if (timeRules.isEmpty)
+        for (final rule in rules)
           InsetTile(
-            title: 'Add a time-period SMS',
-            subtitle: 'Set start time, end time, and custom message',
-            leading: const GlyphBadge(icon: CupertinoIcons.clock),
-            showChevron: true,
-            onTap: () => _openTimeSheet(context, app, null),
-          )
-        else
-          for (final rule in timeRules) _timeRuleTile(context, app, colors, rule, now),
-      ],
-    );
-  }
-
-  Widget _timeRuleTile(
-    BuildContext context,
-    AppController app,
-    AppColors colors,
-    Rule rule,
-    DateTime now,
-  ) {
-    final activeNow = rule.isActiveAt(now);
-    final window = '${When.minuteOfDay(rule.timeStart!)} – ${When.minuteOfDay(rule.timeEnd!)}';
-    final msg = rule.messages.isEmpty ? 'No message' : rule.messages.first;
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _openTimeSheet(context, app, rule),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        window,
-                        style: AppText.headline.copyWith(
-                          color: rule.enabled ? colors.label : colors.secondaryLabel,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      if (activeNow) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: colors.tint,
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: Text(
-                            'NOW',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.6,
-                              color: colors.onTint,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    msg,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.footnote.copyWith(
-                      color: rule.enabled ? colors.secondaryLabel : colors.tertiaryLabel,
-                    ),
-                  ),
-                ],
+            title: '${When.minuteOfDay(rule.timeStart!)}–${When.minuteOfDay(rule.timeEnd!)}',
+            subtitle: [
+              if (rule.isActiveAt(now)) 'Active now',
+              if (rule.messages.isNotEmpty) rule.messages.first,
+            ].join(' · '),
+            trailing: Semantics(
+              label: rule.name,
+              child: BrandSwitch(
+                value: rule.enabled,
+                onChanged: (enabled) => _toggleRule(app, rule, enabled),
               ),
             ),
-            const SizedBox(width: 12),
-            BrandSwitch(
-              value: rule.enabled,
-              onChanged: (v) => _toggleRule(app, rule, v),
-            ),
-          ],
+            onTap: () => _openTimeSheet(context, app, rule),
+          ),
+        InsetTile(
+          title: 'Add schedule',
+          leading: const GlyphBadge(icon: CupertinoIcons.add),
+          onTap: () => _openTimeSheet(context, app, null),
         ),
-      ),
+      ],
     );
   }
 
@@ -268,183 +171,64 @@ class _HomePageState extends State<HomePage> {
     if (changed == true) await app.refreshRules();
   }
 
-  // ---- default SMS & 1-click templates ----------------------------------------------
-
-  Widget _defaultSmsSection(
-    BuildContext context,
-    AppController app,
-    AppStatus status,
-    AppColors colors,
-    Rule? activeTimeRule,
-    int customUntimedCount,
-  ) {
-    final msg = status.defaultSmsMessage.trim();
-    final enabled = status.defaultSmsEnabled;
-    final templates = app.templates;
-    final usingDefaultNow = enabled && activeTimeRule == null && customUntimedCount == 0;
-
-    final footer = !enabled
-        ? 'Default SMS is off — only scheduled or custom rules will reply.'
-        : customUntimedCount > 0
-            ? 'Used when no scheduled or custom rule ($customUntimedCount in Settings) matches.'
-            : activeTimeRule != null
-                ? 'Paused while ${When.minuteOfDay(activeTimeRule.timeStart!)}–${When.minuteOfDay(activeTimeRule.timeEnd!)} schedule is active.'
-                : 'Tap any saved template below to set it in one click, or tap the message to customize.';
-
+  Widget _defaultReply(BuildContext context, AppController app, AppStatus status) {
+    final message = status.defaultSmsMessage.trim();
     return InsetSection(
-      header: 'Default SMS',
-      headerTrailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (usingDefaultNow) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: colors.fill,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: colors.border, width: 0.8),
-              ),
-              child: Text(
-                'ACTIVE',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.6,
-                  color: colors.secondaryLabel,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-          ],
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _openTemplateSheet(context, app, null),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(CupertinoIcons.add, size: 15, color: colors.tint),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Template',
-                    style: AppText.footnote.copyWith(
-                      color: colors.tint,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-      footer: footer,
+      header: 'Default reply',
+      footer: 'Used when no schedule or custom rule matches.',
       children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _openDefaultSheet(context, app, msg),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        msg.isEmpty ? 'Tap to write a custom default SMS' : msg,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.body.copyWith(
-                          fontWeight: FontWeight.w500,
-                          color: !enabled
-                              ? colors.tertiaryLabel
-                              : msg.isEmpty
-                                  ? colors.secondaryLabel
-                                  : colors.label,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        'Tap to customize',
-                        style: AppText.caption.copyWith(color: colors.secondaryLabel),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                BrandSwitch(
-                  value: enabled,
-                  onChanged: (v) => app.set('default_sms_enabled', v ? '1' : '0'),
-                ),
-              ],
+        InsetTile(
+          title: 'Send default reply',
+          trailing: Semantics(
+            label: 'Send default reply',
+            child: BrandSwitch(
+              value: status.defaultSmsEnabled,
+              onChanged: (value) => app.set('default_sms_enabled', value ? '1' : '0'),
             ),
           ),
         ),
-        for (final template in templates)
-          _templateRow(context, app, colors, template, enabled && template.body.trim() == msg),
+        InsetTile(
+          title: message.isEmpty ? 'Write a reply' : message,
+          maxTitleLines: 3,
+          leading: const GlyphBadge(icon: CupertinoIcons.pencil),
+          onTap: () => _openDefaultSheet(context, app, message),
+        ),
       ],
     );
   }
 
-  Widget _templateRow(
-    BuildContext context,
-    AppController app,
-    AppColors colors,
-    MessageTemplate template,
-    bool isSelected,
-  ) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _applyTemplate(app, template),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 11, 10, 11),
-        child: Row(
-          children: [
-            Container(
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isSelected ? colors.tint : colors.tertiaryLabel,
-                  width: isSelected ? 1.8 : 1.3,
-                ),
-              ),
-              alignment: Alignment.center,
-              child: isSelected
-                  ? Container(
-                      width: 9,
-                      height: 9,
-                      decoration: BoxDecoration(
-                        color: colors.tint,
-                        shape: BoxShape.circle,
-                      ),
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                template.body,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.subhead.copyWith(
-                  color: isSelected ? colors.label : colors.secondaryLabel,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                ),
-              ),
-            ),
-            CupertinoButton(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              minimumSize: Size.zero,
+  Widget _templates(BuildContext context, AppController app, AppStatus status) {
+    final message = status.defaultSmsMessage.trim();
+    final colors = AppColors.of(context);
+
+    return InsetSection(
+      header: 'Templates',
+      footer: app.templates.isEmpty ? null : 'Select a template to use it as your default reply.',
+      children: [
+        for (final template in app.templates)
+          InsetTile(
+            title: template.body,
+            leading: status.defaultSmsEnabled && template.body.trim() == message
+                ? const GlyphBadge(icon: CupertinoIcons.check_mark)
+                : const SizedBox(width: 24),
+            trailing: CupertinoButton(
+              padding: EdgeInsets.zero,
               onPressed: () => _openTemplateSheet(context, app, template),
-              child: Icon(CupertinoIcons.pencil, size: 17, color: colors.tertiaryLabel),
+              child: Icon(
+                CupertinoIcons.pencil,
+                color: colors.secondaryLabel,
+                size: 18,
+                semanticLabel: 'Edit template',
+              ),
             ),
-          ],
+            onTap: () => _applyTemplate(app, template),
+          ),
+        InsetTile(
+          title: 'Add template',
+          leading: const GlyphBadge(icon: CupertinoIcons.add),
+          onTap: () => _openTemplateSheet(context, app, null),
         ),
-      ),
+      ],
     );
   }
 
@@ -554,90 +338,81 @@ class _DefaultMessageSheetState extends State<_DefaultMessageSheet> {
     final colors = AppColors.of(context);
     final shape = _shape;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.background,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-        border: Border(top: BorderSide(color: colors.border, width: 0.8)),
-      ),
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FormSheet(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Default SMS', style: AppText.headline.copyWith(color: colors.label)),
-                  CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text('Cancel',
-                        style: AppText.subhead.copyWith(color: colors.secondaryLabel)),
-                  ),
-                ],
+              Flexible(
+                child: Text('Default reply', style: AppText.headline.copyWith(color: colors.label)),
               ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.border, width: 0.8),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CupertinoTextField.borderless(
-                      controller: _controller,
-                      autofocus: true,
-                      maxLines: 5,
-                      minLines: 3,
-                      placeholder: 'What should missed callers receive by SMS?',
-                      placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
-                      style: AppText.body.copyWith(color: colors.label),
-                      padding: EdgeInsets.zero,
-                    ),
-                    if (shape != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        '${shape.chars}/${shape.perPart} · ${shape.parts} '
-                        '${shape.parts == 1 ? 'SMS part' : 'SMS parts'}'
-                        '${shape.unicode ? ' · unicode' : ''}',
-                        style: AppText.caption.copyWith(
-                          color: shape.parts > 1 ? colors.warning : colors.secondaryLabel,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              PrimaryButton(
-                label: 'Save & use now',
-                busy: _saving,
-                onPressed: () => _save(alsoSaveTemplate: false),
-              ),
-              const SizedBox(height: 6),
               CupertinoButton(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                onPressed: _saving ? null : () => _save(alsoSaveTemplate: true),
-                child: Text(
-                  'Use & save to templates',
-                  style: AppText.subhead.copyWith(
-                    color: colors.secondaryLabel,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text('Cancel',
+                    style: AppText.subhead.copyWith(color: colors.secondaryLabel)),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.border, width: 0.8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CupertinoTextField.borderless(
+                  controller: _controller,
+                  autofocus: true,
+                  maxLines: 5,
+                  minLines: 3,
+                  placeholder: 'What should missed callers receive by SMS?',
+                  placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
+                  style: AppText.body.copyWith(color: colors.label),
+                  padding: EdgeInsets.zero,
+                ),
+                if (shape != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '${shape.chars}/${shape.perPart} · ${shape.parts} '
+                    '${shape.parts == 1 ? 'SMS part' : 'SMS parts'}'
+                    '${shape.unicode ? ' · unicode' : ''}',
+                    style: AppText.caption.copyWith(
+                      color: shape.parts > 1 ? colors.warning : colors.secondaryLabel,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          PrimaryButton(
+            label: 'Save & use now',
+            busy: _saving,
+            onPressed: () => _save(alsoSaveTemplate: false),
+          ),
+          const SizedBox(height: 6),
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: _saving ? null : () => _save(alsoSaveTemplate: true),
+            child: Text(
+              'Use & save to templates',
+              style: AppText.subhead.copyWith(
+                color: colors.secondaryLabel,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -734,105 +509,96 @@ class _TemplateSheetState extends State<_TemplateSheet> {
     final colors = AppColors.of(context);
     final shape = _shape;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.background,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-        border: Border(top: BorderSide(color: colors.border, width: 0.8)),
-      ),
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FormSheet(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    _isNew ? 'New default template' : 'Edit template',
-                    style: AppText.headline.copyWith(color: colors.label),
-                  ),
-                  CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text('Cancel',
-                        style: AppText.subhead.copyWith(color: colors.secondaryLabel)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.border, width: 0.8),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CupertinoTextField.borderless(
-                      controller: _controller,
-                      autofocus: true,
-                      maxLines: 5,
-                      minLines: 3,
-                      placeholder: 'Write a message you can reuse anytime',
-                      placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
-                      style: AppText.body.copyWith(color: colors.label),
-                      padding: EdgeInsets.zero,
-                    ),
-                    if (shape != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        '${shape.chars}/${shape.perPart} · ${shape.parts} '
-                        '${shape.parts == 1 ? 'SMS part' : 'SMS parts'}'
-                        '${shape.unicode ? ' · unicode' : ''}',
-                        style: AppText.caption.copyWith(
-                          color: shape.parts > 1 ? colors.warning : colors.secondaryLabel,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              PrimaryButton(
-                label: 'Save & set as default',
-                busy: _saving,
-                onPressed: () => _save(setAsDefault: true),
-              ),
-              const SizedBox(height: 6),
-              CupertinoButton(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                onPressed: _saving ? null : () => _save(setAsDefault: false),
+              Flexible(
                 child: Text(
-                  'Save template only',
-                  style: AppText.subhead.copyWith(
-                    color: colors.secondaryLabel,
-                    fontWeight: FontWeight.w500,
-                  ),
+                  _isNew ? 'New template' : 'Edit template',
+                  style: AppText.headline.copyWith(color: colors.label),
                 ),
               ),
-              if (!_isNew)
-                CupertinoButton(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  onPressed: _saving ? null : _delete,
-                  child: Text(
-                    'Delete template',
-                    style: AppText.subhead.copyWith(
-                      color: colors.danger,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text('Cancel',
+                    style: AppText.subhead.copyWith(color: colors.secondaryLabel)),
+              ),
             ],
           ),
-        ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.border, width: 0.8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CupertinoTextField.borderless(
+                  controller: _controller,
+                  autofocus: true,
+                  maxLines: 5,
+                  minLines: 3,
+                  placeholder: 'Write a message you can reuse anytime',
+                  placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
+                  style: AppText.body.copyWith(color: colors.label),
+                  padding: EdgeInsets.zero,
+                ),
+                if (shape != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '${shape.chars}/${shape.perPart} · ${shape.parts} '
+                    '${shape.parts == 1 ? 'SMS part' : 'SMS parts'}'
+                    '${shape.unicode ? ' · unicode' : ''}',
+                    style: AppText.caption.copyWith(
+                      color: shape.parts > 1 ? colors.warning : colors.secondaryLabel,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          PrimaryButton(
+            label: 'Save & set as default',
+            busy: _saving,
+            onPressed: () => _save(setAsDefault: true),
+          ),
+          const SizedBox(height: 6),
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: _saving ? null : () => _save(setAsDefault: false),
+            child: Text(
+              'Save template only',
+              style: AppText.subhead.copyWith(
+                color: colors.secondaryLabel,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          if (!_isNew)
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              onPressed: _saving ? null : _delete,
+              child: Text(
+                'Delete template',
+                style: AppText.subhead.copyWith(
+                  color: colors.danger,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -916,7 +682,9 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(title, style: AppText.headline.copyWith(color: colors.label)),
+                    Flexible(
+                      child: Text(title, style: AppText.headline.copyWith(color: colors.label)),
+                    ),
                     CupertinoButton(
                       padding: EdgeInsets.zero,
                       onPressed: () => Navigator.of(ctx).pop(),
@@ -1012,136 +780,127 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
     final shape = _shape;
     final wrapsMidnight = _startMinute > _endMinute;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.background,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-        border: Border(top: BorderSide(color: colors.border, width: 0.8)),
-      ),
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FormSheet(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    _isNew ? 'Schedule SMS' : 'Edit schedule',
-                    style: AppText.headline.copyWith(color: colors.label),
-                  ),
-                  CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: Text('Cancel',
-                        style: AppText.subhead.copyWith(color: colors.secondaryLabel)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _timePill(
-                      colors: colors,
-                      label: 'FROM',
-                      value: When.minuteOfDay(_startMinute),
-                      onTap: () => _pickExactTime(
-                        title: 'Start time',
-                        currentMinute: _startMinute,
-                        onPicked: (m) => setState(() => _startMinute = m),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Icon(CupertinoIcons.arrow_right, size: 16, color: colors.secondaryLabel),
-                  ),
-                  Expanded(
-                    child: _timePill(
-                      colors: colors,
-                      label: 'TO',
-                      value: When.minuteOfDay(_endMinute),
-                      onTap: () => _pickExactTime(
-                        title: 'End time',
-                        currentMinute: _endMinute,
-                        onPicked: (m) => setState(() => _endMinute = m),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (wrapsMidnight)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6, left: 2),
-                  child: Text(
-                    'Runs overnight past midnight',
-                    style: AppText.caption.copyWith(color: colors.secondaryLabel),
-                  ),
-                ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.border, width: 0.8),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CupertinoTextField.borderless(
-                      controller: _messageController,
-                      autofocus: _isNew,
-                      maxLines: 4,
-                      minLines: 3,
-                      placeholder: 'Custom SMS message for this time period',
-                      placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
-                      style: AppText.body.copyWith(color: colors.label),
-                      padding: EdgeInsets.zero,
-                    ),
-                    if (shape != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        '${shape.chars}/${shape.perPart} · ${shape.parts} '
-                        '${shape.parts == 1 ? 'SMS part' : 'SMS parts'}'
-                        '${shape.unicode ? ' · unicode' : ''}',
-                        style: AppText.caption.copyWith(
-                          color: shape.parts > 1 ? colors.warning : colors.secondaryLabel,
-                        ),
-                      ),
-                    ],
-                  ],
+              Flexible(
+                child: Text(
+                  _isNew ? 'Schedule SMS' : 'Edit schedule',
+                  style: AppText.headline.copyWith(color: colors.label),
                 ),
               ),
-              const SizedBox(height: 14),
-              PrimaryButton(
-                label: _isNew ? 'Save schedule' : 'Update schedule',
-                busy: _saving,
-                onPressed: _save,
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text('Cancel',
+                    style: AppText.subhead.copyWith(color: colors.secondaryLabel)),
               ),
-              if (!_isNew) ...[
-                const SizedBox(height: 8),
-                CupertinoButton(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  onPressed: _saving ? null : _delete,
-                  child: Text(
-                    'Delete schedule',
-                    style: AppText.subhead.copyWith(
-                      color: colors.danger,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
-        ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _timePill(
+                  colors: colors,
+                  label: 'FROM',
+                  value: When.minuteOfDay(_startMinute),
+                  onTap: () => _pickExactTime(
+                    title: 'Start time',
+                    currentMinute: _startMinute,
+                    onPicked: (m) => setState(() => _startMinute = m),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Icon(CupertinoIcons.arrow_right, size: 16, color: colors.secondaryLabel),
+              ),
+              Expanded(
+                child: _timePill(
+                  colors: colors,
+                  label: 'TO',
+                  value: When.minuteOfDay(_endMinute),
+                  onTap: () => _pickExactTime(
+                    title: 'End time',
+                    currentMinute: _endMinute,
+                    onPicked: (m) => setState(() => _endMinute = m),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (wrapsMidnight)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 2),
+              child: Text(
+                'Runs overnight past midnight',
+                style: AppText.caption.copyWith(color: colors.secondaryLabel),
+              ),
+            ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.border, width: 0.8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CupertinoTextField.borderless(
+                  controller: _messageController,
+                  autofocus: _isNew,
+                  maxLines: 4,
+                  minLines: 3,
+                  placeholder: 'Custom SMS message for this time period',
+                  placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
+                  style: AppText.body.copyWith(color: colors.label),
+                  padding: EdgeInsets.zero,
+                ),
+                if (shape != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '${shape.chars}/${shape.perPart} · ${shape.parts} '
+                    '${shape.parts == 1 ? 'SMS part' : 'SMS parts'}'
+                    '${shape.unicode ? ' · unicode' : ''}',
+                    style: AppText.caption.copyWith(
+                      color: shape.parts > 1 ? colors.warning : colors.secondaryLabel,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          PrimaryButton(
+            label: _isNew ? 'Save schedule' : 'Update schedule',
+            busy: _saving,
+            onPressed: _save,
+          ),
+          if (!_isNew) ...[
+            const SizedBox(height: 8),
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              onPressed: _saving ? null : _delete,
+              child: Text(
+                'Delete schedule',
+                style: AppText.subhead.copyWith(
+                  color: colors.danger,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

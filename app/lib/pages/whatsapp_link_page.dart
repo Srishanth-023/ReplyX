@@ -229,30 +229,34 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
           message: null,
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: code == null
               ? const Padding(
                   padding: EdgeInsets.symmetric(vertical: 22),
                   child: CupertinoActivityIndicator(),
                 )
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+              : Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
                     for (final char in code.split(''))
                       Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        width: 34,
-                        height: 46,
-                        alignment: Alignment.center,
+                        constraints: const BoxConstraints(minWidth: 34, minHeight: 46),
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                         decoration: BoxDecoration(
                           color: colors.fill,
                           borderRadius: BorderRadius.circular(9),
                         ),
-                        child: Text(
-                          char,
-                          style: AppText.title.copyWith(
-                            color: colors.label,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        child: Center(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: Text(
+                            char,
+                            style: AppText.title.copyWith(
+                              color: colors.label,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
                           ),
                         ),
                       ),

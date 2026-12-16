@@ -145,6 +145,10 @@ class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
             title: 'ReplyX',
             debugShowCheckedModeBanner: false,
             theme: theme,
+            builder: (context, child) => ColoredBox(
+              color: theme.scaffoldBackgroundColor,
+              child: SafeArea(top: false, bottom: false, child: child!),
+            ),
             home: Builder(
               builder: (context) {
                 if (_controller.loading) {
@@ -278,7 +282,7 @@ class _RootTabsState extends State<_RootTabs> {
     return CupertinoTabScaffold(
       controller: _tabController,
       tabBar: CupertinoTabBar(
-        backgroundColor: colors.background.withValues(alpha: 0.94),
+        backgroundColor: colors.background,
         activeColor: colors.tint,
         inactiveColor: colors.tertiaryLabel,
         border: Border(top: BorderSide(color: colors.border, width: 0.8)),

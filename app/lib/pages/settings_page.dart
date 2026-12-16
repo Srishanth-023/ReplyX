@@ -50,7 +50,6 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _appearance(app, status, colors),
                 _timing(app, status, colors),
                 _advancedRules(colors),
                 _quietHours(app, status, colors),
@@ -59,6 +58,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 _filters(status, colors),
                 _phoneSetup(status, colors),
                 _testSection(colors),
+                _appearance(app, status),
                 _about(status, colors),
                 const SizedBox(height: 32),
               ],
@@ -71,9 +71,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // ---- appearance ------------------------------------------------------------------
 
-  Widget _appearance(AppController app, AppStatus status, AppColors colors) => InsetSection(
+  Widget _appearance(AppController app, AppStatus status) => InsetSection(
         header: 'Appearance',
-        margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -91,8 +90,6 @@ class _SettingsPageState extends State<SettingsPage> {
       );
 
   Widget _advancedRules(AppColors colors) => InsetSection(
-        header: 'Rules',
-        footer: 'Optional attempt-count or contact-specific rules. Timed SMS and Default SMS on Home work automatically.',
         children: [
           InsetTile(
             title: 'Advanced rules',
@@ -109,8 +106,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _timing(AppController app, AppStatus status, AppColors colors) => InsetSection(
         header: 'Timing',
-        footer: 'The wait gives you a chance to call back first. If you do, the reply is '
-            'cancelled automatically.',
+        footer: 'Calling back before the wait ends cancels the reply.',
         children: [
           InsetTile(
             title: 'Wait before replying',
@@ -137,7 +133,6 @@ class _SettingsPageState extends State<SettingsPage> {
             value: status.dedupeMinutes == 0
                 ? 'Off'
                 : '${status.dedupeMinutes} min',
-            subtitle: 'Stops a second reply if they call again straight away',
             leading: GlyphBadge(icon: CupertinoIcons.arrow_2_squarepath, color: colors.tint),
             showChevron: true,
             onTap: () => _pickFromList(
@@ -158,7 +153,7 @@ class _SettingsPageState extends State<SettingsPage> {
         footer: status.quietEnabled
             ? 'Nothing is sent between ${When.minuteOfDay(status.quietStart)} and '
                 '${When.minuteOfDay(status.quietEnd)}.'
-            : 'Replies go out at any hour.',
+            : null,
         children: [
           InsetTile(
             title: 'Stay silent overnight',
@@ -195,10 +190,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _dailySummary(AppController app, AppStatus status, AppColors colors) => InsetSection(
         header: 'Daily summary',
-        footer: status.dailySummaryEnabled
-            ? 'One notification at ${When.minuteOfDay(status.dailySummaryMinute)} with the '
-                'day\'s activity. Tapping it opens the log for that day. Quiet days are skipped.'
-            : 'No end-of-day notification.',
+        footer: status.dailySummaryEnabled ? 'Only sent on days with activity.' : null,
         children: [
           InsetTile(
             title: 'Send a daily summary',
@@ -231,7 +223,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return InsetSection(
       header: 'SIM',
-      footer: 'Which line text replies are sent from.',
       children: [
         InsetTile(
           title: 'Send texts from',
@@ -279,18 +270,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _phoneSetup(AppStatus status, AppColors colors) => InsetSection(
         header: 'Phone',
-        footer: status.health.looksHealthy
-            ? 'Seen ${status.health.ringsSeen} rings and fired '
-                '${status.health.alarmsFired} reply alarms in the last 24 hours.'
-            : 'Android blocked the background service '
-                '${status.health.startRefusals} time(s) recently — worth re-checking.',
         children: [
           InsetTile(
             title: 'Permissions & background access',
-            subtitle: status.health.looksHealthy ? 'Everything looks healthy' : 'Needs attention',
+            subtitle: status.health.looksHealthy ? null : 'Background access blocked',
             leading: GlyphBadge(
               icon: CupertinoIcons.checkmark_shield_fill,
-              color: status.health.looksHealthy ? colors.success : colors.warning,
+              color: status.health.looksHealthy ? null : colors.warning,
             ),
             showChevron: true,
             onTap: () => Navigator.of(context).push(
@@ -305,9 +291,8 @@ class _SettingsPageState extends State<SettingsPage> {
   // ---- test -------------------------------------------------------------------------------
 
   Widget _testSection(AppColors colors) => InsetSection(
-        header: 'Try it',
-        footer: 'Sends a real message right now, so you can confirm delivery works before '
-            'you rely on it.',
+        header: 'Test delivery',
+        footer: 'Uses your SIM to send an SMS immediately.',
         children: [
           InsetTile(
             title: 'Send a test message',
@@ -329,94 +314,83 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, setSheetState) {
           final colors = AppColors.of(sheetContext);
-          return Container(
-            decoration: BoxDecoration(
-              color: colors.background,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-              border: Border(top: BorderSide(color: colors.border, width: 0.8)),
-            ),
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
-            ),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 14),
-                  Text('Send a test SMS',
-                      style: AppText.headline.copyWith(color: colors.label)),
-                  InsetSection(
-                    margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: CupertinoTextField.borderless(
-                          controller: numberController,
-                          placeholder: 'Phone number',
-                          placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
-                          style: AppText.body.copyWith(color: colors.label),
-                          keyboardType: TextInputType.phone,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
+          return FormSheet(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 14),
+                Text('Send a test SMS',
+                    style: AppText.headline.copyWith(color: colors.label)),
+                InsetSection(
+                  margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: CupertinoTextField.borderless(
+                        controller: numberController,
+                        placeholder: 'Phone number',
+                        placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
+                        style: AppText.body.copyWith(color: colors.label),
+                        keyboardType: TextInputType.phone,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: CupertinoTextField.borderless(
-                          controller: textController,
-                          placeholder: 'Message',
-                          placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
-                          style: AppText.body.copyWith(color: colors.label),
-                          maxLines: 3,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
-                    child: PrimaryButton(
-                      label: 'Send now',
-                      busy: sending,
-                      onPressed: () async {
-                        setSheetState(() => sending = true);
-                        try {
-                          await Native.testSend(
-                            channel: 'sms',
-                            to: numberController.text,
-                            text: textController.text,
-                          );
-                          if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-                          if (mounted) {
-                            await showCupertinoDialog<void>(
-                              context: context,
-                              builder: (c) => CupertinoAlertDialog(
-                                title: const Text('Sent'),
-                                content: const Padding(
-                                  padding: EdgeInsets.only(top: 8),
-                                  child: Text('Check the other phone.'),
-                                ),
-                                actions: [
-                                  CupertinoDialogAction(
-                                    isDefaultAction: true,
-                                    onPressed: () => Navigator.of(c).pop(),
-                                    child: const Text('OK'),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }
-                        } catch (e) {
-                          setSheetState(() => sending = false);
-                          if (sheetContext.mounted) {
-                            await showError(sheetContext, e, title: 'Could not send');
-                          }
-                        }
-                      },
                     ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: CupertinoTextField.borderless(
+                        controller: textController,
+                        placeholder: 'Message',
+                        placeholderStyle: AppText.body.copyWith(color: colors.tertiaryLabel),
+                        style: AppText.body.copyWith(color: colors.label),
+                        maxLines: 3,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+                  child: PrimaryButton(
+                    label: 'Send now',
+                    busy: sending,
+                    onPressed: () async {
+                      setSheetState(() => sending = true);
+                      try {
+                        await Native.testSend(
+                          channel: 'sms',
+                          to: numberController.text,
+                          text: textController.text,
+                        );
+                        if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                        if (mounted) {
+                          await showCupertinoDialog<void>(
+                            context: context,
+                            builder: (c) => CupertinoAlertDialog(
+                              title: const Text('Sent'),
+                              content: const Padding(
+                                padding: EdgeInsets.only(top: 8),
+                                child: Text('Check the other phone.'),
+                              ),
+                              actions: [
+                                CupertinoDialogAction(
+                                  isDefaultAction: true,
+                                  onPressed: () => Navigator.of(c).pop(),
+                                  child: const Text('OK'),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setSheetState(() => sending = false);
+                        if (sheetContext.mounted) {
+                          await showError(sheetContext, e, title: 'Could not send');
+                        }
+                      }
+                    },
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           );
         },

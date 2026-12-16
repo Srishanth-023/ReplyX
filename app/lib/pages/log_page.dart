@@ -95,35 +95,40 @@ class _LogPageState extends State<LogPage> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 14),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                StatTile(
-                  value: today.missed,
-                  label: 'missed',
-                  onTap: () {
-                    setState(() => _filter = 'all');
-                    _load();
-                  },
+                Expanded(
+                  child: StatTile(
+                    value: today.missed,
+                    label: 'missed',
+                    onTap: () {
+                      setState(() => _filter = 'all');
+                      _load();
+                    },
+                  ),
                 ),
                 Container(width: 0.8, height: 30, color: colors.separator),
-                StatTile(
-                  value: today.sent,
-                  label: 'sent',
-                  color: today.sent > 0 ? colors.success : null,
-                  onTap: () {
-                    setState(() => _filter = 'sent');
-                    _load();
-                  },
+                Expanded(
+                  child: StatTile(
+                    value: today.sent,
+                    label: 'sent',
+                    color: today.sent > 0 ? colors.success : null,
+                    onTap: () {
+                      setState(() => _filter = 'sent');
+                      _load();
+                    },
+                  ),
                 ),
                 Container(width: 0.8, height: 30, color: colors.separator),
-                StatTile(
-                  value: today.failed,
-                  label: 'failed',
-                  color: today.failed > 0 ? colors.danger : null,
-                  onTap: () {
-                    setState(() => _filter = 'failed');
-                    _load();
-                  },
+                Expanded(
+                  child: StatTile(
+                    value: today.failed,
+                    label: 'failed',
+                    color: today.failed > 0 ? colors.danger : null,
+                    onTap: () {
+                      setState(() => _filter = 'failed');
+                      _load();
+                    },
+                  ),
                 ),
               ],
             ),

@@ -1,7 +1,6 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 
-/// ReplyX visual system: obsidian black (#02030A) as the primary canvas with
-/// crisp white (#F0F1F4) for foreground typography, controls, and primary actions.
 class AppColors {
   const AppColors({
     required this.background,
@@ -37,25 +36,25 @@ class AppColors {
   final Color danger;
   final Color fill;
 
-  static const Color obsidian = Color(0xFF02030A);
-  static const Color cloud = Color(0xFFF0F1F4);
+  static const Color obsidian = Color(0xFF111111);
+  static const Color cloud = Color(0xFFF2F2F2);
 
   static const AppColors dark = AppColors(
-    background: obsidian,
-    card: Color(0xFF0A0C15),
-    cardPressed: Color(0xFF141726),
-    border: Color(0xFF1A1E2E),
+    background: Color(0xFF000000),
+    card: Color(0xFF101010),
+    cardPressed: Color(0xFF1A1A1A),
+    border: Color(0xFF2A2A2A),
     label: cloud,
-    secondaryLabel: Color(0xFF8C92A4),
-    tertiaryLabel: Color(0xFF4D5366),
-    separator: Color(0xFF1A1E2E),
+    secondaryLabel: Color(0xFFAAAAAA),
+    tertiaryLabel: Color(0xFF858585),
+    separator: Color(0xFF2A2A2A),
     tint: cloud,
     onTint: obsidian,
-    switchOffTrack: Color(0xFF1C2030),
+    switchOffTrack: Color(0xFF3B3B3B),
     success: Color(0xFF32D74B),
     warning: Color(0xFFFFB020),
     danger: Color(0xFFFF453A),
-    fill: Color(0xFF131624),
+    fill: Color(0xFF1A1A1A),
   );
 
   static const AppColors light = AppColors(
@@ -82,20 +81,19 @@ class AppColors {
 
 class AppText {
   static const TextStyle largeTitle =
-      TextStyle(fontSize: 32, fontWeight: FontWeight.w700, letterSpacing: -0.7, height: 1.1);
+      TextStyle(fontSize: 32, fontWeight: FontWeight.w700, height: 1.1);
   static const TextStyle title =
-      TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.4);
+      TextStyle(fontSize: 22, fontWeight: FontWeight.w600);
   static const TextStyle headline =
-      TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2);
-  static const TextStyle body = TextStyle(fontSize: 16, letterSpacing: -0.15, height: 1.38);
-  static const TextStyle callout = TextStyle(fontSize: 15, letterSpacing: -0.15);
-  static const TextStyle subhead = TextStyle(fontSize: 14.5, letterSpacing: -0.1);
+      TextStyle(fontSize: 17, fontWeight: FontWeight.w600);
+  static const TextStyle body = TextStyle(fontSize: 16, height: 1.38);
+  static const TextStyle callout = TextStyle(fontSize: 15);
+  static const TextStyle subhead = TextStyle(fontSize: 14);
   static const TextStyle footnote = TextStyle(fontSize: 13, height: 1.35);
   static const TextStyle caption = TextStyle(fontSize: 12);
   static const TextStyle sectionHeader = TextStyle(
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: FontWeight.w600,
-    letterSpacing: 0.7,
   );
 }
 
@@ -107,19 +105,33 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
     _ => platformBrightness,
   };
   final colors = brightness == Brightness.dark ? AppColors.dark : AppColors.light;
+  final textTheme = CupertinoTextThemeData(primaryColor: colors.tint);
+  final systemFont = switch (defaultTargetPlatform) {
+    TargetPlatform.android => 'Roboto',
+    TargetPlatform.iOS || TargetPlatform.macOS => textTheme.textStyle.fontFamily,
+    _ => null,
+  };
+  final body = AppText.body.copyWith(color: colors.label, fontFamily: systemFont);
 
   return CupertinoThemeData(
     brightness: brightness,
     primaryColor: colors.tint,
     primaryContrastingColor: colors.onTint,
     scaffoldBackgroundColor: colors.background,
-    barBackgroundColor: colors.background.withValues(alpha: 0.94),
-    textTheme: CupertinoTextThemeData(
-      primaryColor: colors.tint,
-      textStyle: AppText.body.copyWith(color: colors.label),
-      navTitleTextStyle: AppText.headline.copyWith(color: colors.label),
-      navLargeTitleTextStyle: AppText.largeTitle.copyWith(color: colors.label),
-      actionTextStyle: AppText.body.copyWith(color: colors.tint, fontWeight: FontWeight.w600),
+    barBackgroundColor: colors.background,
+    textTheme: textTheme.copyWith(
+      textStyle: body,
+      navTitleTextStyle: AppText.headline.copyWith(color: colors.label, fontFamily: systemFont),
+      navLargeTitleTextStyle: AppText.largeTitle.copyWith(
+        color: colors.label,
+        fontFamily: systemFont,
+      ),
+      actionTextStyle: body.copyWith(color: colors.tint, fontWeight: FontWeight.w600),
+      actionSmallTextStyle: textTheme.actionSmallTextStyle.copyWith(fontFamily: systemFont),
+      navActionTextStyle: textTheme.navActionTextStyle.copyWith(fontFamily: systemFont),
+      tabLabelTextStyle: textTheme.tabLabelTextStyle.copyWith(fontFamily: systemFont),
+      pickerTextStyle: textTheme.pickerTextStyle.copyWith(fontFamily: systemFont),
+      dateTimePickerTextStyle: textTheme.dateTimePickerTextStyle.copyWith(fontFamily: systemFont),
     ),
   );
 }

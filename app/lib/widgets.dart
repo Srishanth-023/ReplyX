@@ -3,20 +3,18 @@ import 'package:flutter/services.dart';
 
 import 'theme.dart';
 
-/// A clean, high-contrast grouped section with crisp hairline borders.
+/// Rows grouped under an optional heading and separated by dividers.
 class InsetSection extends StatelessWidget {
   const InsetSection({
     super.key,
     required this.children,
     this.header,
-    this.headerTrailing,
     this.footer,
-    this.margin = const EdgeInsets.fromLTRB(16, 20, 16, 0),
+    this.margin = const EdgeInsets.fromLTRB(20, 24, 20, 0),
   });
 
   final List<Widget> children;
   final String? header;
-  final Widget? headerTrailing;
   final String? footer;
   final EdgeInsets margin;
 
@@ -40,34 +38,23 @@ class InsetSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (header != null || headerTrailing != null)
+          if (header != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-              child: Row(
-                children: [
-                  if (header != null)
-                    Expanded(
-                      child: Text(
-                        header!.toUpperCase(),
-                        style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
-                      ),
-                    ),
-                  ?headerTrailing,
-                ],
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                header!,
+                style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
               ),
             ),
-          Container(
+          DecoratedBox(
             decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.border, width: 0.8),
+              border: Border(top: BorderSide(color: colors.separator, width: 0.8)),
             ),
-            clipBehavior: Clip.antiAlias,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
           ),
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 7, 4, 0),
+              padding: const EdgeInsets.only(top: 8),
               child: Text(
                 footer!,
                 style: AppText.footnote.copyWith(color: colors.secondaryLabel),
@@ -121,8 +108,9 @@ class _InsetTileState extends State<InsetTile> {
     final interactive = widget.onTap != null;
 
     final content = Container(
-      color: _pressed ? colors.cardPressed : colors.card,
-      padding: EdgeInsets.symmetric(horizontal: 16, vertical: widget.dense ? 10 : 13),
+      color: _pressed ? colors.cardPressed : null,
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: EdgeInsets.symmetric(horizontal: 2, vertical: widget.dense ? 8 : 11),
       child: Row(
         children: [
           if (widget.leading != null) ...[
@@ -130,6 +118,7 @@ class _InsetTileState extends State<InsetTile> {
             const SizedBox(width: 12),
           ],
           Expanded(
+            flex: 2,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -155,11 +144,14 @@ class _InsetTileState extends State<InsetTile> {
             ),
           ),
           if (widget.value != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Text(
-                widget.value!,
-                style: AppText.subhead.copyWith(color: colors.secondaryLabel),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(
+                  widget.value!,
+                  textAlign: TextAlign.end,
+                  style: AppText.subhead.copyWith(color: colors.secondaryLabel),
+                ),
               ),
             ),
           if (widget.trailing != null)
@@ -186,7 +178,6 @@ class _InsetTileState extends State<InsetTile> {
   }
 }
 
-/// High-contrast monochrome switch: #F0F1F4 track with #02030A thumb when ON (dark mode).
 class BrandSwitch extends StatelessWidget {
   const BrandSwitch({
     super.key,
@@ -321,11 +312,12 @@ class StatTile extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Column(
           children: [
             Text(
               '$value',
+              textAlign: TextAlign.center,
               style: AppText.largeTitle.copyWith(
                 color: color ?? colors.label,
                 fontSize: 26,
@@ -333,7 +325,11 @@ class StatTile extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 2),
-            Text(label, style: AppText.caption.copyWith(color: colors.secondaryLabel)),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: AppText.caption.copyWith(color: colors.secondaryLabel),
+            ),
           ],
         ),
       ),
@@ -341,13 +337,13 @@ class StatTile extends StatelessWidget {
   }
 }
 
-/// Monochrome icon tile container — clean, restrained, no rainbow clutter.
+/// Leading icon with a fixed width across rows.
 class GlyphBadge extends StatelessWidget {
   const GlyphBadge({
     super.key,
     required this.icon,
     this.color,
-    this.size = 28,
+    this.size = 24,
   });
 
   final IconData icon;
@@ -357,28 +353,18 @@ class GlyphBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final isSemantic = color != null && color != colors.tint && color != colors.label;
-    return Container(
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: isSemantic ? color!.withValues(alpha: 0.16) : colors.fill,
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(
-          color: isSemantic ? color!.withValues(alpha: 0.35) : colors.border,
-          width: 0.8,
-        ),
-      ),
       child: Icon(
         icon,
-        size: size * 0.56,
-        color: isSemantic ? color : colors.label,
+        size: size * 0.8,
+        color: color == null || color == colors.tint ? colors.secondaryLabel : color,
       ),
     );
   }
 }
 
-/// High-contrast primary button (#F0F1F4 with #02030A label in dark mode).
 class PrimaryButton extends StatelessWidget {
   const PrimaryButton({
     super.key,
@@ -417,6 +403,34 @@ class PrimaryButton extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+      ),
+    );
+  }
+}
+
+class FormSheet extends StatelessWidget {
+  const FormSheet({super.key, this.padding = EdgeInsets.zero, required this.child});
+
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return SafeArea(
+      bottom: false,
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: colors.background,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+          border: Border(top: BorderSide(color: colors.border, width: 0.8)),
+        ),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(padding: padding, child: child),
+        ),
       ),
     );
   }
