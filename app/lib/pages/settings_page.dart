@@ -51,19 +51,13 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _timing(app, status, colors),
-                _advancedRules(app, status, colors),
-                _templatesAndSafety(app, status, colors),
-                _quietHours(app, status, colors),
-                _dailySummary(app, status, colors),
-                _regionAndSim(app, status, colors),
-                _filters(status, colors),
-                _phoneSetup(status, colors),
-                _privacyAndBackup(app, status, colors),
-                _testSection(colors),
-                _appearance(app, status),
-                _about(status, colors),
-                const SizedBox(height: 32),
+                _automationAndRules(app, status, colors),
+                _schedulesAndMessages(app, status),
+                _callsAndFiltering(app, status, colors),
+                _safeguardsAndPrivacy(app, status),
+                _backupAndDiagnostics(colors),
+                _systemAndAppearance(app, status, colors),
+                const SizedBox(height: AppSpace.lg),
               ],
             ),
           ),
@@ -72,34 +66,92 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _appearance(AppController app, AppStatus status) => InsetSection(
-    header: 'Appearance',
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: BrandSegmentedControl<String>(
-          groupValue: status.theme,
-          onValueChanged: (v) => v == null ? null : app.set('theme', v),
-          labels: const {'dark': 'Dark', 'light': 'Light', 'system': 'System'},
-        ),
-      ),
-    ],
-  );
-
-  Widget _advancedRules(
+  Widget _automationAndRules(
     AppController app,
     AppStatus status,
     AppColors colors,
   ) => InsetSection(
-    header: 'Rules',
+    header: 'Automation & Rules',
+    margin: const EdgeInsetsDirectional.fromSTEB(
+      AppSpace.page,
+      AppSpace.sm,
+      AppSpace.page,
+      0,
+    ),
+    footer: 'Calling the person back before a delayed reply sends cancels it.',
     children: [
       InsetTile(
         title: 'Advanced rules',
-        subtitle: 'Order, conditions, schedules & simulator',
+        subtitle: 'Conditions, custom schedules, and rule simulator',
         leading: const GlyphBadge(icon: CupertinoIcons.slider_horizontal_3),
         showChevron: true,
         onTap: () => Navigator.of(context).push(
           CupertinoPageRoute<void>(builder: (_) => const ConfigurationPage()),
+        ),
+      ),
+      InsetTile(
+        title: 'Wait before replying',
+        value: When.duration(status.delaySeconds),
+        showChevron: true,
+        onTap: () => _pickAndSave<int>(
+          title: 'Wait before replying',
+          options: const [0, 30, 60, 120, 300, 600],
+          labels: const [
+            'Immediate',
+            '30 seconds',
+            '1 minute',
+            '2 minutes',
+            '5 minutes',
+            '10 minutes',
+          ],
+          current: status.delaySeconds,
+          onPicked: (v) => app.set('default_delay_seconds', '$v'),
+        ),
+      ),
+      InsetTile(
+        title: 'Ignore repeats within',
+        value: status.dedupeMinutes == 0
+            ? 'Off'
+            : '${status.dedupeMinutes} min',
+        showChevron: true,
+        onTap: () => _pickAndSave<int>(
+          title: 'Ignore repeats within',
+          options: const [0, 5, 10, 30, 60],
+          labels: const [
+            'Off',
+            '5 minutes',
+            '10 minutes',
+            '30 minutes',
+            '1 hour',
+          ],
+          current: status.dedupeMinutes,
+          onPicked: (v) => app.set('dedupe_minutes', '$v'),
+        ),
+      ),
+      InsetTile(
+        title: 'Count attempts since',
+        value: switch (status.counterResetMode) {
+          '6h' => '6 hours',
+          '12h' => '12 hours',
+          '24h' => '24 hours',
+          '7d' => '7 days',
+          'never' => 'Never',
+          _ => 'Last answered call',
+        },
+        showChevron: true,
+        onTap: () => _pickAndSave<String>(
+          title: 'Reset attempt counter',
+          options: const ['answered', '6h', '12h', '24h', '7d', 'never'],
+          labels: const [
+            'Last answered call',
+            '6 hours',
+            '12 hours',
+            '24 hours',
+            '7 days',
+            'Never',
+          ],
+          current: status.counterResetMode,
+          onPicked: (v) => app.set('counter_reset_mode', v),
         ),
       ),
       InsetTile(
@@ -108,7 +160,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ? 'Manual order'
             : 'Timed rules first',
         showChevron: true,
-        onTap: () => _pickFromList<String>(
+        onTap: () => _pickAndSave<String>(
           title: 'Rule priority',
           options: const ['timed_first', 'manual_order'],
           labels: const ['Timed rules first', 'Manual order'],
@@ -116,136 +168,95 @@ class _SettingsPageState extends State<SettingsPage> {
           onPicked: (v) => app.set('rule_priority_mode', v),
         ),
       ),
+      InsetTile(
+        title: 'Reply to rejected calls',
+        subtitle: 'Declined calls stay silent when off',
+        trailing: BrandSwitch(
+          value: status.replyOnRejected,
+          onChanged: (v) => app.set('reply_on_rejected', v ? '1' : '0'),
+        ),
+      ),
+      InsetTile(
+        title: 'Expire pending replies after',
+        value: status.replyExpiryMinutes == 0
+            ? 'Never'
+            : '${status.replyExpiryMinutes} min',
+        showChevron: true,
+        onTap: () => _pickAndSave<int>(
+          title: 'Reply expiration',
+          options: const [15, 30, 60, 120, 0],
+          labels: const [
+            '15 minutes',
+            '30 minutes',
+            '1 hour',
+            '2 hours',
+            'Never',
+          ],
+          current: status.replyExpiryMinutes,
+          onPicked: (v) => app.set('reply_expiry_minutes', '$v'),
+        ),
+      ),
     ],
   );
 
-  Widget _timing(AppController app, AppStatus status, AppColors colors) =>
-      InsetSection(
-        header: 'Timing & Calls',
-        footer: 'Calling back before the wait ends cancels the reply.',
-        children: [
-          InsetTile(
-            title: 'Wait before replying',
-            value: When.duration(status.delaySeconds),
-            leading: GlyphBadge(icon: CupertinoIcons.timer, color: colors.tint),
-            showChevron: true,
-            onTap: () => _pickFromList(
-              title: 'Wait before replying',
-              options: const [0, 30, 60, 120, 300, 600],
-              labels: const [
-                'Immediate',
-                '30 seconds',
-                '1 minute',
-                '2 minutes',
-                '5 minutes',
-                '10 minutes',
-              ],
-              current: status.delaySeconds,
-              onPicked: (v) => app.set('default_delay_seconds', '$v'),
-            ),
-          ),
-          InsetTile(
-            title: 'Ignore repeats within',
-            value: status.dedupeMinutes == 0
-                ? 'Off'
-                : '${status.dedupeMinutes} min',
-            leading: GlyphBadge(
-              icon: CupertinoIcons.arrow_2_squarepath,
-              color: colors.tint,
-            ),
-            showChevron: true,
-            onTap: () => _pickFromList(
-              title: 'Ignore repeats within',
-              options: const [0, 5, 10, 30, 60],
-              labels: const [
-                'Off',
-                '5 minutes',
-                '10 minutes',
-                '30 minutes',
-                '1 hour',
-              ],
-              current: status.dedupeMinutes,
-              onPicked: (v) => app.set('dedupe_minutes', '$v'),
-            ),
-          ),
-          InsetTile(
-            title: 'Count attempts since',
-            value: switch (status.counterResetMode) {
-              '6h' => '6 hours',
-              '12h' => '12 hours',
-              '24h' => '24 hours',
-              '7d' => '7 days',
-              'never' => 'Never',
-              _ => 'When we talk',
-            },
-            showChevron: true,
-            onTap: () => _pickFromList<String>(
-              title: 'Reset attempt counter',
-              options: const ['answered', '6h', '12h', '24h', '7d', 'never'],
-              labels: const [
-                'When we talk',
-                '6 hours',
-                '12 hours',
-                '24 hours',
-                '7 days',
-                'Never',
-              ],
-              current: status.counterResetMode,
-              onPicked: (v) => app.set('counter_reset_mode', v),
-            ),
-          ),
-          InsetTile(
-            title: 'Reply to rejected calls',
-            subtitle: 'Off by default so declined calls stay silent',
-            trailing: BrandSwitch(
-              value: status.replyOnRejected,
-              onChanged: (v) => app.set('reply_on_rejected', v ? '1' : '0'),
-            ),
-          ),
-          InsetTile(
-            title: 'Expire pending replies after',
-            value: status.replyExpiryMinutes == 0
-                ? 'Never'
-                : '${status.replyExpiryMinutes} min',
-            showChevron: true,
-            onTap: () => _pickFromList<int>(
-              title: 'Reply expiration',
-              options: const [15, 30, 60, 120, 0],
-              labels: const [
-                '15 minutes',
-                '30 minutes',
-                '1 hour',
-                '2 hours',
-                'Never',
-              ],
-              current: status.replyExpiryMinutes,
-              onPicked: (v) => app.set('reply_expiry_minutes', '$v'),
-            ),
-          ),
-        ],
-      );
-
-  Widget _templatesAndSafety(
+  Widget _schedulesAndMessages(
     AppController app,
     AppStatus status,
-    AppColors colors,
   ) => InsetSection(
-    header: 'Templates & Safety Limits',
-    footer:
-        'Daily limits protect against auto-reply loops and unexpected carrier charges.',
+    header: 'Schedules & Messages',
+    footer: status.quietEnabled
+        ? 'Regular replies stay silent between ${When.minuteOfDay(status.quietStart)} and ${When.minuteOfDay(status.quietEnd)}.'
+        : null,
     children: [
       InsetTile(
-        title: 'Availability reason ({reason})',
+        title: 'Stay silent overnight',
+        trailing: BrandSwitch(
+          value: status.quietEnabled,
+          onChanged: (v) => app.set('quiet_enabled', v ? '1' : '0'),
+        ),
+      ),
+      if (status.quietEnabled) ...[
+        InsetTile(
+          title: 'Quiet hours start',
+          value: When.minuteOfDay(status.quietStart),
+          showChevron: true,
+          onTap: () async {
+            final m = await showTimeWheelPicker(
+              context: context,
+              title: 'Quiet hours start',
+              currentMinute: status.quietStart,
+            );
+            if (m != null) await app.set('quiet_start', '$m');
+          },
+        ),
+        InsetTile(
+          title: 'Quiet hours end',
+          value: When.minuteOfDay(status.quietEnd),
+          showChevron: true,
+          onTap: () async {
+            final m = await showTimeWheelPicker(
+              context: context,
+              title: 'Quiet hours end',
+              currentMinute: status.quietEnd,
+            );
+            if (m != null) await app.set('quiet_end', '$m');
+          },
+        ),
+      ],
+      InsetTile(
+        title: 'Availability reason',
+        subtitle: 'Substituted for {reason} placeholder',
         value: status.availabilityReason,
         showChevron: true,
         onTap: () => _editReason(app, status.availabilityReason),
       ),
       InsetTile(
-        title: 'Callback ETA ({callback_time})',
+        title: 'Callback estimate',
+        subtitle: 'Substituted for {callback_time} placeholder',
         value: '${status.callbackEtaMinutes} min',
         showChevron: true,
-        onTap: () => _pickFromList<int>(
-          title: 'Callback ETA',
+        onTap: () => _pickAndSave<int>(
+          title: 'Callback estimate',
           options: const [5, 10, 15, 30, 60],
           labels: const [
             '5 minutes',
@@ -259,12 +270,111 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
       InsetTile(
+        title: 'Daily activity summary',
+        subtitle: status.dailySummaryEnabled
+            ? 'Sent only on days with missed calls'
+            : null,
+        trailing: BrandSwitch(
+          value: status.dailySummaryEnabled,
+          onChanged: (v) => app.set('daily_summary_enabled', v ? '1' : '0'),
+        ),
+      ),
+      if (status.dailySummaryEnabled)
+        InsetTile(
+          title: 'Summary time',
+          value: When.minuteOfDay(status.dailySummaryMinute),
+          showChevron: true,
+          onTap: () async {
+            final m = await showTimeWheelPicker(
+              context: context,
+              title: 'Summary time',
+              currentMinute: status.dailySummaryMinute,
+            );
+            if (m != null) await app.set('daily_summary_minute', '$m');
+          },
+        ),
+    ],
+  );
+
+  Widget _callsAndFiltering(
+    AppController app,
+    AppStatus status,
+    AppColors colors,
+  ) {
+    final currentSimLabel = switch (status.simSubscriptionId) {
+      -2 => 'Match incoming SIM',
+      -1 => 'Default',
+      _ =>
+        _sims
+            .firstWhere(
+              (s) => s.id == status.simSubscriptionId,
+              orElse: () => const SimCard(id: -1, label: 'Default'),
+            )
+            .label,
+    };
+
+    final countryValue = status.countryCodeSetting == 'auto'
+        ? 'Auto (+${status.resolvedCountryCode})'
+        : '+${status.countryCodeSetting}';
+
+    final listLabel = switch (status.listMode) {
+      'blocklist' => 'Blocklist',
+      'allowlist' => 'Allowlist only',
+      _ => 'Off',
+    };
+
+    return InsetSection(
+      header: 'Calls & Filtering',
+      children: [
+        InsetTile(
+          title: 'Default country code',
+          value: countryValue,
+          showChevron: true,
+          onTap: () => _pickCountry(app, status.countryCodeSetting),
+        ),
+        if (_sims.length > 1)
+          InsetTile(
+            title: 'Send SMS from',
+            value: currentSimLabel,
+            showChevron: true,
+            onTap: () => _pickAndSave<int>(
+              title: 'Send SMS from',
+              options: [-2, -1, ..._sims.map((s) => s.id)],
+              labels: [
+                'Match incoming SIM',
+                'Default',
+                ..._sims.map((s) => s.label),
+              ],
+              current: status.simSubscriptionId,
+              onPicked: (v) => app.set('sim_subscription_id', '$v'),
+            ),
+          ),
+        InsetTile(
+          title: 'Number filter list',
+          value: listLabel,
+          showChevron: true,
+          onTap: () => Navigator.of(
+            context,
+          ).push(CupertinoPageRoute<void>(builder: (_) => const NumbersPage())),
+        ),
+      ],
+    );
+  }
+
+  Widget _safeguardsAndPrivacy(
+    AppController app,
+    AppStatus status,
+  ) => InsetSection(
+    header: 'Safeguards & Privacy',
+    footer: 'Daily limits prevent reply loops and unexpected carrier charges.',
+    children: [
+      InsetTile(
         title: 'Max replies / caller / day',
         value: status.maxRepliesPerNumberDay == 0
             ? 'Unlimited'
             : '${status.maxRepliesPerNumberDay}',
         showChevron: true,
-        onTap: () => _pickFromList<int>(
+        onTap: () => _pickAndSave<int>(
           title: 'Per-caller daily limit',
           options: const [3, 5, 10, 20, 0],
           labels: const ['3', '5', '10', '20', 'Unlimited'],
@@ -278,7 +388,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ? 'Unlimited'
             : '${status.maxSmsPerDay}',
         showChevron: true,
-        onTap: () => _pickFromList<int>(
+        onTap: () => _pickAndSave<int>(
           title: 'Daily SMS cap',
           options: const [25, 50, 100, 200, 0],
           labels: const ['25', '50', '100', '200', 'Unlimited'],
@@ -294,8 +404,170 @@ class _SettingsPageState extends State<SettingsPage> {
           onChanged: (v) => app.set('auto_retry_sms', v ? '1' : '0'),
         ),
       ),
+      InsetTile(
+        title: 'Hide details on lock screen',
+        trailing: BrandSwitch(
+          value: status.notificationPrivacy == 'hide_details',
+          onChanged: (v) =>
+              app.set('notification_privacy', v ? 'hide_details' : 'full'),
+        ),
+      ),
+      InsetTile(
+        title: 'Keep call history',
+        value: status.historyRetentionDays == 0
+            ? 'Forever'
+            : '${status.historyRetentionDays} days',
+        showChevron: true,
+        onTap: () => _pickAndSave<int>(
+          title: 'History retention',
+          options: const [0, 7, 30, 90, 365],
+          labels: const ['Forever', '7 days', '30 days', '90 days', '1 year'],
+          current: status.historyRetentionDays,
+          onPicked: (v) => app.set('history_retention_days', '$v'),
+        ),
+      ),
     ],
   );
+
+  Widget _backupAndDiagnostics(AppColors colors) => InsetSection(
+    header: 'Backup & Diagnostics',
+    footer:
+        'Backups are encrypted with AES-256-GCM and exclude bridge session credentials. Diagnostics redact phone numbers.',
+    children: [
+      InsetTile(
+        title: 'Export configuration backup',
+        showChevron: true,
+        onTap: _exportConfig,
+      ),
+      InsetTile(
+        title: 'Restore configuration backup',
+        showChevron: true,
+        onTap: () => _importConfig(AppScope.of(context)),
+      ),
+      InsetTile(title: 'Copy redacted diagnostics', onTap: _exportDiagnostics),
+      InsetTile(
+        title: 'Send a test SMS',
+        showChevron: true,
+        onTap: _showTestSheet,
+      ),
+    ],
+  );
+
+  Widget _systemAndAppearance(
+    AppController app,
+    AppStatus status,
+    AppColors colors,
+  ) => Column(
+    children: [
+      InsetSection(
+        header: 'System & Appearance',
+        children: [
+          InsetTile(
+            title: 'Permissions & background access',
+            subtitle: status.health.looksHealthy
+                ? null
+                : 'Action needed for reliable background operation',
+            leading: GlyphBadge(
+              icon: CupertinoIcons.checkmark_shield_fill,
+              color: status.health.looksHealthy
+                  ? colors.secondaryLabel
+                  : colors.warning,
+            ),
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(
+                builder: (_) =>
+                    SetupPage(reviewMode: true, onFinished: () async {}),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.page,
+              12,
+              AppSpace.page,
+              12,
+            ),
+            child: BrandSegmentedControl<String>(
+              groupValue: status.theme,
+              onValueChanged: (v) => v == null ? null : app.set('theme', v),
+              labels: const {
+                'dark': 'Dark',
+                'light': 'Light',
+                'system': 'System',
+              },
+            ),
+          ),
+          InsetTile(
+            title: 'ReplyX',
+            value: 'Version ${status.appVersion}',
+            leading: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.asset(
+                'assets/brand/icon_256.png',
+                width: 24,
+                height: 24,
+              ),
+            ),
+          ),
+        ],
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpace.page, 22, AppSpace.page, 0),
+        child: Text(
+          'Built by Arunaw Rishe M and Srishanth PM.',
+          textAlign: TextAlign.center,
+          style: AppText.footnote.copyWith(
+            color: colors.secondaryLabel,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Future<void> _pickAndSave<T>({
+    required String title,
+    required List<T> options,
+    required List<String> labels,
+    required T current,
+    required Future<void> Function(T) onPicked,
+  }) async {
+    final picked = await showOptionPicker<T>(
+      context: context,
+      title: title,
+      options: options,
+      labels: labels,
+      current: current,
+    );
+    if (picked == null) return;
+    try {
+      await onPicked(picked);
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
+  }
+
+  Future<void> _pickCountry(AppController app, String currentSetting) async {
+    try {
+      final payload = await Native.countries();
+      if (!mounted) return;
+      final options = ['auto', ...payload.countries.map((c) => c.code)];
+      final labels = [
+        'Auto (detected +${payload.detected})',
+        ...payload.countries.map((c) => '${c.name} (+${c.code})'),
+      ];
+      await _pickAndSave<String>(
+        title: 'Default country',
+        options: options,
+        labels: labels,
+        current: options.contains(currentSetting) ? currentSetting : 'auto',
+        onPicked: (v) => app.set('default_country_code', v),
+      );
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
+  }
 
   Future<void> _editReason(AppController app, String current) async {
     final controller = TextEditingController(text: current);
@@ -328,256 +600,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     controller.dispose();
   }
-
-  Widget _quietHours(
-    AppController app,
-    AppStatus status,
-    AppColors colors,
-  ) => InsetSection(
-    header: 'Quiet hours',
-    footer: status.quietEnabled
-        ? 'Regular replies stay silent between ${When.minuteOfDay(status.quietStart)} and '
-              '${When.minuteOfDay(status.quietEnd)}.'
-        : null,
-    children: [
-      InsetTile(
-        title: 'Stay silent overnight',
-        leading: GlyphBadge(icon: CupertinoIcons.moon_fill, color: colors.tint),
-        trailing: BrandSwitch(
-          value: status.quietEnabled,
-          onChanged: (v) => app.set('quiet_enabled', v ? '1' : '0'),
-        ),
-      ),
-      if (status.quietEnabled) ...[
-        InsetTile(
-          title: 'From',
-          value: When.minuteOfDay(status.quietStart),
-          showChevron: true,
-          onTap: () => _pickTime(
-            current: status.quietStart,
-            onPicked: (v) => app.set('quiet_start', '$v'),
-          ),
-        ),
-        InsetTile(
-          title: 'To',
-          value: When.minuteOfDay(status.quietEnd),
-          showChevron: true,
-          onTap: () => _pickTime(
-            current: status.quietEnd,
-            onPicked: (v) => app.set('quiet_end', '$v'),
-          ),
-        ),
-      ],
-    ],
-  );
-
-  Widget _dailySummary(AppController app, AppStatus status, AppColors colors) =>
-      InsetSection(
-        header: 'Daily summary',
-        footer: status.dailySummaryEnabled
-            ? 'Only sent on days with activity.'
-            : null,
-        children: [
-          InsetTile(
-            title: 'Send a daily summary',
-            leading: GlyphBadge(
-              icon: CupertinoIcons.bell_fill,
-              color: colors.tint,
-            ),
-            trailing: BrandSwitch(
-              value: status.dailySummaryEnabled,
-              onChanged: (v) => app.set('daily_summary_enabled', v ? '1' : '0'),
-            ),
-          ),
-          if (status.dailySummaryEnabled)
-            InsetTile(
-              title: 'Time',
-              value: When.minuteOfDay(status.dailySummaryMinute),
-              showChevron: true,
-              onTap: () => _pickTime(
-                current: status.dailySummaryMinute,
-                onPicked: (v) => app.set('daily_summary_minute', '$v'),
-              ),
-            ),
-        ],
-      );
-
-  Widget _regionAndSim(AppController app, AppStatus status, AppColors colors) {
-    final currentSimLabel = switch (status.simSubscriptionId) {
-      -2 => 'Match incoming SIM',
-      -1 => 'Default',
-      _ =>
-        _sims
-            .firstWhere(
-              (s) => s.id == status.simSubscriptionId,
-              orElse: () => const SimCard(id: -1, label: 'Default'),
-            )
-            .label,
-    };
-
-    final countryValue = status.countryCodeSetting == 'auto'
-        ? 'Auto (+${status.resolvedCountryCode})'
-        : '+${status.countryCodeSetting}';
-
-    return InsetSection(
-      header: 'Region & SIM',
-      children: [
-        InsetTile(
-          title: 'Default country code',
-          value: countryValue,
-          leading: GlyphBadge(icon: CupertinoIcons.globe, color: colors.tint),
-          showChevron: true,
-          onTap: () => _pickCountry(app, status.countryCodeSetting),
-        ),
-        if (_sims.length > 1)
-          InsetTile(
-            title: 'Send texts from',
-            value: currentSimLabel,
-            leading: GlyphBadge(
-              icon: CupertinoIcons.antenna_radiowaves_left_right,
-              color: colors.tint,
-            ),
-            showChevron: true,
-            onTap: () => _pickFromList<int>(
-              title: 'Send texts from',
-              options: [-2, -1, ..._sims.map((s) => s.id)],
-              labels: [
-                'Match incoming SIM',
-                'Default',
-                ..._sims.map((s) => s.label),
-              ],
-              current: status.simSubscriptionId,
-              onPicked: (v) => app.set('sim_subscription_id', '$v'),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Future<void> _pickCountry(AppController app, String currentSetting) async {
-    try {
-      final payload = await Native.countries();
-      if (!mounted) return;
-      final options = ['auto', ...payload.countries.map((c) => c.code)];
-      final labels = [
-        'Auto (detected +${payload.detected})',
-        ...payload.countries.map((c) => '${c.name} (+${c.code})'),
-      ];
-      await _pickFromList<String>(
-        title: 'Default country',
-        options: options,
-        labels: labels,
-        current: options.contains(currentSetting) ? currentSetting : 'auto',
-        onPicked: (v) => app.set('default_country_code', v),
-      );
-    } catch (e) {
-      if (mounted) await showError(context, e);
-    }
-  }
-
-  Widget _filters(AppStatus status, AppColors colors) {
-    final label = switch (status.listMode) {
-      'blocklist' => 'Block list',
-      'allowlist' => 'Allow list only',
-      _ => 'Off',
-    };
-
-    return InsetSection(
-      header: 'Who gets replies',
-      children: [
-        InsetTile(
-          title: 'Number list',
-          value: label,
-          leading: GlyphBadge(
-            icon: CupertinoIcons.person_crop_circle_badge_xmark,
-            color: colors.tint,
-          ),
-          showChevron: true,
-          onTap: () => Navigator.of(
-            context,
-          ).push(CupertinoPageRoute<void>(builder: (_) => const NumbersPage())),
-        ),
-      ],
-    );
-  }
-
-  Widget _phoneSetup(AppStatus status, AppColors colors) => InsetSection(
-    header: 'Phone',
-    children: [
-      InsetTile(
-        title: 'Permissions & background access',
-        subtitle: status.health.looksHealthy
-            ? null
-            : 'Action needed for background reliability',
-        leading: GlyphBadge(
-          icon: CupertinoIcons.checkmark_shield_fill,
-          color: status.health.looksHealthy ? null : colors.warning,
-        ),
-        showChevron: true,
-        onTap: () => Navigator.of(context).push(
-          CupertinoPageRoute<void>(
-            builder: (_) =>
-                SetupPage(reviewMode: true, onFinished: () async {}),
-          ),
-        ),
-      ),
-    ],
-  );
-
-  Widget _privacyAndBackup(
-    AppController app,
-    AppStatus status,
-    AppColors colors,
-  ) => InsetSection(
-    header: 'Privacy & Backup',
-    footer:
-        'Backups exclude WhatsApp session credentials. Diagnostics redact phone numbers.',
-    children: [
-      InsetTile(
-        title: 'Hide details on lock screen',
-        trailing: BrandSwitch(
-          value: status.notificationPrivacy == 'hide_details',
-          onChanged: (v) =>
-              app.set('notification_privacy', v ? 'hide_details' : 'full'),
-        ),
-      ),
-      InsetTile(
-        title: 'Keep call history',
-        value: status.historyRetentionDays == 0
-            ? 'Forever'
-            : '${status.historyRetentionDays} days',
-        showChevron: true,
-        onTap: () => _pickFromList<int>(
-          title: 'History retention',
-          options: const [0, 7, 30, 90, 365],
-          labels: const ['Forever', '7 days', '30 days', '90 days', '1 year'],
-          current: status.historyRetentionDays,
-          onPicked: (v) => app.set('history_retention_days', '$v'),
-        ),
-      ),
-      InsetTile(
-        title: 'Export configuration backup',
-        leading: GlyphBadge(
-          icon: CupertinoIcons.doc_on_clipboard,
-          color: colors.tint,
-        ),
-        onTap: _exportConfig,
-      ),
-      InsetTile(
-        title: 'Restore configuration backup',
-        leading: GlyphBadge(
-          icon: CupertinoIcons.arrow_down_doc,
-          color: colors.tint,
-        ),
-        onTap: () => _importConfig(app),
-      ),
-      InsetTile(
-        title: 'Copy redacted diagnostics',
-        leading: GlyphBadge(icon: CupertinoIcons.wrench, color: colors.tint),
-        onTap: _exportDiagnostics,
-      ),
-    ],
-  );
 
   Future<void> _exportConfig() async {
     final pass1 = TextEditingController();
@@ -720,7 +742,7 @@ class _SettingsPageState extends State<SettingsPage> {
     Map<String, dynamic> envelope;
     try {
       envelope = jsonDecode(trimmed) as Map<String, dynamic>;
-    } catch (e) {
+    } catch (_) {
       if (mounted) await showError(context, 'Invalid JSON backup payload.');
       return;
     }
@@ -826,27 +848,9 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Widget _testSection(AppColors colors) => InsetSection(
-    header: 'Test delivery',
-    footer: 'Uses your SIM to send an SMS immediately.',
-    children: [
-      InsetTile(
-        title: 'Send a test message',
-        leading: GlyphBadge(
-          icon: CupertinoIcons.paperplane_fill,
-          color: colors.tint,
-        ),
-        showChevron: true,
-        onTap: _showTestSheet,
-      ),
-    ],
-  );
-
   Future<void> _showTestSheet() async {
     final numberController = TextEditingController();
-    final textController = TextEditingController(
-      text: 'Test from ReplyX. Everything is working.',
-    );
+    final textController = TextEditingController(text: 'ReplyX test SMS.');
     var sending = false;
 
     await showCupertinoModalPopup<void>(
@@ -855,90 +859,120 @@ class _SettingsPageState extends State<SettingsPage> {
         builder: (sheetContext, setSheetState) {
           final colors = AppColors.of(sheetContext);
           return FormSheet(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.page,
+              14,
+              AppSpace.page,
+              16,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 14),
-                Text(
-                  'Send a test SMS',
-                  style: AppText.headline.copyWith(color: colors.label),
-                ),
-                InsetSection(
-                  margin: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: CupertinoTextField.borderless(
-                        controller: numberController,
-                        placeholder: 'Phone number',
-                        placeholderStyle: AppText.body.copyWith(
-                          color: colors.tertiaryLabel,
-                        ),
-                        style: AppText.body.copyWith(color: colors.label),
-                        keyboardType: TextInputType.phone,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
+                    Text(
+                      'Send a test SMS',
+                      style: AppText.headline.copyWith(color: colors.label),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: CupertinoTextField.borderless(
-                        controller: textController,
-                        placeholder: 'Message',
-                        placeholderStyle: AppText.body.copyWith(
-                          color: colors.tertiaryLabel,
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(48, 32),
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      child: Text(
+                        'Cancel',
+                        style: AppText.subhead.copyWith(
+                          color: colors.secondaryLabel,
                         ),
-                        style: AppText.body.copyWith(color: colors.label),
-                        maxLines: 3,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
                     ),
                   ],
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
-                  child: PrimaryButton(
-                    label: 'Send now',
-                    busy: sending,
-                    onPressed: () async {
-                      setSheetState(() => sending = true);
-                      try {
-                        await Native.testSend(
-                          channel: 'sms',
-                          to: numberController.text,
-                          text: textController.text,
-                        );
-                        if (sheetContext.mounted) {
-                          Navigator.of(sheetContext).pop();
-                        }
-                        if (mounted) {
-                          await showAppDialog<void>(
-                            context: context,
-                            title: 'Sent',
-                            content: const Padding(
-                              padding: EdgeInsets.only(top: 8),
-                              child: Text('Check the other phone.'),
-                            ),
-                            actions: [
-                              CupertinoDialogAction(
-                                isDefaultAction: true,
-                                onPressed: () => Navigator.of(context).pop(),
-                                child: const Text('OK'),
-                              ),
-                            ],
-                          );
-                        }
-                      } catch (e) {
-                        setSheetState(() => sending = false);
-                        if (sheetContext.mounted) {
-                          await showError(
-                            sheetContext,
-                            e,
-                            title: 'Could not send',
-                          );
-                        }
-                      }
-                    },
+                const SizedBox(height: 12),
+                Container(
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(AppRadius.card),
+                    border: Border.all(color: colors.border, width: 0.8),
                   ),
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: CupertinoTextField.borderless(
+                          controller: numberController,
+                          placeholder: 'Recipient phone number',
+                          placeholderStyle: AppText.body.copyWith(
+                            color: colors.tertiaryLabel,
+                          ),
+                          style: AppText.body.copyWith(color: colors.label),
+                          keyboardType: TextInputType.phone,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                      ),
+                      Container(height: 0.8, color: colors.separator),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: CupertinoTextField.borderless(
+                          controller: textController,
+                          placeholder: 'Message',
+                          placeholderStyle: AppText.body.copyWith(
+                            color: colors.tertiaryLabel,
+                          ),
+                          style: AppText.body.copyWith(color: colors.label),
+                          maxLines: 3,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                PrimaryButton(
+                  label: 'Send test SMS',
+                  busy: sending,
+                  onPressed: () async {
+                    setSheetState(() => sending = true);
+                    try {
+                      await Native.testSend(
+                        channel: 'sms',
+                        to: numberController.text,
+                        text: textController.text,
+                      );
+                      if (sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                      }
+                      if (mounted) {
+                        await showAppDialog<void>(
+                          context: context,
+                          title: 'Test SMS submitted',
+                          content: const Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: Text(
+                              'SMS handed to your carrier. Delivery confirmation depends on your mobile network.',
+                            ),
+                          ),
+                          actions: [
+                            CupertinoDialogAction(
+                              isDefaultAction: true,
+                              onPressed: () => Navigator.of(context).pop(),
+                              child: const Text('OK'),
+                            ),
+                          ],
+                        );
+                      }
+                    } catch (e) {
+                      setSheetState(() => sending = false);
+                      if (sheetContext.mounted) {
+                        await showError(
+                          sheetContext,
+                          e,
+                          title: 'Could not send',
+                        );
+                      }
+                    }
+                  },
                 ),
               ],
             ),
@@ -949,110 +983,5 @@ class _SettingsPageState extends State<SettingsPage> {
 
     numberController.dispose();
     textController.dispose();
-  }
-
-  Widget _about(AppStatus status, AppColors colors) => Column(
-    children: [
-      InsetSection(
-        header: 'About',
-        children: [
-          InsetTile(
-            title: 'ReplyX',
-            value: 'Version ${status.appVersion}',
-            leading: ClipRRect(
-              borderRadius: BorderRadius.circular(7),
-              child: Image.asset(
-                'assets/brand/icon_256.png',
-                width: 29,
-                height: 29,
-              ),
-            ),
-          ),
-        ],
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
-        child: Text(
-          'Built by Arunaw Rishe M and Srishanth PM.',
-          textAlign: TextAlign.center,
-          style: AppText.footnote.copyWith(
-            color: colors.secondaryLabel,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    ],
-  );
-
-  Future<void> _pickFromList<T>({
-    required String title,
-    required List<T> options,
-    required List<String> labels,
-    required T current,
-    required Future<void> Function(T) onPicked,
-  }) async {
-    var index = options.indexOf(current);
-    if (index < 0) index = 0;
-    var selected = index;
-
-    final colors = AppColors.of(context);
-    await showCupertinoModalPopup<void>(
-      context: context,
-      builder: (context) => Container(
-        height: 280,
-        color: colors.card,
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      title,
-                      style: AppText.headline.copyWith(color: colors.label),
-                    ),
-                    CupertinoButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Done'),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: CupertinoPicker(
-                  scrollController: FixedExtentScrollController(
-                    initialItem: index,
-                  ),
-                  itemExtent: 36,
-                  onSelectedItemChanged: (i) => selected = i,
-                  children: labels.map((l) => Center(child: Text(l))).toList(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    await onPicked(options[selected]);
-  }
-
-  Future<void> _pickTime({
-    required int current,
-    required Future<void> Function(int) onPicked,
-  }) async {
-    final values = List.generate(96, (i) => i * 15);
-    await _pickFromList<int>(
-      title: 'Time',
-      options: values,
-      labels: values.map(When.minuteOfDay).toList(),
-      current: values.reduce(
-        (a, b) => (a - current).abs() <= (b - current).abs() ? a : b,
-      ),
-      onPicked: onPicked,
-    );
   }
 }

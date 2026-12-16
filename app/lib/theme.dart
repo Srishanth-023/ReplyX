@@ -42,14 +42,14 @@ class AppColors {
     background: Color(0xFF000000),
     card: Color(0xFF101010),
     cardPressed: Color(0xFF1A1A1A),
-    border: Color(0xFF2A2A2A),
+    border: Color(0xFF262626),
     label: cloud,
     secondaryLabel: Color(0xFFAAAAAA),
-    tertiaryLabel: Color(0xFF858585),
-    separator: Color(0xFF2A2A2A),
+    tertiaryLabel: Color(0xFF8E929B),
+    separator: Color(0xFF222222),
     tint: cloud,
     onTint: obsidian,
-    switchOffTrack: Color(0xFF3B3B3B),
+    switchOffTrack: Color(0xFF3A3A3A),
     success: Color(0xFF32D74B),
     warning: Color(0xFFFFB020),
     danger: Color(0xFFFF453A),
@@ -60,47 +60,82 @@ class AppColors {
     background: cloud,
     card: Color(0xFFFFFFFF),
     cardPressed: Color(0xFFE6E8EF),
-    border: Color(0xFFDCDFE8),
+    border: Color(0xFFD5D8E2),
     label: obsidian,
-    secondaryLabel: Color(0xFF5D6375),
-    tertiaryLabel: Color(0xFF9EA4B3),
-    separator: Color(0xFFE2E4EC),
+    secondaryLabel: Color(0xFF4B5563),
+    tertiaryLabel: Color(0xFF6B7280),
+    separator: Color(0xFFDDE0E8),
     tint: obsidian,
     onTint: cloud,
-    switchOffTrack: Color(0xFFD0D4DF),
-    success: Color(0xFF1FA83A),
-    warning: Color(0xFFD98200),
-    danger: Color(0xFFD92B20),
-    fill: Color(0xFFE4E6EE),
+    switchOffTrack: Color(0xFFC9CDD8),
+    success: Color(0xFF178A2E),
+    warning: Color(0xFFB86B00),
+    danger: Color(0xFFC9251B),
+    fill: Color(0xFFE5E7EF),
   );
 
   static AppColors of(BuildContext context) =>
       CupertinoTheme.brightnessOf(context) == Brightness.dark ? dark : light;
 }
 
+class AppSpace {
+  static const double xs = 4;
+  static const double sm = 8;
+  static const double md = 12;
+  static const double page = 16;
+  static const double section = 24;
+  static const double lg = 32;
+}
+
+class AppRadius {
+  static const double chip = 8;
+  static const double control = 10;
+  static const double card = 12;
+  static const double sheet = 16;
+}
+
+class AppMotion {
+  static const Duration fast = Duration(milliseconds: 140);
+  static const Duration normal = Duration(milliseconds: 220);
+  static const Curve curve = Curves.easeOutCubic;
+}
+
 class AppText {
   static const TextStyle largeTitle = TextStyle(
-    fontSize: 32,
+    fontSize: 30,
     fontWeight: FontWeight.w700,
-    height: 1.1,
+    letterSpacing: -0.5,
+    height: 1.12,
   );
   static const TextStyle title = TextStyle(
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: FontWeight.w600,
+    letterSpacing: -0.25,
+    height: 1.2,
   );
   static const TextStyle headline = TextStyle(
     fontSize: 17,
     fontWeight: FontWeight.w600,
+    letterSpacing: -0.15,
+    height: 1.25,
   );
-  static const TextStyle body = TextStyle(fontSize: 16, height: 1.38);
-  static const TextStyle callout = TextStyle(fontSize: 15);
-  static const TextStyle subhead = TextStyle(fontSize: 14);
-  static const TextStyle footnote = TextStyle(fontSize: 13, height: 1.35);
-  static const TextStyle caption = TextStyle(fontSize: 12);
+  static const TextStyle body = TextStyle(
+    fontSize: 15.5,
+    height: 1.38,
+    letterSpacing: -0.05,
+  );
+  static const TextStyle callout = TextStyle(fontSize: 15, height: 1.35);
+  static const TextStyle subhead = TextStyle(fontSize: 14, height: 1.35);
+  static const TextStyle footnote = TextStyle(fontSize: 13, height: 1.36);
+  static const TextStyle caption = TextStyle(fontSize: 12, height: 1.3);
   static const TextStyle sectionHeader = TextStyle(
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: FontWeight.w600,
+    letterSpacing: 0.15,
   );
+
+  static TextStyle numeric(TextStyle base) =>
+      base.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 }
 
 /// Resolves theme brightness from user preference (`dark` by default).

@@ -4,12 +4,7 @@ import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// The mandatory first run, and the same checklist re-openable from Settings.
-///
-/// Permissions alone are not enough on this phone. MIUI keeps its own battery policy and
-/// autostart switch, and with either of them wrong the app looks perfectly configured
-/// while the OS quietly kills it between the ring and the reply. Those vendor steps are
-/// therefore first-class items here, not a footnote.
+/// First-run onboarding and re-openable permission/background checklist.
 class SetupPage extends StatefulWidget {
   const SetupPage({
     super.key,
@@ -37,7 +32,6 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Every one of these steps happens in a system screen; re-read on the way back.
     if (state == AppLifecycleState.resumed) _load();
   }
 
@@ -64,50 +58,49 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
       navigationBar: widget.reviewMode
-          ? const CupertinoNavigationBar(middle: Text('Phone setup'))
+          ? const CupertinoNavigationBar(middle: Text('Permissions & access'))
           : null,
       child: SafeArea(
         child: status == null
             ? const Center(child: CupertinoActivityIndicator())
             : ListView(
                 children: [
-                  if (!widget.reviewMode) _welcome(colors, status),
+                  if (!widget.reviewMode) _welcome(colors),
                   _permissionsSection(colors, status),
                   _backgroundSection(colors, status),
                   if (status.vendorSteps.isNotEmpty)
                     _vendorSection(colors, status),
                   _finishSection(colors, status),
-                  const SizedBox(height: 36),
+                  const SizedBox(height: AppSpace.lg),
                 ],
               ),
       ),
     );
   }
 
-  Widget _welcome(AppColors colors, SetupStatus status) => Padding(
-    padding: const EdgeInsets.fromLTRB(28, 36, 28, 8),
+  Widget _welcome(AppColors colors) => Padding(
+    padding: const EdgeInsets.fromLTRB(28, 32, 28, 8),
     child: Column(
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
           child: Image.asset(
             'assets/brand/icon_256.png',
-            width: 78,
-            height: 78,
+            width: 68,
+            height: 68,
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: AppSpace.page),
         Text('ReplyX', style: AppText.largeTitle.copyWith(color: colors.label)),
         const SizedBox(height: 6),
         Text(
-          'Missed-call SMS replies that work automatically.',
+          'Automatic SMS replies for missed calls.',
           textAlign: TextAlign.center,
           style: AppText.callout.copyWith(color: colors.secondaryLabel),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpace.sm),
         Text(
-          'A few permissions first. Every one of them is used for exactly one thing, '
-          'explained below.',
+          'Grant phone, call log, and SMS access to continue.',
           textAlign: TextAlign.center,
           style: AppText.footnote.copyWith(color: colors.tertiaryLabel),
         ),
@@ -118,10 +111,15 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   Widget _permissionsSection(AppColors colors, SetupStatus status) =>
       InsetSection(
         header: 'Permissions',
-        margin: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+        margin: const EdgeInsetsDirectional.fromSTEB(
+          AppSpace.page,
+          AppSpace.section,
+          AppSpace.page,
+          0,
+        ),
         footer: status.allPermissionsGranted
             ? null
-            : 'Tap below to grant the ones still missing.',
+            : 'Required to detect missed calls and send SMS automatically.',
         children: [
           ...status.permissions.map(
             (p) => InsetTile(
@@ -137,7 +135,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
           ),
           if (!status.allPermissionsGranted)
             InsetTile(
-              title: 'Grant permissions',
+              title: 'Grant missing permissions',
               titleColor: colors.tint,
               onTap: () async {
                 await Native.requestPermissions();
@@ -151,16 +149,15 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     AppColors colors,
     SetupStatus status,
   ) => InsetSection(
-    header: 'Background access',
+    header: 'Background execution',
     footer:
-        'Android puts sleeping apps into Doze. Both of these are needed to fire a '
-        'reply one minute after a call while the phone is idle.',
+        'Needed so delayed replies and daily summaries run reliably while the device is locked.',
     children: [
       InsetTile(
         title: 'Unrestricted battery use',
         subtitle: status.batteryUnrestricted
             ? 'Granted'
-            : 'Required — Android will otherwise delay or drop the reply',
+            : 'Required — prevents Android from stopping the call watcher',
         leading: GlyphBadge(
           icon: status.batteryUnrestricted
               ? CupertinoIcons.checkmark_alt
@@ -176,7 +173,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
         title: 'Exact alarms',
         subtitle: status.exactAlarms
             ? 'Granted'
-            : 'Required — without it the one-minute timer becomes approximate',
+            : 'Recommended — avoids system delays on scheduled replies',
         leading: GlyphBadge(
           icon: status.exactAlarms
               ? CupertinoIcons.checkmark_alt
@@ -194,7 +191,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   Widget _vendorSection(AppColors colors, SetupStatus status) => InsetSection(
     header: '${status.manufacturer} background settings',
     footer:
-        'These OEM controls decide whether background call watchers survive on '
+        'These OEM settings control whether background receivers stay active on '
         '${status.model}.',
     children: status.vendorSteps
         .map(
@@ -220,12 +217,13 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     if (widget.reviewMode) {
       return InsetSection(
         footer:
-            'Running on ${status.manufacturer} ${status.model}, Android '
+            '${status.manufacturer} ${status.model} · Android '
             '${status.androidVersion}.',
         children: [
           InsetTile(
-            title: 'Open app info in Android settings',
+            title: 'Open Android app info',
             titleColor: colors.tint,
+            showChevron: true,
             onTap: () => Native.openSystemPage('app_settings'),
           ),
         ],
@@ -234,26 +232,11 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
 
     final ready = status.ready;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
-      child: Column(
-        children: [
-          PrimaryButton(
-            label: ready
-                ? 'Start watching for calls'
-                : 'Grant what is missing first',
-            busy: _finishing,
-            onPressed: ready ? _finish : null,
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'ReplyX',
-            style: AppText.caption.copyWith(
-              color: colors.tertiaryLabel,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.6,
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(AppSpace.page, 28, AppSpace.page, 0),
+      child: PrimaryButton(
+        label: ready ? 'Start watching for calls' : 'Complete required setup',
+        busy: _finishing,
+        onPressed: ready ? _finish : null,
       ),
     );
   }

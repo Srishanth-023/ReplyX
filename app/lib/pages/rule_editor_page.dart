@@ -337,21 +337,31 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
             title: 'From',
             value: When.minuteOfDay(_rule.timeStart!),
             showChevron: true,
-            onTap: () => _pickTime(
-              current: _rule.timeStart!,
-              onPicked: (v) =>
-                  setState(() => _rule = _rule.copyWith(timeStart: v)),
-            ),
+            onTap: () async {
+              final m = await showTimeWheelPicker(
+                context: context,
+                title: 'Start time',
+                currentMinute: _rule.timeStart!,
+              );
+              if (m != null && mounted) {
+                setState(() => _rule = _rule.copyWith(timeStart: m));
+              }
+            },
           ),
           InsetTile(
             title: 'To',
             value: When.minuteOfDay(_rule.timeEnd!),
             showChevron: true,
-            onTap: () => _pickTime(
-              current: _rule.timeEnd!,
-              onPicked: (v) =>
-                  setState(() => _rule = _rule.copyWith(timeEnd: v)),
-            ),
+            onTap: () async {
+              final m = await showTimeWheelPicker(
+                context: context,
+                title: 'End time',
+                currentMinute: _rule.timeEnd!,
+              );
+              if (m != null && mounted) {
+                setState(() => _rule = _rule.copyWith(timeEnd: m));
+              }
+            },
           ),
         ],
       ],
@@ -405,8 +415,8 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
           value: delayLabel,
           showChevron: true,
           onTap: () async {
-            final options = <int?>[null, 0, 30, 60, 120, 300];
-            final labels = [
+            const options = [-1, 0, 30, 60, 120, 300];
+            const labels = [
               'Use global setting',
               'Immediate',
               '30 seconds',
@@ -414,19 +424,20 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
               '2 minutes',
               '5 minutes',
             ];
-            var selected = options.indexOf(delay);
-            if (selected < 0) selected = 0;
-
-            await _showPicker(
+            final picked = await showOptionPicker<int>(
+              context: context,
               title: 'Rule delay',
-              initialItem: selected,
-              itemCount: options.length,
-              itemBuilder: (i) => Text(labels[i]),
-              onSelected: (i) => selected = i,
+              options: options,
+              labels: labels,
+              current: delay ?? -1,
             );
-            setState(
-              () => _rule = _rule.copyWith(delaySeconds: options[selected]),
-            );
+            if (picked != null && mounted) {
+              setState(
+                () => _rule = _rule.copyWith(
+                  delaySeconds: picked < 0 ? null : picked,
+                ),
+              );
+            }
           },
         ),
         InsetTile(
@@ -469,8 +480,9 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
     header: _messageControllers.length > 1
         ? 'Messages (sent in order)'
         : 'Message',
-    footer:
-        'Sent about three seconds apart when there is more than one. Supports {name}, {time}, {callback_time}, {reason}.',
+    footer: _messageControllers.length > 1
+        ? 'Messages are sent three seconds apart.'
+        : null,
     children: [
       for (var i = 0; i < _messageControllers.length; i++)
         _messageRow(colors, i),
@@ -488,80 +500,34 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
   );
 
   Widget _messageRow(AppColors colors, int index) {
-    final shape = _shapes[index];
     final controller = _messageControllers[index];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: CupertinoTextField.borderless(
-                  controller: controller,
-                  placeholder: 'What should they receive?',
-                  maxLines: null,
-                  minLines: 2,
-                  padding: EdgeInsets.zero,
-                  style: AppText.body.copyWith(color: colors.label),
+      padding: const EdgeInsets.fromLTRB(AppSpace.page, 12, AppSpace.page, 12),
+      child: MessageComposerField(
+        controller: controller,
+        placeholder: 'SMS message for this rule',
+        shape: _shapes[index],
+        minLines: 2,
+        maxLines: null,
+        trailing: _messageControllers.length > 1
+            ? CupertinoButton(
+                padding: const EdgeInsetsDirectional.only(start: 8),
+                minimumSize: Size.zero,
+                onPressed: () => setState(() {
+                  _messageControllers.removeAt(index).dispose();
+                  _shapes.clear();
+                  for (var i = 0; i < _messageControllers.length; i++) {
+                    _describe(i, _messageControllers[i].text);
+                  }
+                }),
+                child: Icon(
+                  CupertinoIcons.minus_circle_fill,
+                  size: 19,
+                  color: colors.danger,
+                  semanticLabel: 'Remove message',
                 ),
-              ),
-              if (_messageControllers.length > 1)
-                CupertinoButton(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: Size.zero,
-                  onPressed: () => setState(() {
-                    _messageControllers.removeAt(index).dispose();
-                    _shapes.clear();
-                    for (var i = 0; i < _messageControllers.length; i++) {
-                      _describe(i, _messageControllers[i].text);
-                    }
-                  }),
-                  child: Icon(
-                    CupertinoIcons.minus_circle_fill,
-                    size: 19,
-                    color: colors.danger,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          PlaceholderChipBar(
-            onInsert: (token) {
-              final sel = controller.selection;
-              final text = controller.text;
-              final start = sel.isValid ? sel.start : text.length;
-              final end = sel.isValid ? sel.end : text.length;
-              final next = text.replaceRange(start, end, token);
-              controller.value = TextEditingValue(
-                text: next,
-                selection: TextSelection.collapsed(
-                  offset: start + token.length,
-                ),
-              );
-            },
-          ),
-          if (shape != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              '${shape.chars}/${shape.perPart} · ${shape.parts} '
-              '${shape.parts == 1 ? 'part' : 'parts'}'
-              '${shape.unicode ? ' · unicode' : ''}',
-              style: AppText.caption.copyWith(
-                color: shape.parts > 1 ? colors.warning : colors.secondaryLabel,
-              ),
-            ),
-            if (shape.preview != null && controller.text.contains('{')) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Preview: ${shape.preview}',
-                style: AppText.caption.copyWith(color: colors.secondaryLabel),
-              ),
-            ],
-          ],
-        ],
+              )
+            : null,
       ),
     );
   }
@@ -583,90 +549,14 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
     required void Function(int) onPicked,
   }) async {
     final values = List.generate(20, (i) => min + i);
-    var selected = current.clamp(min, min + 19);
-
-    await _showPicker(
-      title: title,
-      initialItem: values.indexOf(selected),
-      itemCount: values.length,
-      itemBuilder: (i) => Text('Call #${values[i]}'),
-      onSelected: (i) => selected = values[i],
-    );
-    onPicked(selected);
-  }
-
-  Future<void> _pickTime({
-    required int current,
-    required void Function(int) onPicked,
-  }) async {
-    final values = List.generate(96, (i) => i * 15);
-    var selected = values.reduce(
-      (a, b) => (a - current).abs() <= (b - current).abs() ? a : b,
-    );
-
-    await _showPicker(
-      title: 'Time',
-      initialItem: values.indexOf(selected),
-      itemCount: values.length,
-      itemBuilder: (i) => Text(When.minuteOfDay(values[i])),
-      onSelected: (i) => selected = values[i],
-    );
-    onPicked(selected);
-  }
-
-  Future<void> _showPicker({
-    required String title,
-    required int initialItem,
-    required int itemCount,
-    required Widget Function(int) itemBuilder,
-    required void Function(int) onSelected,
-  }) async {
-    final colors = AppColors.of(context);
-    onSelected(initialItem);
-
-    await showCupertinoModalPopup<void>(
+    final picked = await showOptionPicker<int>(
       context: context,
-      builder: (context) => Container(
-        height: 280,
-        decoration: BoxDecoration(
-          color: colors.card,
-          border: Border(top: BorderSide(color: colors.border, width: 0.8)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      title,
-                      style: AppText.headline.copyWith(color: colors.label),
-                    ),
-                    CupertinoButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Done'),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: CupertinoPicker(
-                  scrollController: FixedExtentScrollController(
-                    initialItem: initialItem.clamp(0, itemCount - 1),
-                  ),
-                  itemExtent: 36,
-                  onSelectedItemChanged: onSelected,
-                  children: List.generate(itemCount, itemBuilder),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      title: title,
+      options: values,
+      labels: values.map((v) => 'Call #$v').toList(),
+      current: current.clamp(min, min + 19),
     );
+    if (picked != null && mounted) onPicked(picked);
   }
 
   Future<void> _save() async {

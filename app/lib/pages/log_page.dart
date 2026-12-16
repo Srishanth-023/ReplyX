@@ -295,15 +295,28 @@ class _LogPageState extends State<LogPage> {
     }
 
     if (entries.isEmpty) {
+      final hasFilter =
+          _filter != 'all' ||
+          _searchController.text.isNotEmpty ||
+          _dayFilter != null;
       return [
         SliverToBoxAdapter(
           child: EmptyState(
             icon: CupertinoIcons.tray,
-            title: _filter == 'all' && _searchController.text.isEmpty
-                ? 'No activity yet'
-                : 'Nothing matches this filter',
-            message: _filter == 'all'
-                ? 'Missed calls and the replies they triggered will appear here.'
+            title: !hasFilter ? 'No activity yet' : 'No matching calls',
+            message: !hasFilter
+                ? 'Missed calls and automated replies will appear here.'
+                : null,
+            actionLabel: hasFilter ? 'Reset filters' : null,
+            onAction: hasFilter
+                ? () {
+                    setState(() {
+                      _filter = 'all';
+                      _dayFilter = null;
+                      _searchController.clear();
+                    });
+                    _load();
+                  }
                 : null,
           ),
         ),

@@ -336,7 +336,7 @@ class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
               color: colors.card,
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: BorderRadius.circular(AppRadius.control),
               border: Border.all(color: colors.border, width: 0.8),
             ),
             child: CupertinoTextField.borderless(
@@ -419,7 +419,7 @@ class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: colors.card,
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: BorderRadius.circular(AppRadius.card),
                 border: Border.all(color: colors.border, width: 0.8),
               ),
               child: Column(

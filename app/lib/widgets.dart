@@ -1,16 +1,22 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
+import 'native.dart';
 import 'theme.dart';
 
-/// Rows grouped under an optional heading and separated by dividers.
+/// Rows grouped under an optional heading and separated by hairlines on a 16px horizontal grid.
 class InsetSection extends StatelessWidget {
   const InsetSection({
     super.key,
     required this.children,
     this.header,
     this.footer,
-    this.margin = const EdgeInsetsDirectional.fromSTEB(20, 24, 20, 0),
+    this.margin = const EdgeInsetsDirectional.fromSTEB(
+      AppSpace.page,
+      AppSpace.section,
+      AppSpace.page,
+      0,
+    ),
   });
 
   final List<Widget> children;
@@ -40,7 +46,7 @@ class InsetSection extends StatelessWidget {
         children: [
           if (header != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(bottom: AppSpace.sm),
               child: Semantics(
                 header: true,
                 child: Text(
@@ -64,7 +70,7 @@ class InsetSection extends StatelessWidget {
           ),
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(top: AppSpace.sm),
               child: Text(
                 footer!,
                 style: AppText.footnote.copyWith(color: colors.secondaryLabel),
@@ -117,8 +123,10 @@ class _InsetTileState extends State<InsetTile> {
     final colors = AppColors.of(context);
     final interactive = widget.onTap != null;
 
-    final content = Container(
-      color: _pressed ? colors.cardPressed : null,
+    final content = AnimatedContainer(
+      duration: AppMotion.fast,
+      curve: AppMotion.curve,
+      color: _pressed ? colors.cardPressed : colors.background.withAlpha(0),
       constraints: const BoxConstraints(minHeight: 48),
       padding: EdgeInsets.symmetric(
         horizontal: 2,
@@ -128,10 +136,9 @@ class _InsetTileState extends State<InsetTile> {
         children: [
           if (widget.leading != null) ...[
             widget.leading!,
-            const SizedBox(width: 12),
+            const SizedBox(width: AppSpace.md),
           ],
           Expanded(
-            flex: 2,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -159,9 +166,12 @@ class _InsetTileState extends State<InsetTile> {
             ),
           ),
           if (widget.value != null)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(start: 8),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: AppSpace.sm),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.45,
+                ),
                 child: Text(
                   widget.value!,
                   textAlign: TextAlign.end,
@@ -171,7 +181,7 @@ class _InsetTileState extends State<InsetTile> {
             ),
           if (widget.trailing != null)
             Padding(
-              padding: const EdgeInsetsDirectional.only(start: 8),
+              padding: const EdgeInsetsDirectional.only(start: AppSpace.sm),
               child: widget.trailing!,
             ),
           if (widget.showChevron)
@@ -179,7 +189,7 @@ class _InsetTileState extends State<InsetTile> {
               padding: const EdgeInsetsDirectional.only(start: 6),
               child: Icon(
                 CupertinoIcons.chevron_forward,
-                size: 15,
+                size: 14,
                 color: colors.tertiaryLabel,
               ),
             ),
@@ -219,7 +229,12 @@ class BrandSwitch extends StatelessWidget {
       activeTrackColor: colors.tint,
       inactiveTrackColor: colors.switchOffTrack,
       thumbColor: value ? colors.onTint : colors.label,
-      onChanged: onChanged,
+      onChanged: onChanged == null
+          ? null
+          : (next) {
+              HapticFeedback.selectionClick();
+              onChanged!(next);
+            },
     );
   }
 }
@@ -243,24 +258,29 @@ class BrandSegmentedControl<T extends Object> extends StatelessWidget {
       groupValue: groupValue,
       backgroundColor: colors.fill,
       thumbColor: colors.tint,
-      onValueChanged: onValueChanged,
+      onValueChanged: (next) {
+        HapticFeedback.selectionClick();
+        onValueChanged(next);
+      },
       children: {
         for (final entry in labels.entries)
           entry.key: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-            child: Text(
-              entry.value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 13,
-                fontWeight: entry.key == groupValue
-                    ? FontWeight.w600
-                    : FontWeight.w500,
-                color: entry.key == groupValue
-                    ? colors.onTint
-                    : colors.secondaryLabel,
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                entry.value,
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 13,
+                  fontWeight: entry.key == groupValue
+                      ? FontWeight.w600
+                      : FontWeight.w500,
+                  color: entry.key == groupValue
+                      ? colors.onTint
+                      : colors.secondaryLabel,
+                ),
               ),
             ),
           ),
@@ -274,55 +294,19 @@ class StatusDot extends StatelessWidget {
     super.key,
     required this.color,
     this.pulsing = false,
-    this.size = 10,
+    this.size = 9,
   });
 
   final Color color;
+  // Kept for shared-component compatibility with excluded WhatsApp screens.
   final bool pulsing;
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    final dot = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-    );
-    if (!pulsing) return dot;
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (reduceMotion) return dot;
-    return _Pulse(child: dot);
-  }
-}
-
-class _Pulse extends StatefulWidget {
-  const _Pulse({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_Pulse> createState() => _PulseState();
-}
-
-class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FadeTransition(
-    opacity: Tween<double>(
-      begin: 1,
-      end: 0.3,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut)),
-    child: widget.child,
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
   );
 }
 
@@ -356,11 +340,9 @@ class StatTile extends StatelessWidget {
               Text(
                 '$value',
                 textAlign: TextAlign.center,
-                style: AppText.largeTitle.copyWith(
-                  color: color ?? colors.label,
-                  fontSize: 26,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+                style: AppText.numeric(
+                  AppText.largeTitle,
+                ).copyWith(color: color ?? colors.label, fontSize: 25),
               ),
               const SizedBox(height: 2),
               Text(
@@ -377,7 +359,7 @@ class StatTile extends StatelessWidget {
 }
 
 class GlyphBadge extends StatelessWidget {
-  const GlyphBadge({super.key, required this.icon, this.color, this.size = 24});
+  const GlyphBadge({super.key, required this.icon, this.color, this.size = 22});
 
   final IconData icon;
   final Color? color;
@@ -391,10 +373,8 @@ class GlyphBadge extends StatelessWidget {
       height: size,
       child: Icon(
         icon,
-        size: size * 0.8,
-        color: color == null || color == colors.tint
-            ? colors.secondaryLabel
-            : color,
+        size: size * 0.85,
+        color: color ?? colors.secondaryLabel,
       ),
     );
   }
@@ -425,10 +405,15 @@ class PrimaryButton extends StatelessWidget {
       width: double.infinity,
       child: CupertinoButton(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         color: bg,
         disabledColor: colors.fill,
-        onPressed: busy ? null : onPressed,
+        onPressed: busy || onPressed == null
+            ? null
+            : () {
+                HapticFeedback.lightImpact();
+                onPressed!();
+              },
         child: busy
             ? CupertinoActivityIndicator(color: fg)
             : Text(
@@ -462,7 +447,9 @@ class FormSheet extends StatelessWidget {
         width: double.infinity,
         decoration: BoxDecoration(
           color: colors.background,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(AppRadius.sheet),
+          ),
           border: Border(top: BorderSide(color: colors.border, width: 0.8)),
         ),
         padding: EdgeInsets.only(
@@ -483,22 +470,26 @@ class EmptyState extends StatelessWidget {
     required this.icon,
     required this.title,
     this.message,
+    this.actionLabel,
+    this.onAction,
   });
 
   final IconData icon;
   final String title;
   final String? message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(36, 48, 36, 36),
+      padding: const EdgeInsets.fromLTRB(32, 44, 32, 32),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 38, color: colors.tertiaryLabel),
-          const SizedBox(height: 12),
+          Icon(icon, size: 32, color: colors.tertiaryLabel),
+          const SizedBox(height: AppSpace.md),
           Text(
             title,
             textAlign: TextAlign.center,
@@ -512,10 +503,39 @@ class EmptyState extends StatelessWidget {
               style: AppText.footnote.copyWith(color: colors.tertiaryLabel),
             ),
           ],
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: AppSpace.md),
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              minimumSize: const Size(0, 36),
+              color: colors.fill,
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              onPressed: onAction,
+              child: Text(
+                actionLabel!,
+                style: AppText.subhead.copyWith(
+                  color: colors.label,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
+}
+
+void insertPlaceholderToken(TextEditingController controller, String token) {
+  final sel = controller.selection;
+  final text = controller.text;
+  final start = sel.isValid ? sel.start : text.length;
+  final end = sel.isValid ? sel.end : text.length;
+  final next = text.replaceRange(start, end, token);
+  controller.value = TextEditingValue(
+    text: next,
+    selection: TextSelection.collapsed(offset: start + token.length),
+  );
 }
 
 /// Interactive placeholder chips for SMS template & rule editors.
@@ -545,8 +565,11 @@ class PlaceholderChipBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             minimumSize: const Size(0, 32),
             color: colors.fill,
-            borderRadius: BorderRadius.circular(8),
-            onPressed: () => onInsert(token),
+            borderRadius: BorderRadius.circular(AppRadius.chip),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              onInsert(token);
+            },
             child: Text(
               token,
               style: AppText.caption.copyWith(
@@ -560,8 +583,288 @@ class PlaceholderChipBar extends StatelessWidget {
   }
 }
 
-/// CupertinoAlertDialog wrapper that enforces the app font (Inter) instead of
-/// falling back to CupertinoSystemText on Android.
+/// Shared SMS composer box displaying character/part encoding, live variable preview,
+/// and unknown-placeholder validation.
+class MessageComposerField extends StatelessWidget {
+  const MessageComposerField({
+    super.key,
+    required this.controller,
+    required this.placeholder,
+    this.shape,
+    this.autofocus = false,
+    this.minLines = 3,
+    this.maxLines = 5,
+    this.trailing,
+  });
+
+  final TextEditingController controller;
+  final String placeholder;
+  final MessageShape? shape;
+  final bool autofocus;
+  final int minLines;
+  final int? maxLines;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final s = shape;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            border: Border.all(color: colors.border, width: 0.8),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: CupertinoTextField.borderless(
+                      controller: controller,
+                      autofocus: autofocus,
+                      maxLines: maxLines,
+                      minLines: minLines,
+                      placeholder: placeholder,
+                      placeholderStyle: AppText.body.copyWith(
+                        color: colors.tertiaryLabel,
+                      ),
+                      style: AppText.body.copyWith(color: colors.label),
+                      padding: EdgeInsets.zero,
+                    ),
+                  ),
+                  ?trailing,
+                ],
+              ),
+              if (s != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '${s.chars}/${s.perPart} · ${s.parts} '
+                  '${s.parts == 1 ? 'SMS part' : 'SMS parts'}'
+                  '${s.unicode ? ' · unicode' : ''}',
+                  style: AppText.numeric(AppText.caption).copyWith(
+                    color: s.parts > 1 ? colors.warning : colors.secondaryLabel,
+                  ),
+                ),
+                if (s.preview != null && controller.text.contains('{')) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    'Preview: ${s.preview}',
+                    style: AppText.caption.copyWith(
+                      color: colors.secondaryLabel,
+                    ),
+                  ),
+                ],
+                if (s.unknownPlaceholders.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Unknown placeholder: ${s.unknownPlaceholders.join(', ')}',
+                    style: AppText.caption.copyWith(color: colors.warning),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        PlaceholderChipBar(
+          onInsert: (token) => insertPlaceholderToken(controller, token),
+        ),
+      ],
+    );
+  }
+}
+
+/// Shared modal wheel picker. Returns the picked value ONLY when the user taps Done;
+/// tapping Cancel or dismissing the backdrop returns null without mutating settings.
+Future<T?> showOptionPicker<T>({
+  required BuildContext context,
+  required String title,
+  required List<T> options,
+  required List<String> labels,
+  required T current,
+}) async {
+  var index = options.indexOf(current);
+  if (index < 0) index = 0;
+  var selected = index;
+  final colors = AppColors.of(context);
+
+  final confirmed = await showCupertinoModalPopup<bool>(
+    context: context,
+    builder: (ctx) => Container(
+      height: 264,
+      decoration: BoxDecoration(
+        color: colors.card,
+        border: Border(top: BorderSide(color: colors.border, width: 0.8)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Row(
+                children: [
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(48, 32),
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: Text(
+                      'Cancel',
+                      style: AppText.subhead.copyWith(
+                        color: colors.secondaryLabel,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.headline.copyWith(color: colors.label),
+                    ),
+                  ),
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(48, 32),
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    child: Text(
+                      'Done',
+                      style: AppText.subhead.copyWith(
+                        color: colors.tint,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(height: 0.8, color: colors.separator),
+            Expanded(
+              child: CupertinoPicker(
+                scrollController: FixedExtentScrollController(
+                  initialItem: index,
+                ),
+                itemExtent: 36,
+                onSelectedItemChanged: (i) {
+                  selected = i;
+                  HapticFeedback.selectionClick();
+                },
+                children: labels
+                    .map(
+                      (l) => Center(
+                        child: Text(
+                          l,
+                          style: const TextStyle(fontFamily: 'Inter'),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  if (confirmed == true) return options[selected];
+  return null;
+}
+
+/// Shared 24-hour time wheel picker. Returns minute of day on Done, or null on cancel.
+Future<int?> showTimeWheelPicker({
+  required BuildContext context,
+  required String title,
+  required int currentMinute,
+}) async {
+  final colors = AppColors.of(context);
+  var chosen = currentMinute;
+  final initial = DateTime(
+    2026,
+    1,
+    1,
+    (currentMinute ~/ 60) % 24,
+    currentMinute % 60,
+  );
+
+  final confirmed = await showCupertinoModalPopup<bool>(
+    context: context,
+    builder: (ctx) => Container(
+      height: 264,
+      decoration: BoxDecoration(
+        color: colors.card,
+        border: Border(top: BorderSide(color: colors.border, width: 0.8)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Row(
+                children: [
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(48, 32),
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: Text(
+                      'Cancel',
+                      style: AppText.subhead.copyWith(
+                        color: colors.secondaryLabel,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.headline.copyWith(color: colors.label),
+                    ),
+                  ),
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(48, 32),
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    child: Text(
+                      'Done',
+                      style: AppText.subhead.copyWith(
+                        color: colors.tint,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(height: 0.8, color: colors.separator),
+            Expanded(
+              child: CupertinoDatePicker(
+                mode: CupertinoDatePickerMode.time,
+                use24hFormat: true,
+                initialDateTime: initial,
+                onDateTimeChanged: (dt) => chosen = dt.hour * 60 + dt.minute,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  return confirmed == true ? chosen : null;
+}
+
+/// CupertinoAlertDialog wrapper that enforces Inter typography.
 Future<T?> showAppDialog<T>({
   required BuildContext context,
   required String title,
@@ -594,7 +897,7 @@ Future<T?> showAppDialog<T>({
 Future<void> showError(
   BuildContext context,
   Object error, {
-  String title = 'Something went wrong',
+  String title = 'Action failed',
 }) {
   final message = switch (error) {
     PlatformException e => e.message ?? e.code,
@@ -604,7 +907,7 @@ Future<void> showError(
     context: context,
     title: title,
     content: Padding(
-      padding: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.only(top: AppSpace.sm),
       child: Text(message),
     ),
     actions: [

@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 
 import 'native.dart';
 import 'pages/detail_page.dart';
@@ -165,13 +166,28 @@ class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
               MediaQuery.maybePlatformBrightnessOf(context) ?? Brightness.dark;
           final theme = appTheme(status?.theme ?? 'dark', platformBrightness);
 
+          final overlay = theme.brightness == Brightness.dark
+              ? SystemUiOverlayStyle.light.copyWith(
+                  statusBarColor: const Color(0x00000000),
+                  systemNavigationBarColor: theme.scaffoldBackgroundColor,
+                  systemNavigationBarIconBrightness: Brightness.light,
+                )
+              : SystemUiOverlayStyle.dark.copyWith(
+                  statusBarColor: const Color(0x00000000),
+                  systemNavigationBarColor: theme.scaffoldBackgroundColor,
+                  systemNavigationBarIconBrightness: Brightness.dark,
+                );
+
           return CupertinoApp(
             title: 'ReplyX',
             debugShowCheckedModeBanner: false,
             theme: theme,
-            builder: (context, child) => ColoredBox(
-              color: theme.scaffoldBackgroundColor,
-              child: SafeArea(top: false, bottom: false, child: child!),
+            builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlay,
+              child: ColoredBox(
+                color: theme.scaffoldBackgroundColor,
+                child: SafeArea(top: false, bottom: false, child: child!),
+              ),
             ),
             home: Builder(
               builder: (context) {
@@ -324,41 +340,56 @@ class _RootTabsState extends State<_RootTabs> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
 
-    return CupertinoTabScaffold(
-      controller: _tabController,
-      tabBar: CupertinoTabBar(
-        backgroundColor: colors.background,
-        activeColor: colors.tint,
-        inactiveColor: colors.tertiaryLabel,
-        border: Border(top: BorderSide(color: colors.border, width: 0.8)),
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(CupertinoIcons.house_fill),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(CupertinoIcons.list_bullet),
-            label: 'Log',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(CupertinoIcons.gear_alt_fill),
-            label: 'Settings',
-          ),
-        ],
-      ),
-      tabBuilder: (context, index) => CupertinoTabView(
-        navigatorKey: _navKeys[index],
-        builder: (context) => switch (index) {
-          0 => HomePage(
-            onOpenTab: (i) => _tabController.index = i,
-            onOpenCallbacks: () => _openLogTab(callbacksOnly: true),
-          ),
-          1 => LogPage(
-            initialDayFilter: _logDayFilter,
-            initialCallbacksOnly: _logCallbacksOnly,
-          ),
-          _ => const SettingsPage(),
-        },
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final currentNav = _navKeys[_tabController.index].currentState;
+        if (currentNav != null && await currentNav.maybePop()) {
+          return;
+        }
+        if (_tabController.index != 0) {
+          setState(() => _tabController.index = 0);
+          return;
+        }
+        await SystemNavigator.pop();
+      },
+      child: CupertinoTabScaffold(
+        controller: _tabController,
+        tabBar: CupertinoTabBar(
+          backgroundColor: colors.background,
+          activeColor: colors.tint,
+          inactiveColor: colors.tertiaryLabel,
+          border: Border(top: BorderSide(color: colors.border, width: 0.8)),
+          items: const [
+            BottomNavigationBarItem(
+              icon: Icon(CupertinoIcons.house_fill),
+              label: 'Home',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(CupertinoIcons.list_bullet),
+              label: 'Log',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(CupertinoIcons.gear_alt_fill),
+              label: 'Settings',
+            ),
+          ],
+        ),
+        tabBuilder: (context, index) => CupertinoTabView(
+          navigatorKey: _navKeys[index],
+          builder: (context) => switch (index) {
+            0 => HomePage(
+              onOpenTab: (i) => _tabController.index = i,
+              onOpenCallbacks: () => _openLogTab(callbacksOnly: true),
+            ),
+            1 => LogPage(
+              initialDayFilter: _logDayFilter,
+              initialCallbacksOnly: _logCallbacksOnly,
+            ),
+            _ => const SettingsPage(),
+          },
+        ),
       ),
     );
   }

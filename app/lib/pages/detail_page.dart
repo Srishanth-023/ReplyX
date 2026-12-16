@@ -86,38 +86,25 @@ class _DetailPageState extends State<DetailPage> {
   Widget _headerCard(BuildContext context, LogDetail detail) {
     final colors = AppColors.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      padding: const EdgeInsets.fromLTRB(AppSpace.page, 20, AppSpace.page, 4),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 62,
-            height: 62,
-            decoration: BoxDecoration(
-              color: colors.fill,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              CupertinoIcons.person_fill,
-              size: 32,
-              color: colors.secondaryLabel,
-            ),
-          ),
-          const SizedBox(height: 12),
           Text(
             detail.display,
-            style: AppText.title.copyWith(color: colors.label),
+            style: AppText.largeTitle.copyWith(color: colors.label),
           ),
           if (detail.contactName != null) ...[
-            const SizedBox(height: 2),
+            const SizedBox(height: AppSpace.xs),
             Text(
               detail.prettyNumber,
               style: AppText.subhead.copyWith(color: colors.secondaryLabel),
             ),
           ],
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpace.xs),
           Text(
             When.stamp(detail.occurredAt),
-            style: AppText.footnote.copyWith(color: colors.secondaryLabel),
+            style: AppText.footnote.copyWith(color: colors.tertiaryLabel),
           ),
         ],
       ),
@@ -263,7 +250,7 @@ class _DetailPageState extends State<DetailPage> {
     final (statusColor, statusLabel) = switch (message.status) {
       'delivered' => (colors.success, 'Delivered'),
       'partially_delivered' => (colors.warning, 'Partially delivered'),
-      'sent' => (colors.success, 'Sent'),
+      'sent' => (colors.success, 'Sent to network'),
       'partially_sent' => (colors.warning, 'Partially sent'),
       'submitted' => (colors.warning, 'Submitted to carrier'),
       'failed' => (colors.danger, 'Failed'),

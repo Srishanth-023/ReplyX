@@ -5,8 +5,10 @@ import 'package:ctm/native.dart';
 import 'package:ctm/pages/configuration_page.dart';
 import 'package:ctm/pages/detail_page.dart';
 import 'package:ctm/pages/numbers_page.dart';
+import 'package:ctm/pages/rule_editor_page.dart';
 import 'package:ctm/pages/settings_page.dart';
 import 'package:ctm/pages/setup_page.dart';
+import 'package:ctm/theme.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -580,6 +582,125 @@ void main() {
       await tester.tap(find.text('Encrypt & copy'));
       await tester.pumpAndSettle();
       expect(exportedPassphrase, 'strong-pass-1');
+    },
+  );
+
+  testWidgets(
+    'Design system supports Dark/Light/System modes, picker Cancel safety, Log reset action, and RuleEditor at 200% scale',
+    (tester) async {
+      // Theme token verification
+      expect(appTheme('dark', Brightness.light).brightness, Brightness.dark);
+      expect(appTheme('light', Brightness.dark).brightness, Brightness.light);
+      expect(
+        appTheme('system', Brightness.light).scaffoldBackgroundColor,
+        AppColors.light.background,
+      );
+
+      var setCalls = 0;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        if (call.method == 'setSetting') setCalls++;
+        return switch (call.method) {
+          'getStatus' => jsonEncode({
+            'appVersion': '1.0.2',
+            'settings': {'master_enabled': '1', 'theme': 'light'},
+            'today': {
+              'missed': 1,
+              'sent': 1,
+              'failed': 0,
+              'cancelled': 0,
+              'skipped': 0,
+            },
+            'health': {
+              'smsReady': true,
+              'permissionsGranted': true,
+              'batteryUnrestricted': true,
+              'exactAlarms': true,
+            },
+            'setupComplete': true,
+          }),
+          'getRules' => '{"rules": [], "conflicts": []}',
+          'getTemplates' => '{"templates": []}',
+          'getLog' => () {
+            final args = call.arguments as Map?;
+            if (args?['status'] == 'failed') {
+              return '{"entries": []}';
+            }
+            return jsonEncode({
+              'entries': [
+                {
+                  'id': 1,
+                  'display': 'Alex',
+                  'occurredAt': 1700000000000,
+                  'state': 'dispatched',
+                  'ruleName': 'Default SMS',
+                  'callbackDone': false,
+                  'messageCount': 1,
+                  'failedCount': 0,
+                },
+              ],
+            });
+          }(),
+          'describeMessage' => jsonEncode({
+            'chars': 5,
+            'parts': 1,
+            'perPart': 160,
+            'unicode': false,
+          }),
+          'takeInitialRoute' => null,
+          _ => '{}',
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      await tester.pumpWidget(const ReplyXApp());
+      await tester.pumpAndSettle();
+
+      // Switch to Log, trigger empty state via Failed filter, and tap Reset filters
+      await tester.tap(find.text('Log'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alex'), findsOneWidget);
+
+      await tester.tap(find.text('Failed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reset filters'), findsOneWidget);
+      await tester.tap(find.text('Reset filters'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alex'), findsOneWidget);
+
+      // Switch to Settings -> open picker -> tap Cancel -> must NOT invoke setSetting
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Wait before replying'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(setCalls, 0);
+
+      // Verify RuleEditorPage renders cleanly in Light mode at 200% text scale with reduced motion
+      await tester.pumpWidget(
+        CupertinoApp(
+          theme: appTheme('light', Brightness.light),
+          home: const MediaQuery(
+            data: MediaQueryData(
+              textScaler: TextScaler.linear(2.0),
+              disableAnimations: true,
+            ),
+            child: RuleEditorPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('New rule'), findsWidgets);
+      expect(find.text('Save'), findsOneWidget);
+      expect(find.text('Applies to'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('{name}'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('{name}'), findsOneWidget);
     },
   );
 }

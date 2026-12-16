@@ -107,11 +107,17 @@ class _NumbersPageState extends State<NumbersPage> {
                       EmptyState(
                         icon: CupertinoIcons.person_2,
                         title: numbers.isEmpty
-                            ? 'The list is empty'
+                            ? 'No numbers added'
                             : 'No matching numbers',
                         message: numbers.isEmpty
-                            ? 'Add a number to start filtering.'
+                            ? 'Add phone numbers to block or allow replies.'
                             : null,
+                        actionLabel: numbers.isEmpty
+                            ? 'Add a number'
+                            : 'Clear filter',
+                        onAction: numbers.isEmpty
+                            ? _addNumber
+                            : () => setState(() => _searchController.clear()),
                       )
                     else
                       InsetSection(
@@ -121,10 +127,6 @@ class _NumbersPageState extends State<NumbersPage> {
                               (n) => InsetTile(
                                 title: n.pretty,
                                 subtitle: n.note,
-                                leading: GlyphBadge(
-                                  icon: CupertinoIcons.person_fill,
-                                  color: colors.secondaryLabel,
-                                ),
                                 trailing: CupertinoButton(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 4,
@@ -142,19 +144,20 @@ class _NumbersPageState extends State<NumbersPage> {
                             )
                             .toList(),
                       ),
-                    InsetSection(
-                      children: [
-                        InsetTile(
-                          title: 'Add a number',
-                          titleColor: colors.tint,
-                          leading: GlyphBadge(
-                            icon: CupertinoIcons.add,
-                            color: colors.tint,
+                    if (numbers.isNotEmpty)
+                      InsetSection(
+                        children: [
+                          InsetTile(
+                            title: 'Add a number',
+                            titleColor: colors.tint,
+                            leading: GlyphBadge(
+                              icon: CupertinoIcons.add,
+                              color: colors.tint,
+                            ),
+                            onTap: _addNumber,
                           ),
-                          onTap: _addNumber,
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                   ],
                   const SizedBox(height: 28),
                 ],

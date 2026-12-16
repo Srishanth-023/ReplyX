@@ -41,6 +41,7 @@ class _HomePageState extends State<HomePage> {
       (r) => r!.isActiveAt(now),
       orElse: () => null,
     );
+    final notice = _buildPriorityNotice(context, app, status, colors);
 
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
@@ -53,10 +54,7 @@ class _HomePageState extends State<HomePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _autoReply(context, app, status, activeTimeRule, now),
-                if (!status.health.looksHealthy)
-                  _readinessWarning(context, status.health),
-                if (status.legacyCountryWarning)
-                  _legacyCountryBanner(context, app, status),
+                ?notice,
                 if (status.health.pendingCallbacks > 0)
                   _pendingCallbacksBanner(
                     context,
@@ -65,7 +63,7 @@ class _HomePageState extends State<HomePage> {
                 _defaultReply(context, app, status),
                 _schedules(context, app, timeRules, now),
                 _templates(context, app, status),
-                const SizedBox(height: 32),
+                const SizedBox(height: AppSpace.lg),
               ],
             ),
           ),
@@ -90,11 +88,11 @@ class _HomePageState extends State<HomePage> {
     } else if (status.isTimedPaused) {
       subtitle = 'Paused until ${When.time(status.pauseUntil)}';
     } else if (!status.health.permissionsGranted || !status.health.smsReady) {
-      subtitle = 'Missing permissions — SMS unavailable';
+      subtitle = 'Permissions needed';
     } else if (activeRule != null) {
       final start = When.minuteOfDay(activeRule.timeStart!);
       final end = When.minuteOfDay(activeRule.timeEnd!);
-      subtitle = 'Schedule active · $start–$end';
+      subtitle = 'Schedule · $start–$end';
     } else {
       final delay = status.delaySeconds;
       subtitle = delay == 0
@@ -103,7 +101,12 @@ class _HomePageState extends State<HomePage> {
     }
 
     return InsetSection(
-      margin: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
+      margin: const EdgeInsetsDirectional.fromSTEB(
+        AppSpace.page,
+        AppSpace.sm,
+        AppSpace.page,
+        0,
+      ),
       children: [
         InsetTile(
           title: 'Auto-reply',
@@ -114,7 +117,6 @@ class _HomePageState extends State<HomePage> {
                 : status.health.looksHealthy
                 ? colors.success
                 : colors.warning,
-            size: 10,
           ),
           trailing: _togglingMaster
               ? const CupertinoActivityIndicator(radius: 9)
@@ -130,7 +132,10 @@ class _HomePageState extends State<HomePage> {
           InsetTile(
             title: 'Resume now',
             titleColor: colors.tint,
-            leading: const GlyphBadge(icon: CupertinoIcons.play_fill),
+            leading: GlyphBadge(
+              icon: CupertinoIcons.play_fill,
+              color: colors.tint,
+            ),
             onTap: () => _setPause(context, app, 0, masterEnabled: true),
           )
         else if (status.masterEnabled)
@@ -142,6 +147,64 @@ class _HomePageState extends State<HomePage> {
           ),
       ],
     );
+  }
+
+  Widget? _buildPriorityNotice(
+    BuildContext context,
+    AppController app,
+    AppStatus status,
+    AppColors colors,
+  ) {
+    final health = status.health;
+    if (!health.permissionsGranted || !health.smsReady) {
+      return InsetSection(
+        children: [
+          InsetTile(
+            title: 'Permissions required',
+            subtitle: 'Grant phone, call log, and SMS access in Settings',
+            leading: GlyphBadge(
+              icon: CupertinoIcons.exclamationmark_triangle,
+              color: colors.warning,
+            ),
+            showChevron: true,
+            onTap: () => widget.onOpenTab(2),
+          ),
+        ],
+      );
+    }
+    if (status.legacyCountryWarning) {
+      return InsetSection(
+        children: [
+          InsetTile(
+            title: 'Country code fixed to Turkey (+90)',
+            subtitle: 'Tap to switch to SIM and network auto-detection',
+            leading: GlyphBadge(
+              icon: CupertinoIcons.globe,
+              color: colors.warning,
+            ),
+            showChevron: true,
+            onTap: () => app.set('default_country_code', 'auto'),
+          ),
+        ],
+      );
+    }
+    if (!health.batteryUnrestricted) {
+      return InsetSection(
+        children: [
+          InsetTile(
+            title: 'Battery restriction active',
+            subtitle: 'Android may suspend background call watching',
+            leading: GlyphBadge(
+              icon: CupertinoIcons.bolt_slash,
+              color: colors.warning,
+            ),
+            showChevron: true,
+            onTap: () => widget.onOpenTab(2),
+          ),
+        ],
+      );
+    }
+    return null;
   }
 
   Future<void> _toggleMaster(
@@ -197,7 +260,7 @@ class _HomePageState extends State<HomePage> {
           style: TextStyle(fontFamily: 'Inter'),
         ),
         message: const Text(
-          'Calls will still be logged while paused, and replies resume automatically when the timer ends.',
+          'Missed calls are still logged while paused. Replies resume automatically when the timer ends.',
           style: TextStyle(fontFamily: 'Inter'),
         ),
         actions: [
@@ -251,60 +314,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _readinessWarning(BuildContext context, Health health) {
-    final colors = AppColors.of(context);
-    final String title;
-    final String subtitle;
-    if (!health.permissionsGranted || !health.smsReady) {
-      title = 'Required permissions missing';
-      subtitle = 'Tap to grant phone, call log, and SMS access';
-    } else if (!health.batteryUnrestricted) {
-      title = 'Battery restriction active';
-      subtitle = 'Android may kill ReplyX in the background';
-    } else {
-      title = 'Background access blocked';
-      subtitle = 'Review permissions and battery settings';
-    }
-
-    return InsetSection(
-      children: [
-        InsetTile(
-          title: title,
-          subtitle: subtitle,
-          leading: GlyphBadge(
-            icon: CupertinoIcons.exclamationmark_triangle,
-            color: colors.warning,
-          ),
-          showChevron: true,
-          onTap: () => widget.onOpenTab(2),
-        ),
-      ],
-    );
-  }
-
-  Widget _legacyCountryBanner(
-    BuildContext context,
-    AppController app,
-    AppStatus status,
-  ) {
-    final colors = AppColors.of(context);
-    return InsetSection(
-      children: [
-        InsetTile(
-          title: 'Country code fixed to Turkey (+90)',
-          subtitle:
-              'Inherited from an older version. Tap to switch to SIM/network auto-detect.',
-          leading: GlyphBadge(
-            icon: CupertinoIcons.globe,
-            color: colors.warning,
-          ),
-          showChevron: true,
-          onTap: () => app.set('default_country_code', 'auto'),
-        ),
-      ],
-    );
-  }
-
   Widget _pendingCallbacksBanner(BuildContext context, int count) {
     final colors = AppColors.of(context);
     return InsetSection(
@@ -313,7 +322,7 @@ class _HomePageState extends State<HomePage> {
           title: count == 1
               ? '1 missed caller to call back'
               : '$count missed callers to call back',
-          subtitle: 'Review and mark callbacks in Log',
+          subtitle: 'View and mark callbacks in Log',
           leading: GlyphBadge(
             icon: CupertinoIcons.phone_arrow_up_right,
             color: colors.tint,
@@ -339,7 +348,7 @@ class _HomePageState extends State<HomePage> {
             title:
                 '${When.minuteOfDay(rule.timeStart!)}–${When.minuteOfDay(rule.timeEnd!)}',
             subtitle: [
-              if (rule.isActiveAt(now)) 'Active now',
+              if (rule.isActiveAt(now)) 'Active',
               if (rule.daysOfWeek != null && rule.daysOfWeek!.isNotEmpty)
                 rule.daysLabel,
               if (rule.messages.isNotEmpty) rule.messages.first,
@@ -392,8 +401,7 @@ class _HomePageState extends State<HomePage> {
     final message = status.defaultSmsMessage.trim();
     return InsetSection(
       header: 'Default reply',
-      footer:
-          'Used when no schedule or custom rule matches. Supports {name}, {time}, {callback_time}.',
+      footer: 'Sent when no schedule or custom rule matches.',
       children: [
         InsetTile(
           title: 'Send default reply',
@@ -407,7 +415,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         InsetTile(
-          title: message.isEmpty ? 'Write a reply' : message,
+          title: message.isEmpty ? 'Write default message' : message,
           maxTitleLines: 3,
           leading: const GlyphBadge(icon: CupertinoIcons.pencil),
           onTap: () => _openDefaultSheet(context, app, message),
@@ -424,14 +432,17 @@ class _HomePageState extends State<HomePage> {
       header: 'Templates',
       footer: app.templates.isEmpty
           ? null
-          : 'Select a template to use it as your default reply.',
+          : 'Tap a template to set it as your default reply.',
       children: [
         for (final template in app.templates)
           InsetTile(
             title: template.body,
             leading: status.defaultSmsEnabled && template.body.trim() == message
-                ? const GlyphBadge(icon: CupertinoIcons.check_mark)
-                : const SizedBox(width: 24),
+                ? GlyphBadge(
+                    icon: CupertinoIcons.check_mark,
+                    color: colors.tint,
+                  )
+                : const SizedBox(width: 22),
             trailing: CupertinoButton(
               padding: EdgeInsets.zero,
               onPressed: () => _openTemplateSheet(context, app, template),
@@ -474,7 +485,15 @@ class _HomePageState extends State<HomePage> {
   ) async {
     await showCupertinoModalPopup<void>(
       context: context,
-      builder: (_) => _DefaultMessageSheet(app: app, initialText: current),
+      builder: (_) => _MessageEditorSheet(
+        app: app,
+        initialText: current,
+        title: 'Default reply',
+        placeholder: 'Write your default missed-call SMS',
+        primaryLabel: 'Save & use',
+        secondaryLabel: 'Save as template',
+        mode: _EditorMode.defaultReply,
+      ),
     );
   }
 
@@ -485,41 +504,54 @@ class _HomePageState extends State<HomePage> {
   ) async {
     await showCupertinoModalPopup<void>(
       context: context,
-      builder: (_) => _TemplateSheet(app: app, template: template),
+      builder: (_) => _MessageEditorSheet(
+        app: app,
+        initialText: template?.body ?? '',
+        template: template,
+        title: template == null ? 'New template' : 'Edit template',
+        placeholder: 'Reusable SMS template',
+        primaryLabel: 'Save & set default',
+        secondaryLabel: 'Save template only',
+        mode: _EditorMode.template,
+      ),
     );
   }
 }
 
-void _insertToken(TextEditingController controller, String token) {
-  final sel = controller.selection;
-  final text = controller.text;
-  final start = sel.isValid ? sel.start : text.length;
-  final end = sel.isValid ? sel.end : text.length;
-  final next = text.replaceRange(start, end, token);
-  controller.value = TextEditingValue(
-    text: next,
-    selection: TextSelection.collapsed(offset: start + token.length),
-  );
-}
+enum _EditorMode { defaultReply, template }
 
-// =============================================================================
-// 2-tap Default SMS Sheet
-// =============================================================================
-
-class _DefaultMessageSheet extends StatefulWidget {
-  const _DefaultMessageSheet({required this.app, required this.initialText});
+class _MessageEditorSheet extends StatefulWidget {
+  const _MessageEditorSheet({
+    required this.app,
+    required this.initialText,
+    required this.title,
+    required this.placeholder,
+    required this.primaryLabel,
+    required this.secondaryLabel,
+    required this.mode,
+    this.template,
+  });
 
   final AppController app;
   final String initialText;
+  final String title;
+  final String placeholder;
+  final String primaryLabel;
+  final String secondaryLabel;
+  final _EditorMode mode;
+  final MessageTemplate? template;
 
   @override
-  State<_DefaultMessageSheet> createState() => _DefaultMessageSheetState();
+  State<_MessageEditorSheet> createState() => _MessageEditorSheetState();
 }
 
-class _DefaultMessageSheetState extends State<_DefaultMessageSheet> {
+class _MessageEditorSheetState extends State<_MessageEditorSheet> {
   late final TextEditingController _controller;
   MessageShape? _shape;
   bool _saving = false;
+
+  bool get _isNewTemplate =>
+      widget.mode == _EditorMode.template && widget.template == null;
 
   @override
   void initState() {
@@ -550,27 +582,37 @@ class _DefaultMessageSheetState extends State<_DefaultMessageSheet> {
     super.dispose();
   }
 
-  Future<void> _save({bool alsoSaveTemplate = false}) async {
+  Future<void> _submit({required bool secondary}) async {
     final text = _controller.text.trim();
     if (text.isEmpty) {
       await showError(
         context,
-        'Enter a message to send via SMS.',
+        'Enter an SMS message first.',
         title: 'Empty message',
       );
       return;
     }
     setState(() => _saving = true);
     try {
-      await widget.app.set('default_sms_message', text);
-      await widget.app.set('default_sms_enabled', '1');
-      if (alsoSaveTemplate) {
-        final alreadyExists = widget.app.templates.any(
-          (t) => t.body.trim() == text,
+      if (widget.mode == _EditorMode.defaultReply) {
+        await widget.app.set('default_sms_message', text);
+        await widget.app.set('default_sms_enabled', '1');
+        if (secondary) {
+          final exists = widget.app.templates.any((t) => t.body.trim() == text);
+          if (!exists) {
+            final updated = await Native.saveTemplate(body: text);
+            widget.app.adoptTemplates(updated);
+          }
+        }
+      } else {
+        final updated = await Native.saveTemplate(
+          id: widget.template?.id,
+          body: text,
         );
-        if (!alreadyExists) {
-          final updated = await Native.saveTemplate(body: text);
-          widget.app.adoptTemplates(updated);
+        widget.app.adoptTemplates(updated);
+        if (!secondary) {
+          await widget.app.set('default_sms_message', text);
+          await widget.app.set('default_sms_enabled', '1');
         }
       }
       if (mounted) Navigator.of(context).pop();
@@ -582,202 +624,7 @@ class _DefaultMessageSheetState extends State<_DefaultMessageSheet> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    final shape = _shape;
-
-    return FormSheet(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  'Default reply',
-                  style: AppText.headline.copyWith(color: colors.label),
-                ),
-              ),
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                minimumSize: Size.zero,
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(
-                  'Cancel',
-                  style: AppText.subhead.copyWith(color: colors.secondaryLabel),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.border, width: 0.8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CupertinoTextField.borderless(
-                  controller: _controller,
-                  autofocus: true,
-                  maxLines: 5,
-                  minLines: 3,
-                  placeholder: 'What should missed callers receive by SMS?',
-                  placeholderStyle: AppText.body.copyWith(
-                    color: colors.tertiaryLabel,
-                  ),
-                  style: AppText.body.copyWith(color: colors.label),
-                  padding: EdgeInsets.zero,
-                ),
-                if (shape != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    '${shape.chars}/${shape.perPart} · ${shape.parts} '
-                    '${shape.parts == 1 ? 'SMS part' : 'SMS parts'}'
-                    '${shape.unicode ? ' · unicode' : ''}',
-                    style: AppText.caption.copyWith(
-                      color: shape.parts > 1
-                          ? colors.warning
-                          : colors.secondaryLabel,
-                    ),
-                  ),
-                  if (shape.preview != null &&
-                      _controller.text.contains('{')) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Preview: ${shape.preview}',
-                      style: AppText.caption.copyWith(
-                        color: colors.secondaryLabel,
-                      ),
-                    ),
-                  ],
-                  if (shape.unknownPlaceholders.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Unknown placeholder(s): ${shape.unknownPlaceholders.join(', ')}',
-                      style: AppText.caption.copyWith(color: colors.warning),
-                    ),
-                  ],
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          PlaceholderChipBar(
-            onInsert: (token) => _insertToken(_controller, token),
-          ),
-          const SizedBox(height: 14),
-          PrimaryButton(
-            label: 'Save & use now',
-            busy: _saving,
-            onPressed: () => _save(alsoSaveTemplate: false),
-          ),
-          const SizedBox(height: 6),
-          CupertinoButton(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            onPressed: _saving ? null : () => _save(alsoSaveTemplate: true),
-            child: Text(
-              'Use & save to templates',
-              style: AppText.subhead.copyWith(
-                color: colors.secondaryLabel,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// =============================================================================
-// Create / Edit Saved Default Template Sheet
-// =============================================================================
-
-class _TemplateSheet extends StatefulWidget {
-  const _TemplateSheet({required this.app, this.template});
-
-  final AppController app;
-  final MessageTemplate? template;
-
-  @override
-  State<_TemplateSheet> createState() => _TemplateSheetState();
-}
-
-class _TemplateSheetState extends State<_TemplateSheet> {
-  late final TextEditingController _controller;
-  MessageShape? _shape;
-  bool _saving = false;
-
-  bool get _isNew => widget.template == null;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.template?.body ?? '');
-    _controller.addListener(_describe);
-    _describe();
-  }
-
-  Future<void> _describe() async {
-    final text = _controller.text;
-    if (text.isEmpty) {
-      if (mounted) setState(() => _shape = null);
-      return;
-    }
-    try {
-      final shape = await Native.describeMessage(
-        text,
-        substitute: text.contains('{'),
-      );
-      if (mounted) setState(() => _shape = shape);
-    } catch (_) {}
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save({required bool setAsDefault}) async {
-    final text = _controller.text.trim();
-    if (text.isEmpty) {
-      await showError(
-        context,
-        'Enter the template SMS message.',
-        title: 'Empty message',
-      );
-      return;
-    }
-    setState(() => _saving = true);
-    try {
-      final updated = await Native.saveTemplate(
-        id: widget.template?.id,
-        body: text,
-      );
-      widget.app.adoptTemplates(updated);
-      if (setAsDefault) {
-        await widget.app.set('default_sms_message', text);
-        await widget.app.set('default_sms_enabled', '1');
-      }
-      if (mounted) Navigator.of(context).pop();
-    } catch (e) {
-      if (mounted) {
-        setState(() => _saving = false);
-        await showError(context, e);
-      }
-    }
-  }
-
-  Future<void> _delete() async {
+  Future<void> _deleteTemplate() async {
     final id = widget.template?.id;
     if (id == null) return;
     setState(() => _saving = true);
@@ -796,10 +643,9 @@ class _TemplateSheetState extends State<_TemplateSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final shape = _shape;
 
     return FormSheet(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      padding: const EdgeInsets.fromLTRB(AppSpace.page, 14, AppSpace.page, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -809,13 +655,13 @@ class _TemplateSheetState extends State<_TemplateSheet> {
             children: [
               Flexible(
                 child: Text(
-                  _isNew ? 'New template' : 'Edit template',
+                  widget.title,
                   style: AppText.headline.copyWith(color: colors.label),
                 ),
               ),
               CupertinoButton(
                 padding: EdgeInsets.zero,
-                minimumSize: Size.zero,
+                minimumSize: const Size(48, 32),
                 onPressed: () => Navigator.of(context).pop(),
                 child: Text(
                   'Cancel',
@@ -825,80 +671,34 @@ class _TemplateSheetState extends State<_TemplateSheet> {
             ],
           ),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.border, width: 0.8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CupertinoTextField.borderless(
-                  controller: _controller,
-                  autofocus: true,
-                  maxLines: 5,
-                  minLines: 3,
-                  placeholder: 'Write a message you can reuse anytime',
-                  placeholderStyle: AppText.body.copyWith(
-                    color: colors.tertiaryLabel,
-                  ),
-                  style: AppText.body.copyWith(color: colors.label),
-                  padding: EdgeInsets.zero,
-                ),
-                if (shape != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    '${shape.chars}/${shape.perPart} · ${shape.parts} '
-                    '${shape.parts == 1 ? 'SMS part' : 'SMS parts'}'
-                    '${shape.unicode ? ' · unicode' : ''}',
-                    style: AppText.caption.copyWith(
-                      color: shape.parts > 1
-                          ? colors.warning
-                          : colors.secondaryLabel,
-                    ),
-                  ),
-                  if (shape.preview != null &&
-                      _controller.text.contains('{')) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Preview: ${shape.preview}',
-                      style: AppText.caption.copyWith(
-                        color: colors.secondaryLabel,
-                      ),
-                    ),
-                  ],
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          PlaceholderChipBar(
-            onInsert: (token) => _insertToken(_controller, token),
+          MessageComposerField(
+            controller: _controller,
+            placeholder: widget.placeholder,
+            shape: _shape,
+            autofocus: true,
           ),
           const SizedBox(height: 14),
           PrimaryButton(
-            label: 'Save & set as default',
+            label: widget.primaryLabel,
             busy: _saving,
-            onPressed: () => _save(setAsDefault: true),
+            onPressed: () => _submit(secondary: false),
           ),
           const SizedBox(height: 6),
           CupertinoButton(
             padding: const EdgeInsets.symmetric(vertical: 10),
-            onPressed: _saving ? null : () => _save(setAsDefault: false),
+            onPressed: _saving ? null : () => _submit(secondary: true),
             child: Text(
-              'Save template only',
+              widget.secondaryLabel,
               style: AppText.subhead.copyWith(
                 color: colors.secondaryLabel,
                 fontWeight: FontWeight.w500,
               ),
             ),
           ),
-          if (!_isNew)
+          if (widget.mode == _EditorMode.template && !_isNewTemplate)
             CupertinoButton(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              onPressed: _saving ? null : _delete,
+              onPressed: _saving ? null : _deleteTemplate,
               child: Text(
                 'Delete template',
                 style: AppText.subhead.copyWith(
@@ -912,10 +712,6 @@ class _TemplateSheetState extends State<_TemplateSheet> {
     );
   }
 }
-
-// =============================================================================
-// Fast Timed-SMS Schedule Sheet
-// =============================================================================
 
 class _TimeScheduleSheet extends StatefulWidget {
   const _TimeScheduleSheet({this.rule});
@@ -972,77 +768,6 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
     super.dispose();
   }
 
-  Future<void> _pickExactTime({
-    required String title,
-    required int currentMinute,
-    required ValueChanged<int> onPicked,
-  }) async {
-    final colors = AppColors.of(context);
-    var chosen = currentMinute;
-    final initial = DateTime(
-      2026,
-      1,
-      1,
-      currentMinute ~/ 60,
-      currentMinute % 60,
-    );
-
-    await showCupertinoModalPopup<void>(
-      context: context,
-      builder: (ctx) => Container(
-        height: 270,
-        decoration: BoxDecoration(
-          color: colors.card,
-          border: Border(top: BorderSide(color: colors.border, width: 0.8)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        style: AppText.headline.copyWith(color: colors.label),
-                      ),
-                    ),
-                    CupertinoButton(
-                      padding: EdgeInsets.zero,
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: Text(
-                        'Done',
-                        style: AppText.body.copyWith(
-                          color: colors.tint,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: CupertinoDatePicker(
-                  mode: CupertinoDatePickerMode.time,
-                  use24hFormat: true,
-                  initialDateTime: initial,
-                  onDateTimeChanged: (dt) => chosen = dt.hour * 60 + dt.minute,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    onPicked(chosen);
-  }
-
   Future<void> _save() async {
     if (_startMinute == _endMinute) {
       await showError(
@@ -1056,7 +781,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
     if (text.isEmpty) {
       await showError(
         context,
-        'Enter the SMS message to send during this time.',
+        'Enter the SMS message for this schedule.',
         title: 'Empty message',
       );
       return;
@@ -1111,12 +836,11 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final shape = _shape;
     final wrapsMidnight = _startMinute > _endMinute;
     const dayLabels = {1: 'M', 2: 'T', 3: 'W', 4: 'T', 5: 'F', 6: 'S', 7: 'S'};
 
     return FormSheet(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      padding: const EdgeInsets.fromLTRB(AppSpace.page, 14, AppSpace.page, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1126,13 +850,13 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
             children: [
               Flexible(
                 child: Text(
-                  _isNew ? 'Schedule SMS' : 'Edit schedule',
+                  _isNew ? 'Add schedule' : 'Edit schedule',
                   style: AppText.headline.copyWith(color: colors.label),
                 ),
               ),
               CupertinoButton(
                 padding: EdgeInsets.zero,
-                minimumSize: Size.zero,
+                minimumSize: const Size(48, 32),
                 onPressed: () => Navigator.of(context).pop(false),
                 child: Text(
                   'Cancel',
@@ -1149,11 +873,14 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
                   colors: colors,
                   label: 'FROM',
                   value: When.minuteOfDay(_startMinute),
-                  onTap: () => _pickExactTime(
-                    title: 'Start time',
-                    currentMinute: _startMinute,
-                    onPicked: (m) => setState(() => _startMinute = m),
-                  ),
+                  onTap: () async {
+                    final m = await showTimeWheelPicker(
+                      context: context,
+                      title: 'Start time',
+                      currentMinute: _startMinute,
+                    );
+                    if (m != null && mounted) setState(() => _startMinute = m);
+                  },
                 ),
               ),
               Padding(
@@ -1169,11 +896,14 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
                   colors: colors,
                   label: 'TO',
                   value: When.minuteOfDay(_endMinute),
-                  onTap: () => _pickExactTime(
-                    title: 'End time',
-                    currentMinute: _endMinute,
-                    onPicked: (m) => setState(() => _endMinute = m),
-                  ),
+                  onTap: () async {
+                    final m = await showTimeWheelPicker(
+                      context: context,
+                      title: 'End time',
+                      currentMinute: _endMinute,
+                    );
+                    if (m != null && mounted) setState(() => _endMinute = m);
+                  },
                 ),
               ),
             ],
@@ -1186,7 +916,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
                 style: AppText.caption.copyWith(color: colors.secondaryLabel),
               ),
             ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpace.md),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -1199,7 +929,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
                   ),
                   minimumSize: const Size(34, 34),
                   color: _days.contains(entry.key) ? colors.tint : colors.fill,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppRadius.chip),
                   onPressed: () => setState(() {
                     if (_days.contains(entry.key)) {
                       _days.remove(entry.key);
@@ -1219,48 +949,14 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.border, width: 0.8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CupertinoTextField.borderless(
-                  controller: _messageController,
-                  autofocus: _isNew,
-                  maxLines: 4,
-                  minLines: 3,
-                  placeholder: 'Custom SMS message for this time period',
-                  placeholderStyle: AppText.body.copyWith(
-                    color: colors.tertiaryLabel,
-                  ),
-                  style: AppText.body.copyWith(color: colors.label),
-                  padding: EdgeInsets.zero,
-                ),
-                if (shape != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    '${shape.chars}/${shape.perPart} · ${shape.parts} '
-                    '${shape.parts == 1 ? 'SMS part' : 'SMS parts'}'
-                    '${shape.unicode ? ' · unicode' : ''}',
-                    style: AppText.caption.copyWith(
-                      color: shape.parts > 1
-                          ? colors.warning
-                          : colors.secondaryLabel,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          PlaceholderChipBar(
-            onInsert: (token) => _insertToken(_messageController, token),
+          const SizedBox(height: AppSpace.md),
+          MessageComposerField(
+            controller: _messageController,
+            placeholder: 'SMS message for this schedule',
+            shape: _shape,
+            autofocus: _isNew,
+            minLines: 3,
+            maxLines: 4,
           ),
           const SizedBox(height: 14),
           PrimaryButton(
@@ -1269,7 +965,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
             onPressed: _save,
           ),
           if (!_isNew) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpace.sm),
             CupertinoButton(
               padding: const EdgeInsets.symmetric(vertical: 10),
               onPressed: _saving ? null : _delete,
@@ -1299,7 +995,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         border: Border.all(color: colors.border, width: 0.8),
       ),
       child: Column(
@@ -1312,10 +1008,7 @@ class _TimeScheduleSheetState extends State<_TimeScheduleSheet> {
           const SizedBox(height: 3),
           Text(
             value,
-            style: AppText.title.copyWith(
-              color: colors.label,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+            style: AppText.numeric(AppText.title).copyWith(color: colors.label),
           ),
         ],
       ),
