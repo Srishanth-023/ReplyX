@@ -27,3 +27,8 @@ motion/node_modules/
 
 # APKs staged for the download page are build artifacts.
 site/download/
+
+# Local custom font assets
+app/assets/fonts/Audiowide/
+app/assets/fonts/Google_Sans/
+app/assets/fonts/Inter/

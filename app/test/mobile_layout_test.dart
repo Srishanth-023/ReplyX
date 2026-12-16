@@ -54,7 +54,7 @@ void main() {
       final context = tester.element(find.text('Auto-reply'));
       final theme = CupertinoTheme.of(context);
       expect(theme.scaffoldBackgroundColor, const Color(0xFF000000));
-      expect(theme.textTheme.textStyle.fontFamily, 'Roboto');
+      expect(theme.textTheme.textStyle.fontFamily, 'Inter');
       expect(MediaQuery.textScalerOf(context).scale(16), 32);
       expect(find.text('Waits 1 minute before replying'), findsOneWidget);
       expect(find.text('09:00–17:00'), findsOneWidget);

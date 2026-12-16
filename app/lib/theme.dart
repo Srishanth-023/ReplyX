@@ -1,5 +1,4 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 
 class AppColors {
   const AppColors({
@@ -106,12 +105,8 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
   };
   final colors = brightness == Brightness.dark ? AppColors.dark : AppColors.light;
   final textTheme = CupertinoTextThemeData(primaryColor: colors.tint);
-  final systemFont = switch (defaultTargetPlatform) {
-    TargetPlatform.android => 'Roboto',
-    TargetPlatform.iOS || TargetPlatform.macOS => textTheme.textStyle.fontFamily,
-    _ => null,
-  };
-  final body = AppText.body.copyWith(color: colors.label, fontFamily: systemFont);
+  const appFont = 'Inter';
+  final body = AppText.body.copyWith(color: colors.label, fontFamily: appFont);
 
   return CupertinoThemeData(
     brightness: brightness,
@@ -121,17 +116,17 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
     barBackgroundColor: colors.background,
     textTheme: textTheme.copyWith(
       textStyle: body,
-      navTitleTextStyle: AppText.headline.copyWith(color: colors.label, fontFamily: systemFont),
+      navTitleTextStyle: AppText.headline.copyWith(color: colors.label, fontFamily: appFont),
       navLargeTitleTextStyle: AppText.largeTitle.copyWith(
         color: colors.label,
-        fontFamily: systemFont,
+        fontFamily: appFont,
       ),
       actionTextStyle: body.copyWith(color: colors.tint, fontWeight: FontWeight.w600),
-      actionSmallTextStyle: textTheme.actionSmallTextStyle.copyWith(fontFamily: systemFont),
-      navActionTextStyle: textTheme.navActionTextStyle.copyWith(fontFamily: systemFont),
-      tabLabelTextStyle: textTheme.tabLabelTextStyle.copyWith(fontFamily: systemFont),
-      pickerTextStyle: textTheme.pickerTextStyle.copyWith(fontFamily: systemFont),
-      dateTimePickerTextStyle: textTheme.dateTimePickerTextStyle.copyWith(fontFamily: systemFont),
+      actionSmallTextStyle: textTheme.actionSmallTextStyle.copyWith(fontFamily: appFont),
+      navActionTextStyle: textTheme.navActionTextStyle.copyWith(fontFamily: appFont),
+      tabLabelTextStyle: textTheme.tabLabelTextStyle.copyWith(fontFamily: appFont),
+      pickerTextStyle: textTheme.pickerTextStyle.copyWith(fontFamily: appFont),
+      dateTimePickerTextStyle: textTheme.dateTimePickerTextStyle.copyWith(fontFamily: appFont),
     ),
   );
 }
