@@ -25,7 +25,7 @@
    - Rejected call -> silent by default; replies only when `reply_on_rejected` is enabled.
    - Emergency (`911`/`112`/`100`/`108`), short code, withheld/restricted caller ID, toll-free/premium -> blocked.
 6. **Concurrent & Edge Conditions**: Call waiting while on an active call; two rapid distinct callers; reboot and timezone shift with pending scheduled reply (confirm per-rule `dispatch_due_at` and expired reply cancellation).
-7. **24h / 48h / 72h Endurance**: Leave Watchdog running over 72h with periodic test missed calls; inspect Android Battery stats (`adb shell dumpsys batterystats cc.ubermensch.ctm`), PSS memory stability, and zero crashes/ANRs.
+7. **24h / 48h / 72h Endurance**: Leave Watchdog running over 72h with periodic test missed calls; inspect Android Battery stats (`adb shell dumpsys batterystats arm.sri.cbe`), PSS memory stability, and zero crashes/ANRs.
 8. **AES-256-GCM Encrypted Backup & Restore**: Export passphrase-encrypted backup, tamper 1 byte -> confirm rejection, restore valid backup -> confirm all rules/numbers/settings restored and `bridge_*` untouched.
 
 ## 4. Release-Blocking Defect Classifications
@@ -54,8 +54,8 @@ Redacted Diagnostics JSON: <paste output of Copy redacted diagnostics>
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 & $adb dumpsys batterystats --reset
 # Run 24h / 48h / 72h closed-beta usage on physical device, then collect:
-& $adb shell dumpsys batterystats cc.ubermensch.ctm
-& $adb shell dumpsys meminfo cc.ubermensch.ctm
-& $adb shell dumpsys activity services cc.ubermensch.ctm
+& $adb shell dumpsys batterystats arm.sri.cbe
+& $adb shell dumpsys meminfo arm.sri.cbe
+& $adb shell dumpsys activity services arm.sri.cbe
 & $adb logcat -d -t 200 *:E | Select-String "ctm|Watchdog|ReplyX"
 ```

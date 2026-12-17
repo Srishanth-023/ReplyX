@@ -49,22 +49,28 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
 
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
-      child: CustomScrollView(
-        slivers: [
-          CupertinoSliverNavigationBar(
-            largeTitle: const Text('Rules'),
-            trailing: rules == null || rules.length < 2
-                ? null
-                : CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    onPressed: () => setState(() => _editing = !_editing),
-                    child: Text(_editing ? 'Done' : 'Reorder'),
-                  ),
-          ),
-          CupertinoSliverRefreshControl(onRefresh: _load),
-          SliverToBoxAdapter(child: _body(context, colors, rules)),
-          const SliverToBoxAdapter(child: SizedBox(height: 28)),
-        ],
+      child: GlassPageBackdrop(
+        child: CustomScrollView(
+          slivers: [
+            CupertinoSliverNavigationBar(
+              largeTitle: const Text('Rules'),
+              backgroundColor: colors.background.withValues(alpha: 0.78),
+              border: Border(
+                bottom: BorderSide(color: colors.glassSeparator, width: 0.6),
+              ),
+              trailing: rules == null || rules.length < 2
+                  ? null
+                  : CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      onPressed: () => setState(() => _editing = !_editing),
+                      child: Text(_editing ? 'Done' : 'Reorder'),
+                    ),
+            ),
+            CupertinoSliverRefreshControl(onRefresh: _load),
+            SliverToBoxAdapter(child: _body(context, colors, rules)),
+            const SliverToBoxAdapter(child: SizedBox(height: 28)),
+          ],
+        ),
       ),
     );
   }

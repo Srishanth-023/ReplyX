@@ -194,7 +194,7 @@ if not "%INSTALL_RC%"=="0" (
         findstr /C:"INSTALL_FAILED_UPDATE_INCOMPATIBLE" "%INSTALL_LOG%" >nul 2>&1
         if not errorlevel 1 (
             echo.
-            echo Install blocked: existing cc.ubermensch.ctm on %DEVICE_ID% uses a different signing key.
+            echo Install blocked: existing arm.sri.cbe on %DEVICE_ID% uses a different signing key.
             echo Preserving existing app data; back up your rules/settings and uninstall manually before installing this build.
         )
     )
@@ -207,7 +207,7 @@ del /f /q "%INSTALL_LOG%" >nul 2>&1
 "%ADB_BIN%" -s %DEVICE_ID% push "%APK_OUT%" /sdcard/Download/ReplyX.apk >nul
 
 echo [4/4] Launching ReplyX...
-"%ADB_BIN%" -s %DEVICE_ID% shell am start -W -n cc.ubermensch.ctm/.MainActivity
+"%ADB_BIN%" -s %DEVICE_ID% shell am start -W -n arm.sri.cbe/.MainActivity
 if errorlevel 1 (
     echo Launch failed.
     exit /b 1

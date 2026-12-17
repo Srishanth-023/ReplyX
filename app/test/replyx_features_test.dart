@@ -9,12 +9,13 @@ import 'package:ctm/pages/rule_editor_page.dart';
 import 'package:ctm/pages/settings_page.dart';
 import 'package:ctm/pages/setup_page.dart';
 import 'package:ctm/theme.dart';
+import 'package:ctm/widgets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const native = MethodChannel('cc.ubermensch.ctm/native');
+  const native = MethodChannel('arm.sri.cbe/native');
 
   test('AppStatus, Rule, and BridgeState preserve WhatsApp and SMS fields', () {
     final status = AppStatus.fromJson({
@@ -78,6 +79,12 @@ void main() {
       var setupCompleteCalled = false;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       messenger.setMockMethodCallHandler(native, (call) async {
         return switch (call.method) {
           'getSetupStatus' => jsonEncode({
@@ -148,6 +155,8 @@ void main() {
         find.text('Start watching for calls'),
         200,
       );
+      await tester.ensureVisible(find.text('Start watching for calls'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Start watching for calls'));
       await tester.pumpAndSettle();
 
@@ -165,6 +174,12 @@ void main() {
       var resumed = false;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       messenger.setMockMethodCallHandler(native, (call) async {
         return switch (call.method) {
           'getStatus' => jsonEncode({
@@ -229,8 +244,10 @@ void main() {
       await tester.pumpWidget(const ReplyXApp());
       await tester.pumpAndSettle();
 
+      expect(find.text('Overview'), findsOneWidget);
       expect(find.text('2 missed callers to call back'), findsOneWidget);
       expect(find.text('Resume now'), findsOneWidget);
+      expect(find.byType(GlassContainer), findsWidgets);
 
       await tester.tap(find.text('Resume now'));
       await tester.pumpAndSettle();
@@ -239,9 +256,10 @@ void main() {
   );
 
   testWidgets(
-    'LogPage stress-renders 250 entries and DetailPage tracks multipart & callback',
+    'LogPage removes callbacks filter, stress-renders 250 entries, Clear dialog pops cleanly, and DetailPage tracks multipart & callback',
     (tester) async {
       var callbackMarked = false;
+      var cleared = false;
       final entries = List.generate(
         250,
         (i) => {
@@ -260,15 +278,21 @@ void main() {
 
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       messenger.setMockMethodCallHandler(native, (call) async {
         return switch (call.method) {
           'getStatus' => jsonEncode({
             'settings': {'master_enabled': '1'},
             'today': {
-              'missed': 250,
-              'sent': 84,
+              'missed': cleared ? 0 : 250,
+              'sent': cleared ? 0 : 84,
               'failed': 0,
-              'cancelled': 166,
+              'cancelled': cleared ? 0 : 166,
               'skipped': 0,
             },
             'health': {
@@ -281,7 +305,11 @@ void main() {
           }),
           'getRules' => '{"rules": [], "conflicts": []}',
           'getTemplates' => '{"templates": []}',
-          'getLog' => jsonEncode({'entries': entries}),
+          'getLog' => jsonEncode({'entries': cleared ? [] : entries}),
+          'clearHistory' => () {
+            cleared = true;
+            return '{"ok": true}';
+          }(),
           'getLogEntry' => jsonEncode({
             'id': 1,
             'display': 'Caller 0',
@@ -322,14 +350,27 @@ void main() {
 
       await tester.tap(find.text('Log'));
       await tester.pumpAndSettle();
+      expect(find.text('Callbacks'), findsNothing);
       expect(find.text('Caller 0'), findsOneWidget);
 
+      // Cancel must dismiss dialog cleanly without leaving modal stuck
       await tester.tap(find.text('Clear'));
       await tester.pumpAndSettle();
       final dialogTitle = tester.widget<Text>(find.text('Clear history?'));
       expect(dialogTitle.style?.fontFamily, 'Inter');
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
+      expect(find.text('Clear history?'), findsNothing);
+      expect(cleared, isFalse);
+
+      // Confirm Clear must dismiss dialog cleanly and clear history
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Clear history?'), findsNothing);
+      expect(cleared, isTrue);
+      expect(find.text('No activity yet'), findsOneWidget);
 
       await tester.pumpWidget(const CupertinoApp(home: DetailPage(callId: 1)));
       await tester.pumpAndSettle();
@@ -469,6 +510,12 @@ void main() {
       String? updatedCountrySetting;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       messenger.setMockMethodCallHandler(native, (call) async {
         return switch (call.method) {
           'getStatus' => jsonEncode({
@@ -561,6 +608,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('Automation & Rules'), findsOneWidget);
+      expect(find.text('Messages & Channels'), findsOneWidget);
+      expect(find.text('Quiet Hours & Summary'), findsOneWidget);
+      expect(find.byType(GlassContainer), findsWidgets);
+
       await tester.ensureVisible(find.text('Export configuration backup'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Export configuration backup'));
@@ -582,6 +634,11 @@ void main() {
       await tester.tap(find.text('Encrypt & copy'));
       await tester.pumpAndSettle();
       expect(exportedPassphrase, 'strong-pass-1');
+      expect(find.byType(CupertinoAlertDialog), findsOneWidget);
+      expect(find.text('Encrypted backup copied'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted backup copied'), findsNothing);
     },
   );
 
@@ -599,6 +656,12 @@ void main() {
       var setCalls = 0;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       messenger.setMockMethodCallHandler(native, (call) async {
         if (call.method == 'setSetting') setCalls++;
         return switch (call.method) {

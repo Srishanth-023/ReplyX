@@ -1,12 +1,14 @@
 # Keep AndroidManifest entry points and their class names intact under R8.
--keep class cc.ubermensch.ctm.MainActivity { *; }
--keep class cc.ubermensch.ctm.PhoneStateReceiver { *; }
--keep class cc.ubermensch.ctm.BootReceiver { *; }
--keep class cc.ubermensch.ctm.TimeChangeReceiver { *; }
--keep class cc.ubermensch.ctm.MissedCallAlarmReceiver { *; }
--keep class cc.ubermensch.ctm.DailySummaryReceiver { *; }
--keep class cc.ubermensch.ctm.SmsResultReceiver { *; }
--keep class cc.ubermensch.ctm.WatchdogService { *; }
--keep class cc.ubermensch.ctm.ReplyXTileService { *; }
--keep class cc.ubermensch.ctm.ReplyXWidgetProvider { *; }
--keep class cc.ubermensch.ctm.WhatsAppAutomationService { *; }
+-keep class arm.sri.cbe.MainActivity { *; }
+-keep class arm.sri.cbe.PhoneStateReceiver { *; }
+-keep class arm.sri.cbe.BootReceiver { *; }
+-keep class arm.sri.cbe.TimeChangeReceiver { *; }
+-keep class arm.sri.cbe.MissedCallAlarmReceiver { *; }
+-keep class arm.sri.cbe.DailySummaryReceiver { *; }
+-keep class arm.sri.cbe.SmsResultReceiver { *; }
+-keep class arm.sri.cbe.WatchdogService { *; }
+-keep class arm.sri.cbe.ReplyXTileService { *; }
+-keep class arm.sri.cbe.ReplyXWidgetProvider { *; }
+-keep class arm.sri.cbe.WhatsAppAutomationService { *; }
+-keep class go.** { *; }
+-keep class wanative.** { *; }

@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const native = MethodChannel('cc.ubermensch.ctm/native');
+  const native = MethodChannel('arm.sri.cbe/native');
   const android = TargetPlatformVariant({TargetPlatform.android});
 
   setUp(() {
@@ -31,6 +31,7 @@ void main() {
           ],
         }),
         'getTemplates' => '{"templates": []}',
+        'getModes' => '{"activeModeId": 0, "modes": []}',
         'getLog' => '{"entries": []}',
         'takeInitialRoute' => null,
         _ => throw MissingPluginException(call.method),
@@ -79,10 +80,16 @@ void main() {
 
     await tester.pumpWidget(const ReplyXApp());
     await tester.pumpAndSettle();
+    final templatesNav = find.text('Templates');
+    await tester.ensureVisible(templatesNav);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(templatesNav).dx, greaterThan(28));
+    await tester.tap(templatesNav);
+    await tester.pumpAndSettle();
+
     final template = find.text('Add template');
     await tester.ensureVisible(template);
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(template).dx, greaterThan(28));
     await tester.tap(template);
     await tester.pumpAndSettle();
 

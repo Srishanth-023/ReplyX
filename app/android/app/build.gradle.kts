@@ -29,7 +29,7 @@ val allowDebugSigning =
         System.getenv("REPLYX_ALLOW_DEBUG_SIGNING") == "1"
 
 android {
-    namespace = "cc.ubermensch.ctm"
+    namespace = "arm.sri.cbe"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -39,7 +39,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "cc.ubermensch.ctm"
+        applicationId = "arm.sri.cbe"
         // 26 buys notification channels, Quick Settings tiles, and adaptive icons cleanly.
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
@@ -117,6 +117,7 @@ flutter {
 }
 
 dependencies {
+    implementation(files("libs/wanative.aar"))
     implementation("com.googlecode.libphonenumber:libphonenumber:9.0.45")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
