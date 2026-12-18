@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -162,6 +163,9 @@ class DbMigrationAndPlanTest {
 
         // Verify preserved rules, messages, WhatsApp outbox row, and legacy settings
         assertEquals("90", upgraded.getSetting(Settings.DEFAULT_COUNTRY_CODE, ""))
+        assertEquals("1", upgraded.getSetting(Settings.WHATSAPP_ENABLED, ""))
+        assertEquals("0", upgraded.getSetting(Settings.WHATSAPP_FALLBACK_TO_SMS, ""))
+        assertNotEquals(Settings.WA_MODE_DEVICE, upgraded.getSetting(Settings.WHATSAPP_MODE, ""))
         val rules = RuleEngine.loadOrderedRules(context, enabledOnly = false)
         assertEquals(1, rules.size)
         assertEquals("Custom VIP rule", rules[0].name)

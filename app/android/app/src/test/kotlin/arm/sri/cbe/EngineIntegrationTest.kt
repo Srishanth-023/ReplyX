@@ -228,4 +228,123 @@ class EngineIntegrationTest {
 
         assertFalse(db.allSettings().length() == 0)
     }
+
+    @Test
+    fun `SMS and TransportStatus work with Accessibility disabled and safe fallback obeys opt-in and uncertainty rules`() {
+        val db = Db.get(context)
+        db.setSetting(Settings.DEFAULT_COUNTRY_CODE, "91")
+        db.setSetting(Settings.WHATSAPP_MODE, Settings.WA_MODE_DEVICE)
+        db.setSetting(Settings.WHATSAPP_ENABLED, "1")
+        db.setSetting(Settings.WHATSAPP_FALLBACK_TO_SMS, "0")
+
+        // Accessibility is disabled in Robolectric by default.
+        assertFalse(WhatsAppAutomationService.isEnabled(context))
+
+        // Without WhatsApp package installed in Robolectric, device transport reports not_installed.
+        val initialTransports = TransportStatus.toJson(context)
+        assertEquals("ready", initialTransports.getJSONObject("sms").getString("state"))
+        assertFalse(initialTransports.getJSONObject("sms").getBoolean("requiresAccessibility"))
+        assertFalse(initialTransports.getJSONObject("whatsapp").getJSONObject("bridge").getBoolean("requiresAccessibility"))
+        assertFalse(initialTransports.getJSONObject("whatsapp").getJSONObject("local").getBoolean("requiresAccessibility"))
+        assertEquals("not_installed", initialTransports.getJSONObject("whatsapp").getJSONObject("device").getString("state"))
+        assertTrue(initialTransports.getJSONObject("whatsapp").getJSONObject("device").getBoolean("requiresAccessibility"))
+
+        // With WhatsApp installed and Accessibility off, device transport reports accessibility_disabled.
+        Shadows.shadowOf(context.packageManager).installPackage(
+            android.content.pm.PackageInfo().apply { packageName = "com.whatsapp" },
+        )
+        val transports = TransportStatus.toJson(context)
+        assertEquals("accessibility_disabled", transports.getJSONObject("whatsapp").getJSONObject("device").getString("state"))
+
+        // Definitive vs ambiguous error classification for safe fallback:
+        assertTrue(Dispatcher.isDefinitivePreSendFailure(BridgeClient.BridgeError("not linked", "not_linked", false)))
+        assertTrue(Dispatcher.isDefinitivePreSendFailure(LocalWhatsAppClient.LocalWhatsAppError("not linked", "not_linked")))
+        assertTrue(Dispatcher.isDefinitivePreSendFailure(WhatsAppAutomationService.UnavailableException("no a11y", definitivePreSend = true)))
+        assertFalse(Dispatcher.isDefinitivePreSendFailure(BridgeClient.BridgeError("timeout", "timeout", true)))
+        assertFalse(Dispatcher.isDefinitivePreSendFailure(BridgeClient.BridgeError("unreachable", "unreachable", true)))
+        assertFalse(Dispatcher.isDefinitivePreSendFailure(WhatsAppAutomationService.UnavailableException("uncertain ui", definitivePreSend = false)))
+
+        // Combined 'both' rule while WhatsApp is off -> SMS dispatches without touching WhatsApp/Accessibility
+        db.setSetting(Settings.WHATSAPP_ENABLED, "0")
+        val wdb = db.writableDatabase
+        val rid = wdb.insert("rules", null, ContentValues().apply {
+            put("position", 0)
+            put("enabled", 1)
+            put("name", "BothRule")
+            put("contact_filter", "any")
+            put("channel", Db.CHANNEL_BOTH)
+        })
+        wdb.insert("rule_messages", null, ContentValues().apply {
+            put("rule_id", rid)
+            put("position", 0)
+            put("body", "Hi there")
+        })
+        val bothCallId = wdb.insert("missed_calls", null, ContentValues().apply {
+            put("e164", "919876543210")
+            put("occurred_at", System.currentTimeMillis())
+            put("state", Db.STATE_SCHEDULED)
+            put("call_outcome", Db.OUTCOME_MISSED)
+        })
+        Dispatcher.dispatch(context, bothCallId)
+        db.readableDatabase.rawQuery(
+            "SELECT channel, status FROM outbox WHERE missed_call_id = ?",
+            arrayOf(bothCallId.toString()),
+        ).use { c ->
+            assertEquals(1, c.count)
+            assertTrue(c.moveToFirst())
+            assertEquals(Db.CHANNEL_SMS, c.getString(0))
+        }
+
+        // WhatsApp-only rule with fallback disabled does NOT create a fallback SMS row
+        wdb.delete("rules", null, null)
+        val waOnlyRule = wdb.insert("rules", null, ContentValues().apply {
+            put("position", 0)
+            put("enabled", 1)
+            put("name", "WAOnly")
+            put("contact_filter", "any")
+            put("channel", Db.CHANNEL_WHATSAPP)
+        })
+        wdb.insert("rule_messages", null, ContentValues().apply {
+            put("rule_id", waOnlyRule)
+            put("position", 0)
+            put("body", "WA only reply")
+        })
+        val noFallbackCall = wdb.insert("missed_calls", null, ContentValues().apply {
+            put("e164", "919876500001")
+            put("occurred_at", System.currentTimeMillis() + 1000L)
+            put("state", Db.STATE_SCHEDULED)
+            put("call_outcome", Db.OUTCOME_MISSED)
+        })
+        Dispatcher.dispatch(context, noFallbackCall)
+        db.readableDatabase.rawQuery(
+            "SELECT channel, status FROM outbox WHERE missed_call_id = ?",
+            arrayOf(noFallbackCall.toString()),
+        ).use { c ->
+            assertEquals(1, c.count)
+            assertTrue(c.moveToFirst())
+            assertEquals(Db.CHANNEL_WHATSAPP, c.getString(0))
+            assertEquals(Db.STATUS_FAILED, c.getString(1))
+        }
+
+        // Enabling WHATSAPP_FALLBACK_TO_SMS on definitive unavailability creates an SMS fallback row
+        db.setSetting(Settings.WHATSAPP_FALLBACK_TO_SMS, "1")
+        val fallbackCall = wdb.insert("missed_calls", null, ContentValues().apply {
+            put("e164", "919876500002")
+            put("occurred_at", System.currentTimeMillis() + 2000L)
+            put("state", Db.STATE_SCHEDULED)
+            put("call_outcome", Db.OUTCOME_MISSED)
+        })
+        Dispatcher.dispatch(context, fallbackCall)
+        val fallbackChannels = mutableListOf<String>()
+        db.readableDatabase.rawQuery(
+            "SELECT channel FROM outbox WHERE missed_call_id = ? ORDER BY id ASC",
+            arrayOf(fallbackCall.toString()),
+        ).use { c ->
+            while (c.moveToNext()) fallbackChannels.add(c.getString(0))
+        }
+        assertEquals(listOf(Db.CHANNEL_WHATSAPP, Db.CHANNEL_SMS), fallbackChannels)
+
+        // disableAccessibility is safe when unbound
+        assertTrue(WhatsAppAutomationService.disableAccessibility(context))
+    }
 }

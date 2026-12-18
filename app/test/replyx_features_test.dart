@@ -8,6 +8,7 @@ import 'package:ctm/pages/numbers_page.dart';
 import 'package:ctm/pages/rule_editor_page.dart';
 import 'package:ctm/pages/settings_page.dart';
 import 'package:ctm/pages/setup_page.dart';
+import 'package:ctm/pages/whatsapp_link_page.dart';
 import 'package:ctm/theme.dart';
 import 'package:ctm/widgets.dart';
 import 'package:flutter/cupertino.dart';
@@ -609,7 +610,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Automation & Rules'), findsOneWidget);
-      expect(find.text('Messages & Channels'), findsOneWidget);
+      expect(find.text('Communication'), findsOneWidget);
       expect(find.text('Quiet Hours & Summary'), findsOneWidget);
       expect(find.byType(GlassContainer), findsWidgets);
 
@@ -833,6 +834,197 @@ void main() {
       ]);
       expect(statusCalls, 1);
       expect(rulesCalls, 1);
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Communication Settings & Accessibility disableSelf + Bridge consent + Progressive Onboarding',
+    (tester) async {
+      var disableAccessibilityCalled = false;
+      var setupSelectedMode = '';
+      var bridgeConsentSaved = false;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        switch (call.method) {
+          case 'getSims':
+            return '{"sims": []}';
+          case 'getSetupStatus':
+            return jsonEncode({
+              'permissions': [
+                {
+                  'permission': 'SEND_SMS',
+                  'label': 'Send SMS',
+                  'why': 'Send replies',
+                  'granted': true,
+                },
+              ],
+              'vendorSteps': [],
+              'batteryUnrestricted': true,
+              'exactAlarms': true,
+              'whatsappInstalled': true,
+              'accessibilityEnabled': false,
+              'setupComplete': false,
+            });
+          case 'completeSetup':
+            setupSelectedMode =
+                ((call.arguments as Map?)?['selectedMode'] as String?) ?? '';
+            return jsonEncode({
+              'appVersion': '1.0.2',
+              'settings': {'master_enabled': '1', 'setup_complete': '1'},
+              'today': {'missed': 0, 'sent': 0, 'failed': 0},
+              'health': {},
+              'setupComplete': true,
+            });
+          case 'disableAccessibility':
+            disableAccessibilityCalled = true;
+            return jsonEncode({
+              'disabled': true,
+              'status': {
+                'appVersion': '1.0.2',
+                'settings': {
+                  'master_enabled': '1',
+                  'whatsapp_enabled': '1',
+                  'whatsapp_mode': 'device',
+                },
+                'today': {'missed': 0, 'sent': 0, 'failed': 0},
+                'health': {},
+                'whatsappInstalled': true,
+                'accessibilityEnabled': false,
+                'setupComplete': true,
+              },
+            });
+          case 'setSetting':
+            final args = call.arguments as Map?;
+            if (args?['key'] == 'bridge_consent_accepted') {
+              bridgeConsentSaved = true;
+            }
+            return jsonEncode({
+              'appVersion': '1.0.2',
+              'settings': {
+                'master_enabled': '1',
+                'whatsapp_enabled': '1',
+                'whatsapp_mode': 'bridge',
+                if (bridgeConsentSaved) 'bridge_consent_accepted': '1',
+              },
+              'today': {'missed': 0, 'sent': 0, 'failed': 0},
+              'health': {'smsReady': true, 'permissionsGranted': true},
+              'whatsappInstalled': true,
+              'accessibilityEnabled': false,
+              'setupComplete': true,
+            });
+          case 'bridgeSessionStatus':
+            return '{"status": "none"}';
+          case 'localWaStatus':
+            return '{"linked": false, "connected": false, "status": "none"}';
+          default:
+            return '{}';
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      // 1) Progressive onboarding: default is 'SMS only', no Accessibility prompt shown
+      await tester.pumpWidget(
+        CupertinoApp(home: SetupPage(onFinished: () async {})),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Optional Accessibility access'), findsNothing);
+      await tester.tap(find.text('On-screen'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Optional Accessibility access'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Optional Accessibility access'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('SMS only'),
+        -250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('SMS only'));
+      await tester.pumpAndSettle();
+      expect(find.text('Optional Accessibility access'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Start watching for calls'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Start watching for calls'));
+      await tester.pumpAndSettle();
+      expect(setupSelectedMode, 'sms');
+
+      // 2) Settings Communication section shows Turn off Accessibility when enabled
+      final statusWithA11y = AppStatus.fromJson({
+        'appVersion': '1.0.2',
+        'settings': {
+          'master_enabled': '1',
+          'whatsapp_enabled': '1',
+          'whatsapp_mode': 'device',
+          'default_sms_enabled': '1',
+        },
+        'today': {'missed': 0, 'sent': 0, 'failed': 0},
+        'health': {
+          'smsReady': true,
+          'permissionsGranted': true,
+          'batteryUnrestricted': true,
+          'exactAlarms': true,
+        },
+        'whatsappInstalled': true,
+        'accessibilityEnabled': true,
+        'setupComplete': true,
+      });
+      final controller = AppController();
+      controller.adopt(statusWithA11y);
+      await tester.pumpWidget(
+        AppScope(
+          notifier: controller,
+          child: const CupertinoApp(home: SettingsPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Turn off Accessibility'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Turn off Accessibility'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Turn off Accessibility'));
+      await tester.pumpAndSettle();
+      expect(disableAccessibilityCalled, isTrue);
+      expect(controller.status!.accessibilityEnabled, isFalse);
+
+      // 3) Bridge mode requires explicit consent disclosure dialog before registering
+      controller.adopt(
+        AppStatus.fromJson({
+          'appVersion': '1.0.2',
+          'settings': {
+            'master_enabled': '1',
+            'whatsapp_enabled': '1',
+            'whatsapp_mode': 'bridge',
+            'bridge_consent_accepted': '0',
+          },
+          'today': {'missed': 0, 'sent': 0, 'failed': 0},
+          'health': {},
+          'setupComplete': true,
+        }),
+      );
+      await tester.pumpWidget(
+        AppScope(
+          notifier: controller,
+          child: const CupertinoApp(home: WhatsAppLinkPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+      expect(find.text('Server Bridge disclosure'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(bridgeConsentSaved, isFalse);
+
       controller.dispose();
     },
   );
