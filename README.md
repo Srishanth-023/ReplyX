@@ -42,6 +42,7 @@ For full component details, schema diagrams, and threading rules, see [ARCHITECT
 - **Durable Multipart SMS Outbox**: Persists dispatch intent before transmission (`dispatch_uid`, `outbox_parts`), tracks per-part sent/delivered/failed states (`submitted`, `partially_sent`, `sent`, `partially_delivered`, `delivered`, `failed`), supports dual-SIM routing (including "Match incoming SIM"), and runs bounded retries only on safe transient radio errors (`NO_SERVICE`, `RADIO_OFF`).
 - **Rule Engine & Simulator**: Supports Nth/range rules, day-of-week filters, overnight time windows, quiet-hour exceptions, specific caller numbers, per-rule delays, temporary pauses, dynamic placeholders (`{name}`, `{time}`, `{date}`, `{callback_time}`, `{reason}`, `{attempt}`), conflict detection, and a dry-run Rule Simulator.
 - **Safety & Privacy Controls**: Daily per-caller and global SMS caps, callback follow-up tracking, lock-screen notification privacy, configurable history retention, JSON config backup/restore (excluding credentials), and PII-redacted diagnostics export.
+- **Accessibility-Free Core & Payment App Compatibility**: Missed-call detection, native SMS, WhatsApp Server Bridge (Recommended), and Direct Linked Devices all operate without Android AccessibilityService—keeping Google Pay and UPI apps unrestricted. On-screen Accessibility automation is strictly optional and includes one-tap `disableSelf()` and Quick Settings tile controls; see [docs/PAYMENT_COMPATIBILITY.md](docs/PAYMENT_COMPATIBILITY.md).
 
 ---
 
