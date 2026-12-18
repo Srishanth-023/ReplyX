@@ -174,12 +174,10 @@ class _ActiveSpotlightOverlayState extends State<_ActiveSpotlightOverlay>
   double _fromRadius = 12.0;
   double _toRadius = 12.0;
   String? _lastEmphasisStepId;
+  String? _lastMorphStepId;
   int _emphasisCycleCount = 0;
 
-  final GlobalKey _cardKey = GlobalKey();
-  final GlobalKey _bannerKey = GlobalKey();
   final RectTween _rectTween = RectTween();
-  Size _measuredCardSize = const Size(340, 210);
   bool _didInitDependencies = false;
   bool _reduceMotion = false;
 
@@ -194,7 +192,6 @@ class _ActiveSpotlightOverlayState extends State<_ActiveSpotlightOverlay>
       vsync: this,
       duration: TutorialMotion.emphasisUp,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measureOverlays());
   }
 
   @override
@@ -211,15 +208,6 @@ class _ActiveSpotlightOverlayState extends State<_ActiveSpotlightOverlay>
   void didUpdateWidget(_ActiveSpotlightOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     _syncTargetGeometry(animate: true);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measureOverlays());
-  }
-
-  void _measureOverlays() {
-    if (!mounted) return;
-    final box = _cardKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box != null && box.hasSize && box.size != _measuredCardSize) {
-      setState(() => _measuredCardSize = box.size);
-    }
   }
 
   void _syncTargetGeometry({required bool animate}) {
@@ -228,20 +216,25 @@ class _ActiveSpotlightOverlayState extends State<_ActiveSpotlightOverlay>
     final nextRect = ctrl.targetRect;
     final nextRadius = step?.borderRadius ?? 12.0;
     final reduceMotion = _reduceMotion;
+    final stepChanged = step != null && step.id != _lastMorphStepId;
+    final rectChanged = nextRect != _toRect || nextRadius != _toRadius;
 
-    if (nextRect != _toRect || nextRadius != _toRadius) {
+    if (rectChanged || stepChanged) {
       final curAnimatedRect =
           _rectTween.evaluate(_morphController) ?? _toRect ?? nextRect;
-      _fromRect = curAnimatedRect;
+      _fromRect = rectChanged ? curAnimatedRect : nextRect;
       _toRect = nextRect;
-      _fromRadius = _toRadius;
+      _fromRadius = rectChanged ? _toRadius : nextRadius;
       _toRadius = nextRadius;
       _rectTween.begin = _fromRect;
       _rectTween.end = _toRect;
+      if (step != null) {
+        _lastMorphStepId = step.id;
+      }
 
-      if (!animate || reduceMotion || _fromRect == null || _toRect == null) {
+      if (!animate || reduceMotion) {
         _morphController.value = 1.0;
-      } else {
+      } else if (rectChanged || stepChanged) {
         _morphController.duration = TutorialMotion.spotlightMorph;
         _morphController.forward(from: 0.0);
       }
@@ -291,23 +284,15 @@ class _ActiveSpotlightOverlayState extends State<_ActiveSpotlightOverlay>
     final colors = AppColors.of(context);
     final media = MediaQuery.of(context);
     final reduceMotion = media.disableAnimations;
-    final screenSize = media.size;
-    final safeTop = media.padding.top + 8;
-    final safeBottom =
-        math.max(media.padding.bottom, media.viewInsets.bottom) + 64;
+    final safeTop = media.padding.top + 8.0;
+    final keyboardOpen = media.viewInsets.bottom > media.padding.bottom + 50.0;
+    final safeBottom = keyboardOpen
+        ? media.viewInsets.bottom + 10.0
+        : media.padding.bottom + 56.0;
 
     final settledTarget = _toRect;
-    final cardMaxWidth = math.min(440.0, screenSize.width - 32.0);
-    final placement = _computeCardPlacement(
-      screenSize: screenSize,
-      safeTop: safeTop,
-      safeBottom: safeBottom,
-      target: settledTarget,
-      cardHeight: _measuredCardSize.height,
-      cardWidth: cardMaxWidth,
-    );
-
-    final primaryCutouts = <Rect>[?settledTarget, ...ctrl.secondaryRects];
+    final obstacleRects = <Rect>[?settledTarget, ...ctrl.secondaryRects];
+    final obstacleBounds = _unionRects(obstacleRects);
 
     final isDark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
     final scrimColor = isDark
@@ -315,7 +300,7 @@ class _ActiveSpotlightOverlayState extends State<_ActiveSpotlightOverlay>
         : const Color(0xA6000000);
 
     return _TutorialPointerGate(
-      allowedRects: primaryCutouts,
+      allowedRects: obstacleRects,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -352,47 +337,35 @@ class _ActiveSpotlightOverlayState extends State<_ActiveSpotlightOverlay>
               ),
             ),
           ),
-          // Practice banner top-aligned outside the card
-          Align(
-            alignment: Alignment.topCenter,
-            child: Padding(
-              padding: EdgeInsets.only(top: safeTop),
-              child: Container(
-                key: _bannerKey,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(AppRadius.card),
-                  border: Border.all(color: colors.border, width: 0.8),
-                ),
-                child: Text(
-                  'Practice mode · No real messages sent',
-                  style: AppText.caption.copyWith(
-                    color: colors.secondaryLabel,
-                    fontWeight: FontWeight.w600,
-                  ),
+          _TutorialCardStage(
+            safeTop: safeTop,
+            safeBottom: safeBottom,
+            obstacleBounds: obstacleBounds,
+            stepIdentity: '${step.id}:${settledTarget != null}',
+            morphAnimation: _morphController,
+            reduceMotion: reduceMotion,
+            banner: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(AppRadius.card),
+                border: Border.all(color: colors.border, width: 0.8),
+              ),
+              child: Text(
+                media.size.width < 340 || media.textScaler.scale(1.0) >= 1.5
+                    ? 'Practice mode'
+                    : 'Practice mode · No real messages sent',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.caption.copyWith(
+                  color: colors.secondaryLabel,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-          ),
-          // Synchronized destination-based instruction card (never chases intermediate morph rects)
-          AnimatedPositioned(
-            duration: TutorialMotion.resolve(
-              TutorialMotion.cardReposition,
-              reduceMotion: reduceMotion,
-            ),
-            curve: TutorialMotion.cardRepositionCurve,
-            left: placement.left,
-            top: placement.top,
-            width: cardMaxWidth,
-            child: _InstructionCard(
-              key: _cardKey,
+            card: _InstructionCard(
               controller: ctrl,
               step: step,
-              maxHeight: placement.maxHeight,
               reduceMotion: reduceMotion,
             ),
           ),
@@ -401,61 +374,368 @@ class _ActiveSpotlightOverlayState extends State<_ActiveSpotlightOverlay>
     );
   }
 
-  ({double left, double top, double maxHeight}) _computeCardPlacement({
-    required Size screenSize,
+  static Rect? _unionRects(List<Rect> rects) {
+    if (rects.isEmpty) return null;
+    var acc = rects.first;
+    for (var i = 1; i < rects.length; i++) {
+      acc = acc.expandToInclude(rects[i]);
+    }
+    return acc;
+  }
+}
+
+class _TutorialStageParentData extends ContainerBoxParentData<RenderBox> {}
+
+/// Single-pass synchronous layout + synchronized paint-offset transition stage for the
+/// top practice banner and collision-free tutorial explanation card.
+class _TutorialCardStage extends MultiChildRenderObjectWidget {
+  _TutorialCardStage({
+    required this.safeTop,
+    required this.safeBottom,
+    required this.obstacleBounds,
+    required this.stepIdentity,
+    required this.morphAnimation,
+    required this.reduceMotion,
+    required Widget banner,
+    required Widget card,
+  }) : super(children: [banner, card]);
+
+  final double safeTop;
+  final double safeBottom;
+  final Rect? obstacleBounds;
+  final String stepIdentity;
+  final Animation<double> morphAnimation;
+  final bool reduceMotion;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderTutorialCardStage(
+        safeTop: safeTop,
+        safeBottom: safeBottom,
+        obstacleBounds: obstacleBounds,
+        stepIdentity: stepIdentity,
+        morphAnimation: morphAnimation,
+        reduceMotion: reduceMotion,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderTutorialCardStage renderObject,
+  ) {
+    renderObject
+      ..safeTop = safeTop
+      ..safeBottom = safeBottom
+      ..obstacleBounds = obstacleBounds
+      ..stepIdentity = stepIdentity
+      ..morphAnimation = morphAnimation
+      ..reduceMotion = reduceMotion;
+  }
+}
+
+class _RenderTutorialCardStage extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _TutorialStageParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _TutorialStageParentData> {
+  _RenderTutorialCardStage({
     required double safeTop,
     required double safeBottom,
-    required Rect? target,
-    required double cardHeight,
-    required double cardWidth,
+    required Rect? obstacleBounds,
+    required String stepIdentity,
+    required Animation<double> morphAnimation,
+    required bool reduceMotion,
+  }) : _safeTop = safeTop,
+       _safeBottom = safeBottom,
+       _obstacleBounds = obstacleBounds,
+       _stepIdentity = stepIdentity,
+       _morphAnimation = morphAnimation,
+       _reduceMotion = reduceMotion;
+
+  double _safeTop;
+  double _safeBottom;
+  Rect? _obstacleBounds;
+  String _stepIdentity;
+  Animation<double> _morphAnimation;
+  bool _reduceMotion;
+
+  String? _lastStepIdentity;
+  Offset _fromOffset = Offset.zero;
+  Offset _toOffset = Offset.zero;
+  Offset? _lastPaintedOffset;
+
+  set safeTop(double v) {
+    if (_safeTop == v) return;
+    _safeTop = v;
+    markNeedsLayout();
+  }
+
+  set safeBottom(double v) {
+    if (_safeBottom == v) return;
+    _safeBottom = v;
+    markNeedsLayout();
+  }
+
+  set obstacleBounds(Rect? v) {
+    if (_obstacleBounds == v) return;
+    _obstacleBounds = v;
+    markNeedsLayout();
+  }
+
+  set stepIdentity(String v) {
+    if (_stepIdentity == v) return;
+    _stepIdentity = v;
+    markNeedsLayout();
+  }
+
+  set morphAnimation(Animation<double> v) {
+    if (_morphAnimation == v) return;
+    if (attached) {
+      _morphAnimation.removeListener(_onMorphTick);
+      v.addListener(_onMorphTick);
+    }
+    _morphAnimation = v;
+    markNeedsPaint();
+  }
+
+  set reduceMotion(bool v) {
+    if (_reduceMotion == v) return;
+    _reduceMotion = v;
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _morphAnimation.addListener(_onMorphTick);
+  }
+
+  @override
+  void detach() {
+    _morphAnimation.removeListener(_onMorphTick);
+    super.detach();
+  }
+
+  void _onMorphTick() {
+    markNeedsPaint();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _TutorialStageParentData) {
+      child.parentData = _TutorialStageParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    final bannerChild = firstChild;
+    final cardChild = lastChild;
+    if (bannerChild == null || cardChild == null || bannerChild == cardChild) {
+      return;
+    }
+
+    // 1. Measure actual practice pill height (adapts cleanly to 100%-200% text scaling).
+    bannerChild.layout(
+      BoxConstraints(
+        maxWidth: math.max(120.0, size.width - 32.0),
+        maxHeight: size.height,
+      ),
+      parentUsesSize: true,
+    );
+    final bannerData = bannerChild.parentData! as _TutorialStageParentData;
+    bannerData.offset = Offset(
+      math.max(16.0, (size.width - bannerChild.size.width) * 0.5),
+      _safeTop,
+    );
+
+    const gap = 14.0;
+    const minScrollableCardHeight = 148.0;
+    final topBoundary = _safeTop + bannerChild.size.height + 10.0;
+    final bottomBoundary = math.max(
+      topBoundary + 120.0,
+      size.height - _safeBottom,
+    );
+    final usableHeight = math.max(120.0, bottomBoundary - topBoundary);
+    final preferredWidth = math.min(440.0, math.max(200.0, size.width - 32.0));
+
+    // 2. Measure content-driven natural height cleanly in one pass.
+    cardChild.layout(
+      BoxConstraints(
+        minWidth: preferredWidth,
+        maxWidth: preferredWidth,
+        minHeight: 0.0,
+        maxHeight: usableHeight,
+      ),
+      parentUsesSize: true,
+    );
+
+    final destOffset = _resolveDestinationOffset(
+      cardChild: cardChild,
+      preferredWidth: preferredWidth,
+      topBoundary: topBoundary,
+      bottomBoundary: bottomBoundary,
+      usableHeight: usableHeight,
+      gap: gap,
+      minScrollableCardHeight: minScrollableCardHeight,
+    );
+
+    final stepChanged = _lastStepIdentity != _stepIdentity;
+    if (_lastStepIdentity == null) {
+      _fromOffset = destOffset;
+      _toOffset = destOffset;
+      _lastStepIdentity = _stepIdentity;
+    } else if (stepChanged) {
+      _fromOffset = _lastPaintedOffset ?? _toOffset;
+      _toOffset = destOffset;
+      _lastStepIdentity = _stepIdentity;
+    } else if (_morphAnimation.isAnimating && !_reduceMotion) {
+      _toOffset = destOffset;
+    } else {
+      _fromOffset = destOffset;
+      _toOffset = destOffset;
+    }
+
+    _syncCardOffset();
+  }
+
+  Offset _resolveDestinationOffset({
+    required RenderBox cardChild,
+    required double preferredWidth,
+    required double topBoundary,
+    required double bottomBoundary,
+    required double usableHeight,
+    required double gap,
+    required double minScrollableCardHeight,
   }) {
-    const gap = 12.0;
-    final topBoundary = safeTop + 34.0; // leave room for practice pill
-    final bottomBoundary = screenSize.height - safeBottom;
-    final usableHeight = math.max(180.0, bottomBoundary - topBoundary);
-    final left = (screenSize.width - cardWidth) * 0.5;
-    final effectiveHeight = math.min(cardHeight, usableHeight);
+    final obstacle = _obstacleBounds;
+    final maxLeft = math.max(16.0, size.width - cardChild.size.width - 16.0);
+    final centeredLeft = ((size.width - cardChild.size.width) * 0.5).clamp(
+      16.0,
+      maxLeft,
+    );
 
-    if (target == null) {
-      final centeredTop =
-          topBoundary + math.max(0.0, (usableHeight - effectiveHeight) * 0.5);
-      return (left: left, top: centeredTop, maxHeight: usableHeight);
+    if (obstacle == null) {
+      final top =
+          topBoundary +
+          math.max(0.0, (usableHeight - cardChild.size.height) * 0.5);
+      return Offset(centeredLeft, top);
     }
 
-    final spaceBelow = bottomBoundary - (target.bottom + gap);
-    final spaceAbove = (target.top - gap) - topBoundary;
+    final spaceBelow = bottomBoundary - (obstacle.bottom + gap);
+    final spaceAbove = (obstacle.top - gap) - topBoundary;
 
-    if (spaceBelow >= effectiveHeight) {
-      return (left: left, top: target.bottom + gap, maxHeight: spaceBelow);
+    // Priority 1: Full card comfortably below highlighted target(s).
+    if (spaceBelow >= cardChild.size.height) {
+      return Offset(centeredLeft, obstacle.bottom + gap);
     }
-    if (spaceAbove >= effectiveHeight) {
-      return (
-        left: left,
-        top: target.top - gap - effectiveHeight,
-        maxHeight: spaceAbove,
+    // Priority 2: Full card comfortably above highlighted target(s).
+    if (spaceAbove >= cardChild.size.height) {
+      return Offset(centeredLeft, obstacle.top - gap - cardChild.size.height);
+    }
+
+    // Priority 3: On wide / landscape viewports, try side-by-side placement if free horizontal margin >= 260px.
+    final spaceLeft = (obstacle.left - gap) - 16.0;
+    final spaceRight = (size.width - 16.0) - (obstacle.right + gap);
+    final bestSideSpace = math.max(spaceLeft, spaceRight);
+    if (size.width >= 560.0 && bestSideSpace >= 260.0) {
+      final sideWidth = math.min(400.0, bestSideSpace);
+      cardChild.layout(
+        BoxConstraints(
+          minWidth: sideWidth,
+          maxWidth: sideWidth,
+          minHeight: 0.0,
+          maxHeight: usableHeight,
+        ),
+        parentUsesSize: true,
+      );
+      final useRight = spaceRight >= spaceLeft;
+      final left = useRight
+          ? obstacle.right + gap
+          : obstacle.left - gap - cardChild.size.width;
+      final maxTop = math.max(
+        topBoundary,
+        bottomBoundary - cardChild.size.height,
+      );
+      final top = (obstacle.center.dy - cardChild.size.height * 0.5).clamp(
+        topBoundary,
+        maxTop,
+      );
+      return Offset(
+        left.clamp(16.0, math.max(16.0, size.width - sideWidth - 16.0)),
+        top,
       );
     }
 
-    if (spaceBelow >= spaceAbove) {
-      final top = math.max(topBoundary, bottomBoundary - effectiveHeight);
-      return (left: left, top: top, maxHeight: usableHeight);
+    // Priority 4: Neither above nor below fits the unconstrained card — constrain to
+    // the roomier vertical region so its explanation body scrolls with ZERO target overlap.
+    final bestVertical = math.max(spaceBelow, spaceAbove);
+    if (bestVertical >= minScrollableCardHeight) {
+      final useBelow = spaceBelow >= spaceAbove;
+      final regionHeight = useBelow ? spaceBelow : spaceAbove;
+      cardChild.layout(
+        BoxConstraints(
+          minWidth: preferredWidth,
+          maxWidth: preferredWidth,
+          minHeight: 0.0,
+          maxHeight: regionHeight,
+        ),
+        parentUsesSize: true,
+      );
+      final constrainedTop = useBelow
+          ? obstacle.bottom + gap
+          : obstacle.top - gap - cardChild.size.height;
+      final maxTop = math.max(
+        topBoundary,
+        bottomBoundary - cardChild.size.height,
+      );
+      return Offset(centeredLeft, constrainedTop.clamp(topBoundary, maxTop));
     }
-    return (left: left, top: topBoundary, maxHeight: usableHeight);
+
+    // Priority 5: Extreme mega-target consuming most of a tiny/zoomed viewport —
+    // keep the card fully onscreen with accessible navigation controls at top/bottom edge.
+    final dockBottom = spaceBelow >= spaceAbove;
+    final dockedTop = dockBottom
+        ? math.max(topBoundary, bottomBoundary - cardChild.size.height)
+        : topBoundary;
+    return Offset(centeredLeft, dockedTop);
+  }
+
+  Offset _syncCardOffset() {
+    final cardChild = lastChild;
+    if (cardChild == null) return Offset.zero;
+    final curvedT = _reduceMotion
+        ? 1.0
+        : TutorialMotion.spotlightMorphCurve.transform(_morphAnimation.value);
+    final current = Offset.lerp(_fromOffset, _toOffset, curvedT) ?? _toOffset;
+    final cardData = cardChild.parentData! as _TutorialStageParentData;
+    cardData.offset = current;
+    _lastPaintedOffset = current;
+    return current;
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    _syncCardOffset();
+    return defaultHitTestChildren(result, position: position);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    _syncCardOffset();
+    defaultPaint(context, offset);
   }
 }
 
 class _InstructionCard extends StatelessWidget {
   const _InstructionCard({
-    super.key,
     required this.controller,
     required this.step,
-    required this.maxHeight,
     required this.reduceMotion,
   });
 
   final TutorialController controller;
   final TutorialStep step;
-  final double maxHeight;
   final bool reduceMotion;
 
   @override
@@ -466,205 +746,318 @@ class _InstructionCard extends StatelessWidget {
     final progress = total == 0 ? 0.0 : current / total;
     final demo = step.demoAction;
     final feedback = controller.statusMessage;
+    final explanationText =
+        controller.targetMissingFallback && step.fallbackDescription != null
+        ? step.fallbackDescription!
+        : step.description;
 
     return Semantics(
       container: true,
       liveRegion: true,
       label:
-          'Tutorial step $current of $total: ${step.title}. ${step.description}',
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(AppRadius.sheet),
-            border: Border.all(color: colors.border, width: 1.0),
-          ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpace.page),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+          'Tutorial step $current of $total: ${step.title}. $explanationText',
+      child: Container(
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(AppRadius.sheet),
+          border: Border.all(color: colors.border, width: 1.0),
+        ),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.page,
+          14,
+          AppSpace.page,
+          14,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 1. Pinned Step Indicator + Progress Bar (never scrolls offscreen)
+            AnimatedSwitcher(
+              duration: TutorialMotion.resolve(
+                TutorialMotion.stepCounter,
+                reduceMotion: reduceMotion,
+              ),
+              layoutBuilder: (currentChild, previousChildren) => Stack(
+                alignment: Alignment.centerLeft,
+                children: [...previousChildren, ?currentChild],
+              ),
+              child: Text(
+                'STEP $current OF $total',
+                key: ValueKey('step_counter_${current}_$total'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.numeric(
+                  AppText.sectionHeader,
+                ).copyWith(color: colors.secondaryLabel),
+              ),
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Stack(
                   children: [
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: TutorialMotion.resolve(
-                          TutorialMotion.stepCounter,
-                          reduceMotion: reduceMotion,
-                        ),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'STEP $current OF $total',
-                            key: ValueKey('step_counter_${current}_$total'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppText.sectionHeader.copyWith(
-                              color: colors.secondaryLabel,
-                            ),
-                          ),
-                        ),
+                    Container(height: 3, color: colors.fill),
+                    AnimatedContainer(
+                      duration: TutorialMotion.resolve(
+                        TutorialMotion.progressIndicator,
+                        reduceMotion: reduceMotion,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      minimumSize: Size.zero,
-                      onPressed: controller.skipTutorial,
-                      child: Text(
-                        'Skip',
-                        style: AppText.footnote.copyWith(
-                          color: colors.secondaryLabel,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                      curve: TutorialMotion.progressIndicatorCurve,
+                      height: 3,
+                      width: constraints.maxWidth * progress,
+                      color: colors.tint,
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => Stack(
-                      children: [
-                        Container(height: 3, color: colors.fill),
-                        AnimatedContainer(
-                          duration: TutorialMotion.resolve(
-                            TutorialMotion.progressIndicator,
-                            reduceMotion: reduceMotion,
-                          ),
-                          curve: TutorialMotion.progressIndicatorCurve,
-                          height: 3,
-                          width: constraints.maxWidth * progress,
-                          color: colors.tint,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                AnimatedSwitcher(
+              ),
+            ),
+            const SizedBox(height: 10),
+            // 2. Scrollable Title, Explanation, Interaction Cue & Feedback
+            Flexible(
+              fit: FlexFit.loose,
+              child: SingleChildScrollView(
+                child: AnimatedSize(
                   duration: TutorialMotion.resolve(
                     TutorialMotion.instructionCrossfade,
                     reduceMotion: reduceMotion,
                   ),
-                  switchInCurve: TutorialMotion.instructionInCurve,
-                  switchOutCurve: TutorialMotion.instructionOutCurve,
-                  child: Column(
-                    key: ValueKey(step.id),
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        step.title,
-                        style: AppText.headline.copyWith(color: colors.label),
+                  curve: TutorialMotion.instructionInCurve,
+                  alignment: Alignment.topLeft,
+                  child: AnimatedSwitcher(
+                    duration: TutorialMotion.resolve(
+                      TutorialMotion.instructionCrossfade,
+                      reduceMotion: reduceMotion,
+                    ),
+                    switchInCurve: TutorialMotion.instructionInCurve,
+                    switchOutCurve: TutorialMotion.instructionOutCurve,
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      alignment: Alignment.topLeft,
+                      children: [...previousChildren, ?currentChild],
+                    ),
+                    child: Column(
+                      key: ValueKey(
+                        '${step.id}_${controller.interactionCompleted}_${controller.targetMissingFallback}_$feedback',
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        controller.targetMissingFallback &&
-                                step.fallbackDescription != null
-                            ? step.fallbackDescription!
-                            : step.description,
-                        style: AppText.callout.copyWith(
-                          color: colors.secondaryLabel,
-                        ),
-                      ),
-                      if (step.interactionHint != null &&
-                          !controller.interactionCompleted) ...[
-                        const SizedBox(height: 8),
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                         Text(
-                          step.interactionHint!,
-                          style: AppText.footnote.copyWith(
-                            color: colors.label,
-                            fontWeight: FontWeight.w500,
+                          step.title,
+                          style: AppText.headline.copyWith(color: colors.label),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          explanationText,
+                          style: AppText.callout.copyWith(
+                            color: colors.secondaryLabel,
                           ),
                         ),
-                      ],
-                      if (feedback != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          feedback,
-                          style: AppText.footnote.copyWith(
-                            color: colors.success,
-                            fontWeight: FontWeight.w600,
+                        if (step.interactionHint != null &&
+                            !controller.interactionCompleted) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.fill,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.chip,
+                              ),
+                              border: Border.all(
+                                color: colors.border,
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Text(
+                              step.interactionHint!,
+                              style: AppText.footnote.copyWith(
+                                color: colors.label,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
+                        if (feedback != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            feedback,
+                            style: AppText.footnote.copyWith(
+                              color: colors.success,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-                if (demo != null) ...[
-                  const SizedBox(height: 12),
-                  CupertinoButton(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    color: colors.fill,
-                    borderRadius: BorderRadius.circular(AppRadius.control),
-                    onPressed: () => controller.performDemoAction(demo.id),
-                    child: Text(
-                      demo.label,
-                      style: AppText.subhead.copyWith(
-                        color: colors.label,
-                        fontWeight: FontWeight.w600,
-                      ),
+              ),
+            ),
+            if (demo != null) ...[
+              const SizedBox(height: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 42),
+                child: CupertinoButton(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  color: colors.fill,
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  onPressed: () => controller.performDemoAction(demo.id),
+                  child: Text(
+                    demo.label,
+                    textAlign: TextAlign.center,
+                    style: AppText.subhead.copyWith(
+                      color: colors.label,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ],
-                const SizedBox(height: 14),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (controller.stepIndex > 0)
-                      CupertinoButton(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        color: colors.fill,
-                        borderRadius: BorderRadius.circular(AppRadius.control),
-                        onPressed: controller.previousStep,
-                        child: Text(
-                          'Back',
-                          style: AppText.subhead.copyWith(
-                            color: colors.label,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      )
-                    else
-                      const SizedBox.shrink(),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 10,
-                      ),
-                      color: colors.tint,
-                      borderRadius: BorderRadius.circular(AppRadius.control),
-                      onPressed: controller.nextStep,
-                      child: Text(
-                        current == total ? 'Finish' : 'Next',
-                        style: AppText.subhead.copyWith(
-                          color: colors.onTint,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
-              ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            // 3. Pinned Navigation Footer (always visible & accessible)
+            _InstructionFooter(
+              controller: controller,
+              isFinalStep: current == total,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InstructionFooter extends StatelessWidget {
+  const _InstructionFooter({
+    required this.controller,
+    required this.isFinalStep,
+  });
+
+  final TutorialController controller;
+  final bool isFinalStep;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final showBack = controller.stepIndex > 0;
+
+    final skipButton = Semantics(
+      button: true,
+      label: 'Skip tutorial',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 40),
+        child: CupertinoButton(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          minimumSize: const Size(48, 40),
+          onPressed: controller.skipTutorial,
+          child: Text(
+            'Skip',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.subhead.copyWith(
+              color: colors.secondaryLabel,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ),
       ),
+    );
+
+    final backButton = showBack
+        ? Semantics(
+            button: true,
+            label: 'Previous step',
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 70, minHeight: 40),
+              child: CupertinoButton(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                minimumSize: const Size(70, 40),
+                color: colors.fill,
+                borderRadius: BorderRadius.circular(AppRadius.control),
+                onPressed: controller.previousStep,
+                child: Text(
+                  'Back',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.subhead.copyWith(
+                    color: colors.label,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          )
+        : null;
+
+    final primaryButton = Semantics(
+      button: true,
+      label: isFinalStep ? 'Finish tutorial' : 'Next step',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 88, minHeight: 40),
+        child: CupertinoButton(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          minimumSize: const Size(88, 40),
+          color: colors.tint,
+          borderRadius: BorderRadius.circular(AppRadius.control),
+          onPressed: controller.nextStep,
+          child: Text(
+            isFinalStep ? 'Finish' : 'Next',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.subhead.copyWith(
+              color: colors.onTint,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        // On cramped viewports or large text scaling, use clean wrap alignment so buttons never clip.
+        final tight = constraints.maxWidth < 290 || textScale >= 1.5;
+        if (tight) {
+          return Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              skipButton,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (backButton != null) ...[
+                    backButton,
+                    const SizedBox(width: 8),
+                  ],
+                  primaryButton,
+                ],
+              ),
+            ],
+          );
+        }
+
+        return Row(
+          children: [
+            skipButton,
+            const Spacer(),
+            if (backButton != null) ...[backButton, const SizedBox(width: 8)],
+            primaryButton,
+          ],
+        );
+      },
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
@@ -289,6 +291,11 @@ class _ReplyXAppState extends State<ReplyXApp>
   }
 
   @override
+  Future<void> refreshSandboxData() async {
+    await _sandboxController?.refresh(force: true);
+  }
+
+  @override
   Future<void> switchToTab(int tabIndex) async {
     _tabsKey.currentState?.switchTab(tabIndex);
   }
@@ -552,7 +559,13 @@ class _RootTabsState extends State<_RootTabs> {
     };
     if (page == null) return;
     _tutorialSubRoute = target;
-    nav.push(CupertinoPageRoute<void>(builder: (_) => page));
+    unawaited(nav.push(CupertinoPageRoute<void>(builder: (_) => page)));
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!reduceMotion) {
+      // Wait for CupertinoPageRoute's 500ms horizontal push slide to settle
+      // before TutorialTargetRegistry resolves target coordinates.
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+    }
   }
 
   @override

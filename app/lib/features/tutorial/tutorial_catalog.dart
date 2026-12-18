@@ -61,15 +61,14 @@ class TutorialCatalog {
         description:
             'Native SMS and WhatsApp Server Bridge run without Android Accessibility. Optional on-screen automation uses Accessibility and may restrict Google Pay or banking apps.',
         route: TutorialRouteTarget.settings,
-        targetId: TutorialTargetId.settingsCommunicationSection,
-        borderRadius: 16,
+        targetId: TutorialTargetId.settingsWhatsAppDelivery,
       ),
       TutorialStep(
         id: 'simulated_missed_call',
         title: 'Missed call flow',
         description:
             'Practice how Alex (Demo) triggers rule matching and logs a simulated reply without calling carrier SMS or WhatsApp.',
-        interactionHint: 'Tap Simulate missed call above.',
+        interactionHint: 'Tap Simulate missed call below.',
         route: TutorialRouteTarget.home,
         targetId: TutorialTargetId.homeTodayActivity,
         actionKind: TutorialActionKind.simulateMissedCall,
@@ -84,7 +83,7 @@ class TutorialCatalog {
         title: 'Callback cancellation',
         description:
             'If you return a call before a delayed reply is due, ReplyX cancels the pending message automatically.',
-        interactionHint: 'Tap Simulate callback to cancel Jamie (Demo).',
+        interactionHint: 'Tap Simulate callback below to cancel Jamie (Demo).',
         route: TutorialRouteTarget.home,
         targetId: TutorialTargetId.homeCallbacksBanner,
         actionKind: TutorialActionKind.simulateCallback,
@@ -121,7 +120,6 @@ class TutorialCatalog {
             'Check Outcome, delivery parts, or Retry failed demo messages and toggle Called back follow-ups here.',
         route: TutorialRouteTarget.detail,
         targetId: TutorialTargetId.detailOutcomeSection,
-        secondaryTargetIds: [TutorialTargetId.detailMessageCard],
         borderRadius: 16,
       ),
       TutorialStep(
@@ -310,8 +308,7 @@ class TutorialCatalog {
           description:
               'Native SMS and Server Bridge operate without Accessibility so Google Pay and banking apps remain unaffected.',
           route: TutorialRouteTarget.settings,
-          targetId: TutorialTargetId.settingsCommunicationSection,
-          borderRadius: 16,
+          targetId: TutorialTargetId.settingsDefaultSms,
         ),
         TutorialStep(
           id: 'comm_sim',

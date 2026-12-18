@@ -21,6 +21,7 @@ abstract interface class TutorialNavigationDelegate {
   AppStatus? get liveStatus;
   Future<void> onSandboxActivated(TutorialSandbox sandbox);
   Future<void> onSandboxDeactivated();
+  Future<void> refreshSandboxData();
 }
 
 /// Deterministic lifecycle controller for ReplyX's interactive walkthrough and
@@ -358,6 +359,7 @@ class TutorialController extends ChangeNotifier {
           step.demoAction?.completedLabel ??
           'Demo missed call recorded (no real message sent).';
       notifyListeners();
+      unawaited(_navDelegate?.refreshSandboxData());
     } else if (actionId == 'simulate_callback') {
       _sandbox.simulateCallbackCancellation();
       _interactionCompleted = true;
@@ -365,6 +367,7 @@ class TutorialController extends ChangeNotifier {
           step.demoAction?.completedLabel ??
           'Pending demo reply cancelled automatically.';
       notifyListeners();
+      unawaited(_navDelegate?.refreshSandboxData());
     }
   }
 
@@ -407,8 +410,10 @@ class TutorialController extends ChangeNotifier {
     if (step == null) return;
     _setState(TutorialLifecycleState.navigatingToTarget);
 
-    if (step.id == 'callback_cancellation') {
+    if (step.id == 'callback_cancellation' || step.id == 'cb_banner') {
       _sandbox.ensurePendingCallbackCall();
+      await _navDelegate?.refreshSandboxData();
+      if (gen != _generation) return;
     }
 
     await _navDelegate?.openRoute(step.route, _sandbox);
@@ -438,6 +443,7 @@ class TutorialController extends ChangeNotifier {
     }
 
     final registry = TutorialTargetRegistry.instance;
+    var didScroll = false;
     if (allowScroll) {
       // Wait 1-2 frames if route is still mounting before scrolling.
       for (var i = 0; i < TutorialMotion.maxTargetRetries; i++) {
@@ -453,7 +459,7 @@ class TutorialController extends ChangeNotifier {
       }
       final scrollCtx = _overlayContext;
       if (gen != _generation || scrollCtx == null || !scrollCtx.mounted) return;
-      await registry.ensureVisibleIfNeeded(
+      didScroll = await registry.ensureVisibleIfNeeded(
         step.targetId,
         overlayContext: scrollCtx,
         reduceMotion: _reduceMotion,
@@ -462,6 +468,7 @@ class TutorialController extends ChangeNotifier {
     }
 
     ResolvedTutorialTarget? resolved;
+    Rect? prevRect;
     for (
       var attempt = 0;
       attempt < TutorialMotion.maxTargetRetries;
@@ -471,12 +478,22 @@ class TutorialController extends ChangeNotifier {
       if (gen != _generation || resolveCtx == null || !resolveCtx.mounted) {
         return;
       }
-      resolved = registry.resolve(
+      final candidate = registry.resolve(
         step.targetId,
         overlayContext: resolveCtx,
         padding: step.targetPadding,
       );
-      if (resolved != null) break;
+      if (candidate != null) {
+        resolved = candidate;
+        final settled =
+            !didScroll ||
+            (prevRect != null &&
+                (candidate.rect.top - prevRect.top).abs() < 0.5 &&
+                (candidate.rect.left - prevRect.left).abs() < 0.5 &&
+                (candidate.rect.width - prevRect.width).abs() < 0.5);
+        if (settled) break;
+        prevRect = candidate.rect;
+      }
       await Future<void>.delayed(TutorialMotion.targetRetryDelay);
     }
 

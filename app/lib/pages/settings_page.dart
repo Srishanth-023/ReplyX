@@ -297,16 +297,19 @@ class _SettingsPageState extends State<SettingsPage> {
             'SMS and WhatsApp Server Bridge work with Google Pay without Android Accessibility. '
             'Pausing replies internally does not hide an enabled Accessibility Service from banking apps.',
         children: [
-          InsetTile(
-            title: 'Default SMS replies',
-            subtitle: status.health.smsReady
-                ? 'Native SmsManager · no Accessibility required'
-                : 'Grant Send SMS permission to send text replies',
-            leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_text),
-            value: smsStatus,
-            trailing: BrandSwitch(
-              value: status.defaultSmsEnabled,
-              onChanged: (v) => app.set('default_sms_enabled', v ? '1' : '0'),
+          TutorialTarget(
+            id: TutorialTargetId.settingsDefaultSms,
+            child: InsetTile(
+              title: 'Default SMS replies',
+              subtitle: status.health.smsReady
+                  ? 'Native SmsManager · no Accessibility required'
+                  : 'Grant Send SMS permission to send text replies',
+              leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_text),
+              value: smsStatus,
+              trailing: BrandSwitch(
+                value: status.defaultSmsEnabled,
+                onChanged: (v) => app.set('default_sms_enabled', v ? '1' : '0'),
+              ),
             ),
           ),
           if (_sims.length > 1)

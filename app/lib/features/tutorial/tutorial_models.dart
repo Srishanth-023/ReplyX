@@ -92,6 +92,7 @@ abstract final class TutorialTargetId {
   static const settingsRulesEntry = 'settings_rules_entry';
   static const settingsDelaySelector = 'settings_delay_selector';
   static const settingsDedupeSelector = 'settings_dedupe_selector';
+  static const settingsDefaultSms = 'settings_default_sms';
   static const settingsCommunicationSection = 'settings_communication_section';
   static const settingsSimSelector = 'settings_sim_selector';
   static const settingsWhatsAppDelivery = 'settings_whatsapp_delivery';
@@ -146,7 +147,7 @@ class TutorialStep {
     this.autoAdvanceOnComplete = false,
     this.allowNextBeforeInteraction = true,
     this.suspendDuringModal = true,
-    this.targetPadding = 6.0,
+    this.targetPadding = 2.0,
     this.borderRadius = 12.0,
     this.shape = TutorialCutoutShape.roundedRect,
     this.demoAction,

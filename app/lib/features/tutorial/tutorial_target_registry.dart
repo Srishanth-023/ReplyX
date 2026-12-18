@@ -87,16 +87,16 @@ class TutorialTargetRegistry {
 
   /// Checks whether the target is comfortably visible inside the safe viewport
   /// and scrolls it into view via [Scrollable.ensureVisible] only when needed.
-  Future<void> ensureVisibleIfNeeded(
+  Future<bool> ensureVisibleIfNeeded(
     String targetId, {
     required BuildContext overlayContext,
     required bool reduceMotion,
-    double safeTopMargin = 88.0,
-    double safeBottomMargin = 96.0,
+    double safeTopMargin = 104.0,
+    double safeBottomMargin = 120.0,
   }) async {
     final key = _keys[targetId];
     final targetContext = key?.currentContext;
-    if (targetContext == null || !targetContext.mounted) return;
+    if (targetContext == null || !targetContext.mounted) return false;
     final box = targetContext.findRenderObject() as RenderBox?;
     final overlayBox = overlayContext.findRenderObject() as RenderBox?;
     if (box == null ||
@@ -104,7 +104,7 @@ class TutorialTargetRegistry {
         !box.attached ||
         !overlayBox.attached ||
         !box.hasSize) {
-      return;
+      return false;
     }
     final topLeft = box.localToGlobal(Offset.zero, ancestor: overlayBox);
     final bottom = topLeft.dy + box.size.height;
@@ -113,17 +113,18 @@ class TutorialTargetRegistry {
     final comfortablyVisible =
         topLeft.dy >= safeTopMargin &&
         bottom <= overlayHeight - safeBottomMargin;
-    if (comfortablyVisible) return;
+    if (comfortablyVisible) return false;
 
     await Scrollable.ensureVisible(
       targetContext,
-      alignment: 0.35,
+      alignment: box.size.height <= overlayHeight * 0.45 ? 0.16 : 0.25,
       duration: TutorialMotion.resolve(
         TutorialMotion.autoScroll,
         reduceMotion: reduceMotion,
       ),
       curve: TutorialMotion.autoScrollCurve,
     );
+    return true;
   }
 }
 
