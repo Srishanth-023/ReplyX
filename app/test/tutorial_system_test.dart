@@ -530,5 +530,189 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'All 13 essential steps render without overlap and with pinned footer controls at 390x844',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+
+        final storage = InMemoryTutorialStorage();
+        final ctrl = TutorialController(storage: storage);
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(nativeChannel, (call) async {
+          return switch (call.method) {
+            'bootstrap' => jsonEncode({
+              'status': _liveStatusPayload(),
+              'rules': const <Object>[],
+              'conflicts': const <String>[],
+              'templates': const <Object>[],
+            }),
+            'takeInitialRoute' => null,
+            _ => '{}',
+          };
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(nativeChannel, null),
+        );
+
+        await tester.pumpWidget(ReplyXApp(tutorialController: ctrl));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Start tutorial'));
+        for (var k = 0; k < 15; k++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+
+        final stepCount = TutorialCatalog.essentialWalkthrough.steps.length;
+        for (var i = 0; i < stepCount; i++) {
+          final targetRect = ctrl.targetRect;
+          expect(
+            targetRect,
+            isNotNull,
+            reason: 'Step $i (${ctrl.currentStep?.id}) should resolve target',
+          );
+          expect(ctrl.targetMissingFallback, isFalse);
+
+          // Locate the outer instruction card container wrapping the step counter.
+          final cardFinder = find
+              .ancestor(
+                of: find.text('STEP ${i + 1} OF $stepCount'),
+                matching: find.byType(Container),
+              )
+              .first;
+          final cardRect = tester.getRect(cardFinder);
+          expect(cardRect.width <= 440, isTrue);
+          expect(
+            cardRect.left >= 0 &&
+                cardRect.right <= 390 &&
+                cardRect.top >= 0 &&
+                cardRect.bottom <= 844,
+            isTrue,
+            reason: 'Card out of bounds on step $i ($cardRect)',
+          );
+          expect(
+            cardRect.overlaps(targetRect!),
+            isFalse,
+            reason:
+                'Card $cardRect overlapped target $targetRect on step $i (${ctrl.currentStep?.id})',
+          );
+
+          final skipRect = tester.getRect(find.text('Skip'));
+          final primaryText = (i == stepCount - 1) ? 'Finish' : 'Next';
+          final primaryRect = tester.getRect(find.text(primaryText));
+          expect(skipRect.top >= 0 && skipRect.bottom <= 844, isTrue);
+          expect(primaryRect.top >= 0 && primaryRect.bottom <= 844, isTrue);
+
+          await tester.pump(const Duration(milliseconds: 180));
+          await tester.tap(find.text(primaryText));
+          for (var k = 0; k < 20; k++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+        expect(ctrl.state, TutorialLifecycleState.completed);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Responsive matrix validates 320x600, 360x640, 430x932, 844x390 landscape, 1024x768 tablet, 1.3x-2.0x scale, and keyboard inset',
+      (tester) async {
+        final cases = <(Size, double)>[
+          (const Size(320, 600), 1.3),
+          (const Size(320, 600), 2.0),
+          (const Size(360, 640), 1.5),
+          (const Size(390, 844), 1.3),
+          (const Size(430, 932), 1.0),
+          (const Size(844, 390), 1.0),
+          (const Size(1024, 768), 1.3),
+        ];
+
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(nativeChannel, (call) async {
+          return switch (call.method) {
+            'bootstrap' => jsonEncode({
+              'status': _liveStatusPayload(),
+              'rules': const <Object>[],
+              'conflicts': const <String>[],
+              'templates': const <Object>[],
+            }),
+            'takeInitialRoute' => null,
+            _ => '{}',
+          };
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(nativeChannel, null);
+          tester.view.reset();
+          tester.platformDispatcher.clearTextScaleFactorTestValue();
+        });
+
+        for (final (viewport, scale) in cases) {
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = viewport;
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+
+          final storage = InMemoryTutorialStorage(
+            const TutorialProgress(initialized: true, completed: true),
+          );
+          final ctrl = TutorialController(storage: storage);
+
+          await tester.pumpWidget(
+            ReplyXApp(
+              key: ValueKey('${viewport}_$scale'),
+              tutorialController: ctrl,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          ctrl.startEssentialWalkthrough();
+          for (var k = 0; k < 15; k++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          final skipRect = tester.getRect(find.text('Skip'));
+          final nextRect = tester.getRect(find.text('Next'));
+          expect(
+            skipRect.left >= 0 &&
+                skipRect.right <= viewport.width &&
+                skipRect.top >= 0 &&
+                skipRect.bottom <= viewport.height,
+            isTrue,
+            reason: 'Skip outside $viewport @ ${scale}x',
+          );
+          expect(
+            nextRect.left >= 0 &&
+                nextRect.right <= viewport.width &&
+                nextRect.top >= 0 &&
+                nextRect.bottom <= viewport.height,
+            isTrue,
+            reason: 'Next outside $viewport @ ${scale}x',
+          );
+
+          await tester.tap(find.text('Next'));
+          for (var k = 0; k < 15; k++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(find.text('Master automation switch'), findsOneWidget);
+
+          // Verify software keyboard inset lifts the card above viewInsets.bottom cleanly.
+          if (viewport == const Size(390, 844) ||
+              viewport == const Size(430, 932)) {
+            tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+            await tester.pumpAndSettle();
+            final kbNextRect = tester.getRect(find.text('Next'));
+            expect(kbNextRect.bottom <= viewport.height - 280, isTrue);
+            tester.view.viewInsets = FakeViewPadding.zero;
+            await tester.pumpAndSettle();
+          }
+
+          await tester.tap(find.text('Skip'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }
