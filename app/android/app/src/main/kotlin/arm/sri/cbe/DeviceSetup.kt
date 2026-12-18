@@ -1,6 +1,7 @@
 package arm.sri.cbe
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -51,8 +52,15 @@ object DeviceSetup {
             "Shows the daily summary and warns you when a reply could not be sent.",
     )
 
-    fun isGranted(context: Context, permission: String): Boolean =
-        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    fun isGranted(context: Context, permission: String): Boolean {
+        if (permission == android.Manifest.permission.POST_NOTIFICATIONS &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+        ) {
+            return context.getSystemService(NotificationManager::class.java)
+                ?.areNotificationsEnabled() ?: true
+        }
+        return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    }
 
     private fun vendorKey(): String =
         "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()

@@ -167,6 +167,103 @@ void main() {
   );
 
   testWidgets(
+    'SetupPage permission circles trigger per-permission requests into ticks and Grant missing permissions is centered and non-clickable',
+    (tester) async {
+      var phoneGranted = false;
+      final requestedArgs = <Object?>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      messenger.setMockMethodCallHandler(native, (call) async {
+        switch (call.method) {
+          case 'getSetupStatus':
+            return jsonEncode({
+              'permissions': [
+                {
+                  'permission': 'android.permission.READ_PHONE_STATE',
+                  'label': 'Phone state',
+                  'why': 'Detect calls',
+                  'granted': phoneGranted,
+                },
+                {
+                  'permission': 'android.permission.SEND_SMS',
+                  'label': 'Send SMS',
+                  'why': 'Send replies',
+                  'granted': false,
+                },
+              ],
+              'vendorSteps': const <Object>[],
+              'batteryUnrestricted': true,
+              'exactAlarms': true,
+              'isXiaomi': false,
+              'manufacturer': 'Google',
+              'model': 'Pixel',
+              'androidVersion': '15',
+              'whatsappInstalled': false,
+              'accessibilityEnabled': false,
+              'setupComplete': false,
+            });
+          case 'requestPermissions':
+            requestedArgs.add(call.arguments);
+            if (call.arguments is Map &&
+                (call.arguments as Map)['permission'] ==
+                    'android.permission.READ_PHONE_STATE') {
+              phoneGranted = true;
+            }
+            return '{"requested": true}';
+          default:
+            return '{}';
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      await tester.pumpWidget(
+        CupertinoApp(home: SetupPage(onFinished: () async {})),
+      );
+      await tester.pumpAndSettle();
+
+      // Grant missing permissions is centered and non-clickable.
+      final grantLabel = find.text('Grant missing permissions');
+      expect(grantLabel, findsOneWidget);
+      final grantWidget = tester.widget<Text>(grantLabel);
+      expect(grantWidget.textAlign, TextAlign.center);
+      final screenCenterX = tester.getSize(find.byType(CupertinoApp)).width / 2;
+      expect(
+        (tester.getCenter(grantLabel).dx - screenCenterX).abs() < 2.0,
+        isTrue,
+      );
+
+      await tester.tap(grantLabel, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(requestedArgs, isEmpty);
+
+      // Initially both permissions show empty circles, 0 ticks in Permissions.
+      expect(find.byIcon(CupertinoIcons.circle), findsNWidgets(2));
+
+      // Tapping the circle next to Phone state requests that permission and turns it into a tick.
+      await tester.tap(
+        find.byKey(
+          const ValueKey(
+            'permission_circle_android.permission.READ_PHONE_STATE',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(requestedArgs, [
+        {'permission': 'android.permission.READ_PHONE_STATE'},
+      ]);
+      expect(find.byIcon(CupertinoIcons.circle), findsOneWidget);
+      expect(find.byIcon(CupertinoIcons.checkmark_alt), findsWidgets);
+    },
+  );
+
+  testWidgets(
     'HomePage displays timed pause state, callbacks banner, and Inter dialogs',
     (tester) async {
       final futurePause = DateTime.now()

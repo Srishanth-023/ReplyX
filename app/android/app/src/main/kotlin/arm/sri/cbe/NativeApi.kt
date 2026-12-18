@@ -333,7 +333,15 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 if (activity == null) {
                     result.error("no_activity", "The app window is not available", null)
                 } else {
-                    val missing = DeviceSetup.RUNTIME_PERMISSIONS.filterNot {
+                    val requestedOne = call.argument<String>("permission")
+                    val targets = if (!requestedOne.isNullOrBlank() &&
+                        requestedOne in DeviceSetup.RUNTIME_PERMISSIONS
+                    ) {
+                        listOf(requestedOne)
+                    } else {
+                        DeviceSetup.RUNTIME_PERMISSIONS
+                    }
+                    val missing = targets.filterNot {
                         DeviceSetup.isGranted(context, it)
                     }
                     if (missing.isNotEmpty()) {

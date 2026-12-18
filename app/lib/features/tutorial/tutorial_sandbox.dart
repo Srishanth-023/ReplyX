@@ -1038,7 +1038,7 @@ class TutorialSandbox extends ChangeNotifier implements ReplyXBackend {
   );
 
   @override
-  Future<void> requestPermissions() async {
+  Future<void> requestPermissions({String? permission}) async {
     _prohibitedOpAudit.add('blocked:requestPermissions');
     _statusNotice = 'Practice mode: real permission prompts are disabled.';
     _emitInteraction('blockedPermissionRequest');

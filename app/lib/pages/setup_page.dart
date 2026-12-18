@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 
 import '../features/tutorial/tutorial_models.dart';
 import '../features/tutorial/tutorial_overlay.dart';
@@ -25,12 +26,14 @@ class SetupPage extends StatefulWidget {
 class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   SetupStatus? _status;
   bool _finishing = false;
+  String? _requestingPermission;
   String _selectedMode = 'sms';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Native.permissionChangeTick.addListener(_load);
     _load();
   }
 
@@ -41,6 +44,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    Native.permissionChangeTick.removeListener(_load);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -219,25 +223,42 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
             (p) => InsetTile(
               title: p.label,
               subtitle: p.why,
-              leading: GlyphBadge(
-                icon: p.granted
-                    ? CupertinoIcons.checkmark_alt
-                    : CupertinoIcons.circle,
-                color: p.granted ? colors.success : colors.secondaryLabel,
+              leading: _PermissionStatusToggle(
+                permission: p,
+                colors: colors,
+                busy: _requestingPermission == p.permission,
+                onTap: p.granted ? null : () => _requestSinglePermission(p),
               ),
             ),
           ),
           if (!status.allPermissionsGranted)
-            InsetTile(
-              title: 'Grant missing permissions',
-              titleColor: colors.tint,
-              onTap: () async {
-                await Native.requestPermissions();
-                await _load();
-              },
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              child: Text(
+                'Grant missing permissions',
+                textAlign: TextAlign.center,
+                style: AppText.body.copyWith(
+                  color: colors.tint,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ),
         ],
       );
+
+  Future<void> _requestSinglePermission(PermissionItem item) async {
+    if (_requestingPermission != null) return;
+    HapticFeedback.selectionClick();
+    setState(() => _requestingPermission = item.permission);
+    try {
+      await Native.requestPermissions(permission: item.permission);
+      await _load();
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    } finally {
+      if (mounted) setState(() => _requestingPermission = null);
+    }
+  }
 
   Widget _backgroundSection(
     AppColors colors,
@@ -348,5 +369,44 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     } finally {
       if (mounted) setState(() => _finishing = false);
     }
+  }
+}
+
+class _PermissionStatusToggle extends StatelessWidget {
+  const _PermissionStatusToggle({
+    required this.permission,
+    required this.colors,
+    required this.busy,
+    this.onTap,
+  });
+
+  final PermissionItem permission;
+  final AppColors colors;
+  final bool busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final badge = busy
+        ? const CupertinoActivityIndicator(radius: 9)
+        : GlyphBadge(
+            icon: permission.granted
+                ? CupertinoIcons.checkmark_alt
+                : CupertinoIcons.circle,
+            color: permission.granted ? colors.success : colors.secondaryLabel,
+          );
+
+    return Semantics(
+      button: !permission.granted,
+      label: permission.granted
+          ? '${permission.label} granted'
+          : 'Grant ${permission.label} permission',
+      child: GestureDetector(
+        key: ValueKey('permission_circle_${permission.permission}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(width: 36, height: 36, child: Center(child: badge)),
+      ),
+    );
   }
 }

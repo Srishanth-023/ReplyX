@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Explicit backend boundary separating live Android `MethodChannel` execution
@@ -86,7 +87,7 @@ abstract interface class ReplyXBackend {
   Future<Map<String, dynamic>> exportDiagnostics();
 
   Future<SetupStatus> setupStatus();
-  Future<void> requestPermissions();
+  Future<void> requestPermissions({String? permission});
   Future<({bool disabled, AppStatus? status})> disableAccessibility();
   Future<void> openSystemPage(String key);
   Future<AppStatus> completeSetup({String? selectedMode});
@@ -485,7 +486,10 @@ class MethodChannelReplyXBackend implements ReplyXBackend {
       SetupStatus.fromJson(await _call('getSetupStatus'));
 
   @override
-  Future<void> requestPermissions() => _call('requestPermissions');
+  Future<void> requestPermissions({String? permission}) => _call(
+    'requestPermissions',
+    permission == null ? null : {'permission': permission},
+  );
 
   @override
   Future<({bool disabled, AppStatus? status})> disableAccessibility() async {
@@ -602,6 +606,7 @@ class Native {
   static const MethodChannel _channel = MethodChannel('arm.sri.cbe/native');
   static const ReplyXBackend _liveBackend = MethodChannelReplyXBackend();
   static ReplyXBackend? _sandboxBackend;
+  static final ValueNotifier<int> permissionChangeTick = ValueNotifier<int>(0);
 
   static ReplyXBackend get _backend => _sandboxBackend ?? _liveBackend;
   static bool get isSandboxActive => _sandboxBackend != null;
@@ -620,6 +625,7 @@ class Native {
           final route = call.arguments as String?;
           if (route != null) onNavigate(route);
         case 'permissionsChanged':
+          permissionChangeTick.value++;
           onPermissionsChanged();
       }
       return null;
@@ -822,7 +828,8 @@ class Native {
 
   static Future<SetupStatus> setupStatus() => _backend.setupStatus();
 
-  static Future<void> requestPermissions() => _backend.requestPermissions();
+  static Future<void> requestPermissions({String? permission}) =>
+      _backend.requestPermissions(permission: permission);
 
   static Future<({bool disabled, AppStatus? status})> disableAccessibility() =>
       _backend.disableAccessibility();
