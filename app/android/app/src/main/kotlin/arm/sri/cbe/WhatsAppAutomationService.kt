@@ -18,10 +18,18 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * On-device delivery using the user's own WhatsApp / WhatsApp Business app:
+ * Optional on-device UI automation for WhatsApp / WhatsApp Business:
  * opens the recipient chat with the reply pre-filled and taps Send.
+ *
+ * Scoped strictly to [WHATSAPP_PACKAGES] and only active when user selects [Settings.WA_MODE_DEVICE].
+ * Users can turn this service off anytime via [disableAccessibility] (`disableSelf()`).
  */
 class WhatsAppAutomationService : AccessibilityService() {
+
+    class UnavailableException(
+        message: String,
+        val definitivePreSend: Boolean = true,
+    ) : IllegalStateException(message)
 
     private val mainHandler by lazy { Handler(mainLooper) }
 
@@ -29,24 +37,37 @@ class WhatsAppAutomationService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         Log.i(TAG, "accessibility service connected")
+        AccessibilityTileService.requestRefresh(this)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        if (instance === this) instance = null
+        releaseResources()
+        AccessibilityTileService.requestRefresh(this)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        if (instance === this) instance = null
+        releaseResources()
         super.onDestroy()
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        pending.set(null)
+    }
+
+    private fun releaseResources() {
+        if (instance === this) instance = null
+        mainHandler.removeCallbacksAndMessages(null)
+        pending.getAndSet(null)?.latch?.countDown()
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val request = pending.get() ?: return
+        if (Settings.str(this, Settings.WHATSAPP_MODE, Settings.WA_MODE_LOCAL) != Settings.WA_MODE_DEVICE) {
+            return
+        }
         val pkg = event?.packageName?.toString()
-        if (pkg != null && pkg !in WHATSAPP_PACKAGES) return
+        if (pkg == null || pkg !in WHATSAPP_PACKAGES) return
         tryClickSend(request)
     }
 
@@ -64,35 +85,20 @@ class WhatsAppAutomationService : AccessibilityService() {
     private fun tryClickSend(request: Request): Boolean {
         if (pending.get() !== request || request.success) return false
 
-        val roots = mutableListOf<AccessibilityNodeInfo>()
-        rootInActiveWindow?.let { roots.add(it) }
-        try {
-            windows?.forEach { win ->
-                val root = win.root ?: return@forEach
-                val pkg = root.packageName?.toString()
-                if (pkg == null || pkg in WHATSAPP_PACKAGES) {
-                    roots.add(root)
-                }
-            }
-        } catch (_: Exception) {
-            // Some OEM builds restrict AccessibilityService.windows before attach settles.
-        }
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString()
+        if (pkg == null || pkg !in WHATSAPP_PACKAGES) return false
 
-        for (root in roots) {
-            val pkg = root.packageName?.toString()
-            if (pkg != null && pkg !in WHATSAPP_PACKAGES) continue
-
-            val sendButton = findSendButton(root) ?: continue
-            val target = clickableSelfOrParent(sendButton) ?: continue
-            if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                Log.i(TAG, "tapped WhatsApp send")
-                pending.compareAndSet(request, null)
-                request.success = true
-                request.latch.countDown()
-                // Return to the previous screen shortly after the send action registers.
-                postDelayed { performGlobalAction(GLOBAL_ACTION_BACK) }
-                return true
-            }
+        val sendButton = findSendButton(root) ?: return false
+        val target = clickableSelfOrParent(sendButton) ?: return false
+        if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            Log.i(TAG, "tapped WhatsApp send")
+            pending.compareAndSet(request, null)
+            request.success = true
+            request.latch.countDown()
+            // Return to the previous screen shortly after the send action registers.
+            postDelayed { performGlobalAction(GLOBAL_ACTION_BACK) }
+            return true
         }
         return false
     }
@@ -171,28 +177,52 @@ class WhatsAppAutomationService : AccessibilityService() {
             return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
         }
 
+        /**
+         * Explicitly disables this AccessibilityService via Android's [disableSelf] API so users
+         * can immediately restore Google Pay / banking compatibility without hunting in system menus.
+         * Returns true if the active service instance disabled itself cleanly.
+         */
+        fun disableAccessibility(context: Context): Boolean {
+            pending.getAndSet(null)?.latch?.countDown()
+            val service = instance
+            if (service != null) {
+                return try {
+                    service.disableSelf()
+                    instance = null
+                    AccessibilityTileService.requestRefresh(context)
+                    Log.i(TAG, "accessibility service disabled cleanly via disableSelf()")
+                    true
+                } catch (e: Exception) {
+                    Log.w(TAG, "disableSelf failed", e)
+                    false
+                }
+            }
+            AccessibilityTileService.requestRefresh(context)
+            return !isEnabled(context)
+        }
+
         fun installedPackage(context: Context): String? = WHATSAPP_PACKAGES.firstOrNull { pkg ->
             runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
         }
 
         fun isWhatsAppInstalled(context: Context): Boolean = installedPackage(context) != null
 
-        /** Blocking; throws with a readable reason so the failure notification can quote it. */
+        /** Blocking; throws [UnavailableException] distinguishing definitive vs ambiguous failures. */
         fun send(context: Context, toE164: String, body: String) {
             val waPackage = installedPackage(context)
-                ?: throw IllegalStateException("WhatsApp is not installed on this phone")
+                ?: throw UnavailableException("WhatsApp is not installed on this phone", definitivePreSend = true)
             if (!isEnabled(context)) {
-                throw IllegalStateException("on-device WhatsApp delivery needs the accessibility service enabled")
+                throw UnavailableException("on-device WhatsApp delivery needs the accessibility service enabled", definitivePreSend = true)
             }
 
             val keyguard = context.getSystemService(KeyguardManager::class.java)
             if (keyguard?.isKeyguardLocked == true) {
-                throw IllegalStateException("screen is locked — unlock phone to send via WhatsApp")
+                throw UnavailableException("screen is locked — unlock phone to send via WhatsApp", definitivePreSend = true)
             }
 
             val digits = toE164.filter { it.isDigit() }
             if (digits.length < 7) {
-                throw IllegalStateException("invalid WhatsApp phone number")
+                throw UnavailableException("invalid WhatsApp phone number", definitivePreSend = true)
             }
 
             val encodedText = Uri.encode(body)
@@ -233,15 +263,16 @@ class WhatsAppAutomationService : AccessibilityService() {
                 launchActivity(launcherContext, intent)
             } catch (e: Exception) {
                 pending.compareAndSet(request, null)
-                throw IllegalStateException("could not open WhatsApp: ${e.message}")
+                throw UnavailableException("could not open WhatsApp: ${e.message}", definitivePreSend = true)
             }
 
             val completed = request.latch.await(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             pending.compareAndSet(request, null)
 
             if (!completed || !request.success) {
-                throw IllegalStateException(
-                    "WhatsApp did not accept the message — ensure WhatsApp and Accessibility access are unobstructed"
+                throw UnavailableException(
+                    "WhatsApp did not accept the message — ensure WhatsApp and Accessibility access are unobstructed",
+                    definitivePreSend = false,
                 )
             }
         }

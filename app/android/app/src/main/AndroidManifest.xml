@@ -134,6 +134,17 @@
         </service>
 
         <service
+            android:name=".AccessibilityTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_autoreply"
+            android:label="@string/qs_accessibility_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".WhatsAppAutomationService"
             android:exported="false"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  On-device WhatsApp delivery via the user's own installed WhatsApp app.
-  Retrieves interactive windows and view IDs so ReplyX can tap Send automatically.
+  Optional on-device WhatsApp UI delivery service.
+  Strictly scoped to WhatsApp / WhatsApp Business packages and never required for SMS,
+  WhatsApp Server Bridge, or Linked Devices background delivery.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:accessibilityFlags="flagDefault|flagReportViewIds"
     android:canRetrieveWindowContent="true"
     android:notificationTimeout="100"
     android:packageNames="com.whatsapp,com.whatsapp.w4b"
