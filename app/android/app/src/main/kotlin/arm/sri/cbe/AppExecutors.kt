@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
 object AppExecutors {
 
     private val threadSeq = AtomicInteger(1)
+    private val uiThreadSeq = AtomicInteger(1)
 
     val io: ThreadPoolExecutor = ThreadPoolExecutor(
         0,
@@ -24,6 +25,22 @@ object AppExecutors {
         LinkedBlockingQueue(),
         ThreadFactory { runnable ->
             Thread(runnable, "ReplyX-io-${threadSeq.getAndIncrement()}").apply {
+                isDaemon = true
+            }
+        },
+    ).apply {
+        allowCoreThreadTimeOut(true)
+    }
+
+    /** Dedicated idle-expiring pool so UI MethodChannel queries never queue behind slow network/dispatch I/O. */
+    val ui: ThreadPoolExecutor = ThreadPoolExecutor(
+        0,
+        2,
+        15L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+        ThreadFactory { runnable ->
+            Thread(runnable, "ReplyX-ui-${uiThreadSeq.getAndIncrement()}").apply {
                 isDaemon = true
             }
         },

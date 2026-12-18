@@ -9,8 +9,14 @@ import org.json.JSONObject
  */
 object TransportStatus {
 
-    fun toJson(context: Context): JSONObject {
-        val smsPermission = SmsSender.canSend(context)
+    fun toJson(
+        context: Context,
+        smsPermission: Boolean = SmsSender.canSend(context),
+        waInstalled: Boolean = WhatsAppAutomationService.isWhatsAppInstalled(context),
+        a11yEnabled: Boolean = WhatsAppAutomationService.isEnabled(context),
+        bridgeLinked: Boolean = BridgeClient.isLinked(context),
+        localStatus: JSONObject = LocalWhatsAppClient.status(context),
+    ): JSONObject {
         val simCount = SmsSender.subscriptions(context).size
         val defaultSmsEnabled = Settings.bool(context, Settings.DEFAULT_SMS_ENABLED, true)
         val smsState = when {
@@ -30,7 +36,6 @@ object TransportStatus {
         val waMode = Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_LOCAL)
 
         val bridgeRegistered = Settings.str(context, Settings.BRIDGE_TOKEN, "").isNotBlank()
-        val bridgeLinked = BridgeClient.isLinked(context)
         val bridgeState = when {
             bridgeLinked -> "linked"
             bridgeRegistered -> "unlinked"
@@ -42,7 +47,6 @@ object TransportStatus {
             .put("requiresAccessibility", false)
             .put("state", bridgeState)
 
-        val localStatus = LocalWhatsAppClient.status(context)
         val localLinked = localStatus.optBoolean("linked", false)
         val localConnected = localStatus.optBoolean("connected", false)
         val localState = when {
@@ -56,8 +60,6 @@ object TransportStatus {
             .put("requiresAccessibility", false)
             .put("state", localState)
 
-        val waInstalled = WhatsAppAutomationService.isWhatsAppInstalled(context)
-        val a11yEnabled = WhatsAppAutomationService.isEnabled(context)
         val deviceState = when {
             !waInstalled -> "not_installed"
             !a11yEnabled -> "accessibility_disabled"

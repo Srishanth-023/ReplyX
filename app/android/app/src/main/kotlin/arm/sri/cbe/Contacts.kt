@@ -41,7 +41,7 @@ object Contacts {
     fun isKnown(context: Context, e164: String?): Boolean = displayName(context, e164) != null
 
     /** Lists personal phone numbers from Android Contacts, normalized to E.164 and deduplicated. */
-    fun listPhoneContacts(context: Context, query: String? = null, limit: Int = 500): List<PhoneContact> {
+    fun listPhoneContacts(context: Context, query: String? = null, limit: Int = 1500): List<PhoneContact> {
         if (!hasReadPermission(context)) return emptyList()
         val cc = Settings.countryCode(context)
         val filter = query?.trim()?.lowercase().orEmpty()
@@ -67,7 +67,8 @@ object Contacts {
                     val rawNum = if (numIdx >= 0) c.getString(numIdx)?.trim().orEmpty() else ""
                     if (rawNum.isEmpty()) continue
 
-                    val parsed = PhoneNumbers.classify(rawNum, cc, context)
+                    // Skip per-row TelephonyManager Binder IPC; libphonenumber + static emergency table handles batch checks cleanly.
+                    val parsed = PhoneNumbers.classify(rawNum, cc, null)
                     val e164 = if (parsed.isReplyAllowed) parsed.e164 else null
                     if (e164 == null || !seenE164.add(e164)) continue
 

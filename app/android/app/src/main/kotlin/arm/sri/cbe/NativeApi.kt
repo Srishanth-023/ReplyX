@@ -29,6 +29,14 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             // ---- state & pause ----------------------------------------------------
+            "bootstrap" -> replyAsync(result) {
+                val (rulesArr, conflictsArr) = rulesAndConflictsJson()
+                JSONObject()
+                    .put("status", status())
+                    .put("rules", rulesArr)
+                    .put("conflicts", conflictsArr)
+                    .put("templates", templates())
+            }
             "getStatus" -> replyAsync(result) { status() }
             "getSettings" -> replyAsync(result) { Db.get(context).allSettings() }
             "setSetting" -> replyAsync(result) {
@@ -63,27 +71,31 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
 
             // ---- rules & simulator ------------------------------------------------
             "getRules" -> replyAsync(result) {
+                val (rulesArr, conflictsArr) = rulesAndConflictsJson()
                 JSONObject()
-                    .put("rules", rulesJson())
-                    .put("conflicts", conflictsJson())
+                    .put("rules", rulesArr)
+                    .put("conflicts", conflictsArr)
             }
             "saveRule" -> replyAsync(result) {
                 val id = saveRule(JSONObject(call.argument<String>("rule")!!))
+                val (rulesArr, conflictsArr) = rulesAndConflictsJson()
                 JSONObject()
                     .put("id", id)
-                    .put("rules", rulesJson())
-                    .put("conflicts", conflictsJson())
+                    .put("rules", rulesArr)
+                    .put("conflicts", conflictsArr)
             }
             "deleteRule" -> replyAsync(result) {
+                val id = call.argument<Number>("id")!!.toLong()
                 Db.get(context).writableDatabase.delete(
-                    "rules", "id = ?", arrayOf(call.argument<Int>("id")!!.toString())
+                    "rules", "id = ?", arrayOf(id.toString())
                 )
+                val (rulesArr, conflictsArr) = rulesAndConflictsJson()
                 JSONObject()
-                    .put("rules", rulesJson())
-                    .put("conflicts", conflictsJson())
+                    .put("rules", rulesArr)
+                    .put("conflicts", conflictsArr)
             }
             "toggleRule" -> replyAsync(result) {
-                val id = call.argument<Int>("id")!!.toLong()
+                val id = call.argument<Number>("id")!!.toLong()
                 val enabled = if (call.argument<Boolean>("enabled") == true) 1 else 0
                 Db.get(context).writableDatabase.update(
                     "rules",
@@ -91,31 +103,33 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     "id = ?",
                     arrayOf(id.toString()),
                 )
+                val (rulesArr, conflictsArr) = rulesAndConflictsJson()
                 JSONObject()
-                    .put("rules", rulesJson())
-                    .put("conflicts", conflictsJson())
+                    .put("rules", rulesArr)
+                    .put("conflicts", conflictsArr)
             }
             "reorderRules" -> replyAsync(result) {
-                val ids = call.argument<List<Int>>("ids")!!
+                val ids = call.argument<List<Number>>("ids")!!
                 val db = Db.get(context).writableDatabase
                 db.beginTransaction()
                 try {
                     ids.forEachIndexed { position, id ->
-                        db.execSQL("UPDATE rules SET position = ? WHERE id = ?", arrayOf(position, id))
+                        db.execSQL("UPDATE rules SET position = ? WHERE id = ?", arrayOf<Any>(position, id.toLong()))
                     }
                     db.setTransactionSuccessful()
                 } finally {
                     db.endTransaction()
                 }
+                val (rulesArr, conflictsArr) = rulesAndConflictsJson()
                 JSONObject()
-                    .put("rules", rulesJson())
-                    .put("conflicts", conflictsJson())
+                    .put("rules", rulesArr)
+                    .put("conflicts", conflictsArr)
             }
             "simulateRule" -> replyAsync(result) {
                 RuleEngine.simulate(
                     context = context,
                     rawNumber = call.argument<String>("number") ?: "",
-                    attemptOverride = call.argument<Int>("attempt"),
+                    attemptOverride = call.argument<Number>("attempt")?.toInt(),
                     atMs = call.argument<Number>("atMs")?.toLong() ?: System.currentTimeMillis(),
                     knownOverride = call.argument<Boolean>("known"),
                 )
@@ -132,26 +146,27 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 JSONObject().put("id", id).put("templates", templates())
             }
             "deleteTemplate" -> replyAsync(result) {
+                val id = call.argument<Number>("id")!!.toLong()
                 Db.get(context).writableDatabase.delete(
-                    "message_templates", "id = ?", arrayOf(call.argument<Int>("id")!!.toString())
+                    "message_templates", "id = ?", arrayOf(id.toString())
                 )
                 JSONObject().put("templates", templates())
             }
 
             // ---- modes ------------------------------------------------------------
-            "getModes" -> reply(result) { modesPayload() }
-            "saveMode" -> reply(result) {
+            "getModes" -> replyAsync(result) { modesPayload() }
+            "saveMode" -> replyAsync(result) {
                 val id = saveMode(
                     id = call.argument<Number>("id")?.toLong(),
                     name = call.argument<String>("name")!!,
                 )
                 modesPayload().put("id", id)
             }
-            "deleteMode" -> reply(result) {
+            "deleteMode" -> replyAsync(result) {
                 deleteMode(call.argument<Number>("id")!!.toLong())
                 modesPayload()
             }
-            "setActiveMode" -> reply(result) {
+            "setActiveMode" -> replyAsync(result) {
                 val modeId = call.argument<Number>("modeId")?.toLong() ?: 0L
                 Db.get(context).setSetting(Settings.ACTIVE_MODE_ID, modeId.coerceAtLeast(0L).toString())
                 WatchdogService.ensureRunning(context)
@@ -175,8 +190,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 }
                 JSONObject().put("granted", granted).put("contacts", list)
             }
-            "getFavorites" -> reply(result) { JSONObject().put("favorites", favoritesJson()) }
-            "saveFavorite" -> reply(result) {
+            "getFavorites" -> replyAsync(result) { JSONObject().put("favorites", favoritesJson()) }
+            "saveFavorite" -> replyAsync(result) {
                 val id = saveFavorite(
                     id = call.argument<Number>("id")?.toLong(),
                     rawNumber = call.argument<String>("number")!!,
@@ -184,13 +199,13 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 )
                 JSONObject().put("id", id).put("favorites", favoritesJson())
             }
-            "deleteFavorite" -> reply(result) {
+            "deleteFavorite" -> replyAsync(result) {
                 Db.get(context).writableDatabase.delete(
                     "favorites", "id = ?", arrayOf(call.argument<Number>("id")!!.toLong().toString())
                 )
                 JSONObject().put("favorites", favoritesJson())
             }
-            "saveFavoriteMessage" -> reply(result) {
+            "saveFavoriteMessage" -> replyAsync(result) {
                 val id = saveFavoriteMessage(
                     id = call.argument<Number>("id")?.toLong(),
                     favoriteId = call.argument<Number>("favoriteId")!!.toLong(),
@@ -200,14 +215,14 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 )
                 JSONObject().put("id", id).put("favorites", favoritesJson())
             }
-            "selectFavoriteMessage" -> reply(result) {
+            "selectFavoriteMessage" -> replyAsync(result) {
                 selectFavoriteMessage(
                     favoriteId = call.argument<Number>("favoriteId")!!.toLong(),
                     messageId = call.argument<Number>("messageId")!!.toLong(),
                 )
                 JSONObject().put("favorites", favoritesJson())
             }
-            "deleteFavoriteMessage" -> reply(result) {
+            "deleteFavoriteMessage" -> replyAsync(result) {
                 Db.get(context).writableDatabase.delete(
                     "favorite_messages",
                     "id = ?",
@@ -221,8 +236,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 JSONObject().put(
                     "entries",
                     logEntries(
-                        limit = call.argument<Int>("limit") ?: 100,
-                        offset = call.argument<Int>("offset") ?: 0,
+                        limit = call.argument<Number>("limit")?.toInt() ?: 100,
+                        offset = call.argument<Number>("offset")?.toInt() ?: 0,
                         beforeOccurredAt = call.argument<Number>("beforeOccurredAt")?.toLong(),
                         beforeId = call.argument<Number>("beforeId")?.toLong(),
                         dayStart = call.argument<Number>("dayStart")?.toLong(),
@@ -233,9 +248,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     )
                 )
             }
-            "getLogEntry" -> replyAsync(result) { logEntry(call.argument<Int>("id")!!.toLong()) }
+            "getLogEntry" -> replyAsync(result) { logEntry(call.argument<Number>("id")!!.toLong()) }
             "findEntryForOutbox" -> replyAsync(result) {
-                val outboxId = call.argument<Int>("outboxId")!!.toLong()
+                val outboxId = call.argument<Number>("outboxId")!!.toLong()
                 val callId = Db.get(context).readableDatabase.rawQuery(
                     "SELECT missed_call_id FROM outbox WHERE id = ?",
                     arrayOf(outboxId.toString()),
@@ -243,7 +258,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 if (callId < 0) JSONObject() else logEntry(callId)
             }
             "markCallbackDone" -> replyAsync(result) {
-                val callId = call.argument<Int>("id")!!.toLong()
+                val callId = call.argument<Number>("id")!!.toLong()
                 val done = if (call.argument<Boolean>("done") == true) 1 else 0
                 Db.get(context).writableDatabase.update(
                     "missed_calls",
@@ -254,8 +269,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 JSONObject().put("ok", true)
             }
             // Executed off the main thread so WhatsApp retries cannot throw NetworkOnMainThreadException.
-            "retryOutbox" -> replyAsync(result) {
-                Dispatcher.retry(context, call.argument<Int>("outboxId")!!.toLong())
+            "retryOutbox" -> replyIoAsync(result) {
+                Dispatcher.retry(context, call.argument<Number>("outboxId")!!.toLong())
                 JSONObject().put("ok", true)
             }
             "clearHistory" -> replyAsync(result) {
@@ -287,8 +302,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 JSONObject().put("numbers", numberList())
             }
             "removeNumber" -> replyAsync(result) {
+                val id = call.argument<Number>("id")!!.toLong()
                 Db.get(context).writableDatabase.delete(
-                    "number_list", "id = ?", arrayOf(call.argument<Int>("id")!!.toString())
+                    "number_list", "id = ?", arrayOf(id.toString())
                 )
                 JSONObject().put("numbers", numberList())
             }
@@ -397,7 +413,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
 
             // ---- preserved excluded WhatsApp bridge surface -----------------------
-            "bridgeRegister" -> replyAsync(result) {
+            "bridgeRegister" -> replyIoAsync(result) {
                 BridgeClient.registerDevice(
                     context,
                     call.argument<String>("inviteCode")!!.trim(),
@@ -405,43 +421,43 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 )
                 status()
             }
-            "bridgeCreateSession" -> replyAsync(result) {
+            "bridgeCreateSession" -> replyIoAsync(result) {
                 val handle = BridgeClient.createSession(context, call.argument<String>("phone")!!)
                 JSONObject()
                     .put("sessionId", handle.sessionId)
                     .put("linkUrl", handle.linkUrl)
                     .put("expiresAt", handle.expiresAt)
             }
-            "bridgeSessionStatus" -> replyAsync(result) {
+            "bridgeSessionStatus" -> replyIoAsync(result) {
                 val sessionId = Settings.str(context, Settings.BRIDGE_SESSION_ID, "")
                 if (sessionId.isBlank()) JSONObject().put("status", "none")
                 else BridgeClient.sessionStatus(context, sessionId)
             }
-            "bridgePairingCode" -> replyAsync(result) {
+            "bridgePairingCode" -> replyIoAsync(result) {
                 val sessionId = Settings.str(context, Settings.BRIDGE_SESSION_ID, "")
                 if (sessionId.isBlank()) throw IllegalStateException("Start linking first")
                 val code = BridgeClient.requestPairingCode(context, sessionId)
                 JSONObject().put("code", code ?: JSONObject.NULL).put("pending", code == null)
             }
-            "bridgeStats" -> replyAsync(result) { BridgeClient.stats(context) }
-            "bridgeReconnect" -> replyAsync(result) { BridgeClient.reconnect(context) }
-            "bridgeLogout" -> replyAsync(result) {
+            "bridgeStats" -> replyIoAsync(result) { BridgeClient.stats(context) }
+            "bridgeReconnect" -> replyIoAsync(result) { BridgeClient.reconnect(context) }
+            "bridgeLogout" -> replyIoAsync(result) {
                 BridgeClient.logout(context)
                 status()
             }
 
             // ---- on-device Linked Devices WhatsApp (whatsmeow) --------------------
-            "localWaStatus" -> replyAsync(result) {
+            "localWaStatus" -> replyIoAsync(result) {
                 LocalWhatsAppClient.status(context)
             }
-            "localWaStartPairing" -> replyAsync(result) {
+            "localWaStartPairing" -> replyIoAsync(result) {
                 val code = LocalWhatsAppClient.startPairing(context, call.argument<String>("phone")!!)
                 JSONObject().put("code", code)
             }
-            "localWaReconnect" -> replyAsync(result) {
+            "localWaReconnect" -> replyIoAsync(result) {
                 LocalWhatsAppClient.reconnect(context)
             }
-            "localWaLogout" -> replyAsync(result) {
+            "localWaLogout" -> replyIoAsync(result) {
                 LocalWhatsAppClient.logout(context)
                 status()
             }
@@ -452,7 +468,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("status", status())
             }
 
-            "testSend" -> replyAsync(result) {
+            "testSend" -> replyIoAsync(result) {
                 val channel = call.argument<String>("channel")!!
                 val parsed = PhoneNumbers.classify(
                     call.argument<String>("to"), Settings.countryCode(context), context
@@ -471,6 +487,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
     }
 
     private fun status(): JSONObject {
+        val db = Db.get(context)
+        val rdb = db.readableDatabase
         val today = Stats.today(context)
         val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
         val now = System.currentTimeMillis()
@@ -478,30 +496,55 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         val detectedCc = PhoneNumbers.detectDeviceCountryCode(context)
         val activeModeId = Settings.long(context, Settings.ACTIVE_MODE_ID, 0L)
         val activeModeInfo = activeModeSummary(activeModeId)
-        val favCount = Db.get(context).readableDatabase.rawQuery("SELECT COUNT(*) FROM favorites", null)
-            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-        val tplCount = Db.get(context).readableDatabase.rawQuery("SELECT COUNT(*) FROM message_templates", null)
-            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+        var favCount = 0
+        var tplCount = 0
+        rdb.rawQuery(
+            "SELECT (SELECT COUNT(*) FROM favorites), (SELECT COUNT(*) FROM message_templates)",
+            null,
+        ).use { c ->
+            if (c.moveToFirst()) {
+                favCount = c.getInt(0)
+                tplCount = c.getInt(1)
+            }
+        }
+
+        val smsAvailable = SmsSender.canSend(context)
+        val bridgeLinked = BridgeClient.isLinked(context)
+        val localStatus = LocalWhatsAppClient.status(context)
+        val localLinked = localStatus.optBoolean("linked", false)
+        val waInstalled = WhatsAppAutomationService.isWhatsAppInstalled(context)
+        val a11yEnabled = WhatsAppAutomationService.isEnabled(context)
 
         return JSONObject()
             .put("appVersion", pkg.versionName ?: "?")
-            .put("settings", Db.get(context).allSettings())
+            .put("settings", db.allSettings())
             .put("today", Stats.asJson(today))
-            .put("health", Stats.health(context))
+            .put("health", Stats.health(context, smsAvailable = smsAvailable))
             .put("resolvedCountryCode", Settings.countryCode(context))
             .put("legacyCountryWarning", rawCc == "90" && detectedCc != "90")
             .put("pauseUntil", Settings.pauseUntilMs(context, now))
-            .put("bridgeLinked", BridgeClient.isLinked(context))
-            .put("localWaLinked", LocalWhatsAppClient.isLinked(context))
-            .put("whatsappInstalled", WhatsAppAutomationService.isWhatsAppInstalled(context))
-            .put("accessibilityEnabled", WhatsAppAutomationService.isEnabled(context))
+            .put("bridgeLinked", bridgeLinked)
+            .put("localWaLinked", localLinked)
+            .put("whatsappInstalled", waInstalled)
+            .put("accessibilityEnabled", a11yEnabled)
             .put("setupComplete", Settings.bool(context, Settings.SETUP_COMPLETE))
             .put("activeModeId", activeModeId)
             .putOrNull("activeModeName", activeModeInfo?.first)
             .putOrNull("activeModeTemplate", activeModeInfo?.second)
             .put("favoritesCount", favCount)
             .put("templatesCount", tplCount)
-            .put("transports", TransportStatus.toJson(context))
+            .put(
+                "transports",
+                TransportStatus.toJson(
+                    context = context,
+                    smsPermission = smsAvailable,
+                    waInstalled = waInstalled,
+                    a11yEnabled = a11yEnabled,
+                    bridgeLinked = bridgeLinked,
+                    localStatus = localStatus,
+                ),
+            )
             .put("recent", logEntries(limit = 5, offset = 0, beforeOccurredAt = null, beforeId = null, dayStart = null, statusFilter = null, channelFilter = null, search = null, pendingCallbacksOnly = false))
     }
 
@@ -549,9 +592,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         }
     }
 
-    private fun rulesJson(): JSONArray {
+    private fun rulesAndConflictsJson(): Pair<JSONArray, JSONArray> {
+        val loaded = RuleEngine.loadOrderedRules(context, enabledOnly = false)
         val out = JSONArray()
-        RuleEngine.loadOrderedRules(context, enabledOnly = false).forEach { r ->
+        loaded.forEach { r ->
             val messages = JSONArray().apply { r.messages.forEach { put(it) } }
             val days = r.daysOfWeek?.sorted()?.let { JSONArray(it) }
             val nums = JSONArray().apply { r.specificNumbers.forEach { put(it) } }
@@ -575,12 +619,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("messages", messages)
             )
         }
-        return out
-    }
-
-    private fun conflictsJson(): JSONArray {
-        val warnings = RuleEngine.detectConflicts(RuleEngine.loadOrderedRules(context, enabledOnly = false))
-        return JSONArray(warnings)
+        val warnings = RuleEngine.detectConflicts(loaded)
+        return out to JSONArray(warnings)
     }
 
     private fun saveRule(json: JSONObject): Long {
@@ -1061,13 +1101,14 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             (args + listOf(limit.coerceIn(1, 500).toString(), offset.coerceAtLeast(0).toString())).toTypedArray()
         }
 
-        val out = JSONArray()
-        Db.get(context).readableDatabase.rawQuery(
+        val db = Db.get(context).readableDatabase
+        val rows = ArrayList<JSONObject>()
+        val callIds = ArrayList<Long>()
+        db.rawQuery(
             """
-            SELECT mc.*,
-                   (SELECT COUNT(*) FROM outbox o WHERE o.missed_call_id = mc.id) AS message_count,
-                   (SELECT COUNT(*) FROM outbox o WHERE o.missed_call_id = mc.id AND o.status = '${Db.STATUS_FAILED}') AS failed_count,
-                   (SELECT GROUP_CONCAT(DISTINCT o.channel) FROM outbox o WHERE o.missed_call_id = mc.id) AS channels
+            SELECT mc.id, mc.e164, mc.contact_name, mc.occurred_at, mc.attempt_index,
+                   mc.state, mc.cancel_reason, mc.rule_name, mc.call_outcome,
+                   mc.callback_done, mc.explanation
             FROM missed_calls mc
             WHERE $where
             ORDER BY mc.occurred_at DESC, mc.id DESC
@@ -1076,25 +1117,63 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             queryArgs,
         ).use { c ->
             while (c.moveToNext()) {
-                out.put(
+                val id = c.getLong(0)
+                val e164 = if (c.isNull(1)) null else c.getString(1)
+                val contactName = if (c.isNull(2)) null else c.getString(2)
+                callIds.add(id)
+                rows.add(
                     JSONObject()
-                        .put("id", c.long("id"))
-                        .putOrNull("e164", c.strOrNull("e164"))
-                        .put("display", c.strOrNull("contact_name") ?: PhoneNumbers.pretty(c.strOrNull("e164")))
-                        .putOrNull("contactName", c.strOrNull("contact_name"))
-                        .put("occurredAt", c.long("occurred_at"))
-                        .putOrNull("attemptIndex", c.intOrNull("attempt_index"))
-                        .put("state", c.str("state"))
-                        .putOrNull("cancelReason", c.strOrNull("cancel_reason"))
-                        .putOrNull("ruleName", c.strOrNull("rule_name"))
-                        .putOrNull("callOutcome", c.strOrNull("call_outcome"))
-                        .put("callbackDone", c.bool("callback_done"))
-                        .putOrNull("explanation", c.strOrNull("explanation"))
-                        .put("messageCount", c.int("message_count"))
-                        .put("failedCount", c.int("failed_count"))
-                        .putOrNull("channels", c.strOrNull("channels"))
+                        .put("id", id)
+                        .putOrNull("e164", e164)
+                        .put("display", contactName ?: PhoneNumbers.pretty(e164))
+                        .putOrNull("contactName", contactName)
+                        .put("occurredAt", c.getLong(3))
+                        .putOrNull("attemptIndex", if (c.isNull(4)) null else c.getInt(4))
+                        .put("state", c.getString(5))
+                        .putOrNull("cancelReason", if (c.isNull(6)) null else c.getString(6))
+                        .putOrNull("ruleName", if (c.isNull(7)) null else c.getString(7))
+                        .putOrNull("callOutcome", if (c.isNull(8)) null else c.getString(8))
+                        .put("callbackDone", c.getInt(9) != 0)
+                        .putOrNull("explanation", if (c.isNull(10)) null else c.getString(10))
                 )
             }
+        }
+
+        // Batch-aggregate outbox stats in a single indexed query instead of 3*N correlated subqueries.
+        val msgCounts = HashMap<Long, Int>()
+        val failCounts = HashMap<Long, Int>()
+        val channelMap = HashMap<Long, String?>()
+        if (callIds.isNotEmpty()) {
+            val placeholders = callIds.joinToString(",") { "?" }
+            val idArgs = Array(callIds.size) { idx -> callIds[idx].toString() }
+            db.rawQuery(
+                """
+                SELECT missed_call_id,
+                       COUNT(*),
+                       SUM(CASE WHEN status = '${Db.STATUS_FAILED}' THEN 1 ELSE 0 END),
+                       GROUP_CONCAT(DISTINCT channel)
+                FROM outbox
+                WHERE missed_call_id IN ($placeholders)
+                GROUP BY missed_call_id
+                """.trimIndent(),
+                idArgs,
+            ).use { oc ->
+                while (oc.moveToNext()) {
+                    val callId = oc.getLong(0)
+                    msgCounts[callId] = oc.getInt(1)
+                    failCounts[callId] = oc.getInt(2)
+                    channelMap[callId] = if (oc.isNull(3)) null else oc.getString(3)
+                }
+            }
+        }
+
+        val out = JSONArray()
+        rows.forEach { row ->
+            val callId = row.getLong("id")
+            row.put("messageCount", msgCounts[callId] ?: 0)
+            row.put("failedCount", failCounts[callId] ?: 0)
+            row.putOrNull("channels", channelMap[callId])
+            out.put(row)
         }
         return out
     }
@@ -1182,7 +1261,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             .put("schemaVersion", Db.VERSION)
             .put("exportedAt", System.currentTimeMillis())
             .put("settings", safeSettings)
-            .put("rules", rulesJson())
+            .put("rules", rulesAndConflictsJson().first)
             .put("templates", templates())
             .put("numbers", numberList())
     }
@@ -1396,8 +1475,18 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         }
     }
 
-    private fun replyAsync(result: MethodChannel.Result, block: () -> JSONObject) {
-        AppExecutors.io.execute {
+    private fun replyAsync(result: MethodChannel.Result, block: () -> JSONObject) =
+        executeAsync(AppExecutors.ui, result, block)
+
+    private fun replyIoAsync(result: MethodChannel.Result, block: () -> JSONObject) =
+        executeAsync(AppExecutors.io, result, block)
+
+    private fun executeAsync(
+        executor: java.util.concurrent.Executor,
+        result: MethodChannel.Result,
+        block: () -> JSONObject,
+    ) {
+        executor.execute {
             if (disposed.get()) return@execute
             try {
                 val value = block().toString()

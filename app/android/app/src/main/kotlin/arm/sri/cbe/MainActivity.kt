@@ -11,7 +11,6 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var api: NativeApi? = null
     private var pendingRoute: String? = null
-    private var skipInitialResume = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,15 +58,6 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != PERMISSION_REQUEST_CODE) return
-        channel?.invokeMethod("permissionsChanged", null)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (skipInitialResume) {
-            skipInitialResume = false
-            return
-        }
         channel?.invokeMethod("permissionsChanged", null)
     }
 
