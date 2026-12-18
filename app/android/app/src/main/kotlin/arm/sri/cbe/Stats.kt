@@ -98,7 +98,10 @@ object Stats {
         .put("cancelled", counts.cancelled)
         .put("skipped", counts.skipped)
 
-    fun health(context: Context): JSONObject {
+    fun health(
+        context: Context,
+        smsAvailable: Boolean = SmsSender.canSend(context),
+    ): JSONObject {
         val db = Db.get(context).readableDatabase
         val now = System.currentTimeMillis()
         val since = now - 24 * 60 * 60 * 1000L
@@ -134,7 +137,6 @@ object Stats {
             arrayOf(weekSince.toString()),
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
-        val smsAvailable = SmsSender.canSend(context)
         val permsGranted = DeviceSetup.RUNTIME_PERMISSIONS.all { DeviceSetup.isGranted(context, it) }
         val batteryOk = DeviceSetup.ignoringBatteryOptimizations(context)
         val exactAlarmsOk = DeviceSetup.canScheduleExactAlarms(context)

@@ -22,7 +22,7 @@ class Db private constructor(context: Context) :
 
     companion object {
         private const val NAME = "autoreply.db"
-        const val VERSION = 8
+        const val VERSION = 9
 
         @Volatile
         private var instance: Db? = null
@@ -165,8 +165,10 @@ class Db private constructor(context: Context) :
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX idx_missed_time ON missed_calls(occurred_at DESC)")
+        db.execSQL("CREATE INDEX idx_missed_occ_id ON missed_calls(occurred_at DESC, id DESC)")
         db.execSQL("CREATE INDEX idx_missed_number ON missed_calls(e164, occurred_at DESC)")
         db.execSQL("CREATE INDEX idx_missed_state_time ON missed_calls(state, occurred_at)")
+        db.execSQL("CREATE INDEX idx_missed_state_dispatched ON missed_calls(state, dispatched_at DESC)")
         db.execSQL("CREATE INDEX idx_missed_cb_time ON missed_calls(callback_done, occurred_at DESC)")
         db.execSQL("CREATE UNIQUE INDEX idx_missed_event_key ON missed_calls(event_key) WHERE event_key IS NOT NULL")
 
@@ -227,6 +229,7 @@ class Db private constructor(context: Context) :
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX idx_health_time ON health_events(created_at DESC)")
+        db.execSQL("CREATE INDEX idx_health_time_kind ON health_events(created_at DESC, kind)")
 
         createTemplatesTable(db)
         createModesAndFavoritesTables(db)
@@ -435,6 +438,11 @@ class Db private constructor(context: Context) :
                 arrayOf(Settings.BRIDGE_TOKEN, Settings.BRIDGE_SESSION_ID),
             ).use { c -> c.moveToFirst() }
             insertSettingIfAbsent(db, Settings.BRIDGE_CONSENT_ACCEPTED, if (hasExistingBridge) "1" else "0")
+        }
+        if (oldVersion < 9) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_missed_occ_id ON missed_calls(occurred_at DESC, id DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_missed_state_dispatched ON missed_calls(state, dispatched_at DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_health_time_kind ON health_events(created_at DESC, kind)")
         }
         invalidateSettingsCache()
     }
