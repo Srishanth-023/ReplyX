@@ -9,15 +9,29 @@ import java.util.UUID
 
 /**
  * Orchestrates missed-call validation, transactional job claiming, cancellation checks,
- * rule matching, durable outbox persistence, and transmission.
- *
- * Preserves the WhatsApp bridge & accessibility transport boundaries unchanged.
+ * rule matching, durable outbox persistence, and independent transport transmission.
  */
 object Dispatcher {
 
     private const val TAG = "Dispatcher"
     private const val GAP_BETWEEN_MESSAGES_MS = 3_000L
     private const val CALL_LOG_SETTLE_MS = 350L
+
+    internal class DefinitiveUnavailableException(message: String) : IllegalStateException(message)
+
+    private val DEFINITIVE_BRIDGE_CODES = setOf(
+        "no_token",
+        "not_linked",
+        "not_connected",
+        "not_on_whatsapp",
+        "invalid_token",
+    )
+
+    private val DEFINITIVE_LOCAL_CODES = setOf(
+        "not_linked",
+        "not_on_whatsapp",
+        "invalid_phone",
+    )
 
     fun dispatch(context: Context, callId: Long) {
         val db = Db.get(context)
@@ -126,8 +140,9 @@ object Dispatcher {
             }
         }
 
+        val whatsappEnabled = Settings.bool(context, Settings.WHATSAPP_ENABLED, true)
         val channels = when (rule.channel) {
-            Db.CHANNEL_BOTH -> listOf(Db.CHANNEL_SMS, Db.CHANNEL_WHATSAPP)
+            Db.CHANNEL_BOTH -> if (whatsappEnabled) listOf(Db.CHANNEL_SMS, Db.CHANNEL_WHATSAPP) else listOf(Db.CHANNEL_SMS)
             else -> listOf(rule.channel)
         }
 
@@ -190,6 +205,9 @@ object Dispatcher {
                     body = renderedBody,
                     contactName = call.contactName,
                     incomingSubscriptionId = call.subscriptionId,
+                    allowSmsFallback = rule.channel == Db.CHANNEL_WHATSAPP &&
+                        Settings.bool(context, Settings.WHATSAPP_FALLBACK_TO_SMS, false),
+                    explanationPrefix = explanation,
                 )
             }
         }
@@ -205,6 +223,8 @@ object Dispatcher {
         body: String,
         contactName: String?,
         incomingSubscriptionId: Int?,
+        allowSmsFallback: Boolean = false,
+        explanationPrefix: String? = null,
     ) {
         val db = Db.get(context)
         val outboxId = db.writableDatabase.insert("outbox", null, ContentValues().apply {
@@ -243,6 +263,27 @@ object Dispatcher {
                 arrayOf(outboxId.toString()),
             )
             AppLog.w(TAG, "send failed on $channel for outbox=$outboxId: $reason")
+
+            // Optional user-configured SMS fallback ONLY when WhatsApp definitively did not send.
+            if (channel == Db.CHANNEL_WHATSAPP &&
+                allowSmsFallback &&
+                isDefinitivePreSendFailure(e) &&
+                trySmsFallback(
+                    context = context,
+                    callId = callId,
+                    rule = rule,
+                    messageIndex = messageIndex,
+                    toE164 = toE164,
+                    body = body,
+                    contactName = contactName,
+                    incomingSubscriptionId = incomingSubscriptionId,
+                    whatsappReason = reason,
+                    explanationPrefix = explanationPrefix,
+                )
+            ) {
+                return
+            }
+
             Notifications.replyFailed(
                 context,
                 outboxId,
@@ -256,12 +297,90 @@ object Dispatcher {
         }
     }
 
+    internal fun isDefinitivePreSendFailure(error: Throwable): Boolean = when (error) {
+        is DefinitiveUnavailableException -> true
+        is WhatsAppAutomationService.UnavailableException -> error.definitivePreSend
+        is BridgeClient.BridgeError -> error.code in DEFINITIVE_BRIDGE_CODES
+        is LocalWhatsAppClient.LocalWhatsAppError -> error.code in DEFINITIVE_LOCAL_CODES
+        else -> false
+    }
+
+    private fun trySmsFallback(
+        context: Context,
+        callId: Long,
+        rule: MatchedRule,
+        messageIndex: Int,
+        toE164: String,
+        body: String,
+        contactName: String?,
+        incomingSubscriptionId: Int?,
+        whatsappReason: String,
+        explanationPrefix: String?,
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        if (Settings.isEffectivelyPaused(context, now)) return false
+        val call = loadCall(context, callId)
+        if (call?.expiresAt != null && now > call.expiresAt) return false
+        if (CallLogReader.handledSince(context, toE164, call?.occurredAt ?: now) != null) return false
+        if (SafetyLimits.check(context, toE164, now) != null) return false
+        if (!SmsSender.canSend(context)) return false
+
+        val db = Db.get(context).writableDatabase
+        val fallbackOutboxId = db.insert("outbox", null, ContentValues().apply {
+            put("missed_call_id", callId)
+            put("rule_id", rule.id)
+            put("message_index", messageIndex)
+            put("channel", Db.CHANNEL_SMS)
+            put("to_e164", toE164)
+            put("body", body)
+            put("status", Db.STATUS_DISPATCHING)
+            put("scheduled_at", now)
+            put("dispatch_uid", UUID.randomUUID().toString())
+            put("attempt_count", 1)
+        })
+
+        return try {
+            SmsSender.send(context, fallbackOutboxId, toE164, body, incomingSubscriptionId)
+            val note = "${explanationPrefix ?: "WhatsApp fallback"} · SMS fallback sent ($whatsappReason)"
+            db.update(
+                "missed_calls",
+                ContentValues().apply { put("explanation", note) },
+                "id = ?",
+                arrayOf(callId.toString()),
+            )
+            AppLog.i(TAG, "call $callId fell back to SMS cleanly after definitive WhatsApp error: $whatsappReason")
+            true
+        } catch (smsErr: Exception) {
+            val errMsg = smsErr.message ?: smsErr.javaClass.simpleName
+            db.update(
+                "outbox",
+                ContentValues().apply {
+                    put("status", Db.STATUS_FAILED)
+                    put("error", errMsg)
+                },
+                "id = ?",
+                arrayOf(fallbackOutboxId.toString()),
+            )
+            Notifications.replyFailed(
+                context,
+                fallbackOutboxId,
+                "Couldn't reply to ${contactName ?: PhoneNumbers.pretty(toE164)} via SMS fallback — $errMsg",
+            )
+            true
+        }
+    }
+
     /** Routes WhatsApp through on-device Linked Devices, remote bridge, or on-screen Accessibility without cross-fallback. */
     internal fun sendWhatsAppChannel(context: Context, toE164: String, body: String) {
+        if (!Settings.bool(context, Settings.WHATSAPP_ENABLED, true)) {
+            throw DefinitiveUnavailableException(
+                "WhatsApp replies are turned off in Communication settings"
+            )
+        }
         when (Settings.str(context, Settings.WHATSAPP_MODE, Settings.WA_MODE_LOCAL)) {
             Settings.WA_MODE_LOCAL -> {
                 if (!LocalWhatsAppClient.isLinked(context)) {
-                    throw IllegalStateException(
+                    throw DefinitiveUnavailableException(
                         "WhatsApp is not linked — open ReplyX › WhatsApp delivery to pair this phone"
                     )
                 }
@@ -269,8 +388,8 @@ object Dispatcher {
             }
             Settings.WA_MODE_BRIDGE -> {
                 if (!BridgeClient.isLinked(context)) {
-                    throw IllegalStateException(
-                        "WhatsApp is not linked — open ReplyX › WhatsApp delivery to pair this phone"
+                    throw DefinitiveUnavailableException(
+                        "WhatsApp bridge is not linked — open ReplyX › WhatsApp delivery to pair"
                     )
                 }
                 BridgeClient.sendWhatsApp(context, toE164, body)

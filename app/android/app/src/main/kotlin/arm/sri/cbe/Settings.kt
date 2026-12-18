@@ -42,6 +42,9 @@ object Settings {
     const val NOTIFICATION_PRIVACY = "notification_privacy"
     const val HISTORY_RETENTION_DAYS = "history_retention_days"
     const val ACTIVE_MODE_ID = "active_mode_id"
+    const val WHATSAPP_ENABLED = "whatsapp_enabled"
+    const val WHATSAPP_FALLBACK_TO_SMS = "whatsapp_fallback_to_sms"
+    const val BRIDGE_CONSENT_ACCEPTED = "bridge_consent_accepted"
 
     /** Counter reset modes — how far back "how many times has this person called" looks. */
     const val RESET_ON_ANSWERED = "answered"

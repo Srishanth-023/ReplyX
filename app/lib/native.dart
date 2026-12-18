@@ -373,11 +373,28 @@ class Native {
 
   static Future<void> requestPermissions() => _call('requestPermissions');
 
+  static Future<({bool disabled, AppStatus? status})>
+  disableAccessibility() async {
+    final json = await _call('disableAccessibility');
+    final rawStatus = json['status'];
+    return (
+      disabled: json['disabled'] as bool? ?? false,
+      status: rawStatus is Map
+          ? AppStatus.fromJson(Map<String, dynamic>.from(rawStatus))
+          : null,
+    );
+  }
+
   static Future<void> openSystemPage(String key) =>
       _call('openSystemPage', {'key': key});
 
-  static Future<AppStatus> completeSetup() async =>
-      AppStatus.fromJson(await _call('completeSetup'));
+  static Future<AppStatus> completeSetup({String? selectedMode}) async =>
+      AppStatus.fromJson(
+        await _call(
+          'completeSetup',
+          selectedMode == null ? null : {'selectedMode': selectedMode},
+        ),
+      );
 
   // ---- helpers ------------------------------------------------------------------
 
@@ -477,6 +494,7 @@ class AppStatus {
     this.activeModeTemplate,
     this.favoritesCount = 0,
     this.templatesCount = 0,
+    this.transports,
   });
 
   final String appVersion;
@@ -497,6 +515,7 @@ class AppStatus {
   final String? activeModeTemplate;
   final int favoritesCount;
   final int templatesCount;
+  final Map<String, dynamic>? transports;
 
   factory AppStatus.fromJson(Map<String, dynamic> json) => AppStatus(
     settings: (json['settings'] as Map).map((k, v) => MapEntry('$k', '$v')),
@@ -519,6 +538,9 @@ class AppStatus {
     activeModeTemplate: json['activeModeTemplate'] as String?,
     favoritesCount: (json['favoritesCount'] as num?)?.toInt() ?? 0,
     templatesCount: (json['templatesCount'] as num?)?.toInt() ?? 0,
+    transports: json['transports'] is Map
+        ? Map<String, dynamic>.from(json['transports'] as Map)
+        : null,
   );
 
   bool get masterEnabled => settings['master_enabled'] == '1';
@@ -532,6 +554,16 @@ class AppStatus {
   String get counterResetMode => settings['counter_reset_mode'] ?? 'answered';
   String get defaultChannel => settings['default_channel'] ?? 'sms';
   String get whatsappMode => settings['whatsapp_mode'] ?? 'local';
+  bool get whatsappEnabled => settings['whatsapp_enabled'] != '0';
+  bool get whatsappFallbackToSms => settings['whatsapp_fallback_to_sms'] == '1';
+  bool get bridgeConsentAccepted => settings['bridge_consent_accepted'] == '1';
+  bool get isWhatsAppReady =>
+      whatsappEnabled &&
+      switch (whatsappMode) {
+        'bridge' => bridgeLinked,
+        'device' => whatsappInstalled && accessibilityEnabled,
+        _ => localWaLinked,
+      };
   bool get quietEnabled => settings['quiet_enabled'] == '1';
   int get quietStart => int.tryParse(settings['quiet_start'] ?? '1380') ?? 1380;
   int get quietEnd => int.tryParse(settings['quiet_end'] ?? '480') ?? 480;

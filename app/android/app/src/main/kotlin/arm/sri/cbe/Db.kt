@@ -22,7 +22,7 @@ class Db private constructor(context: Context) :
 
     companion object {
         private const val NAME = "autoreply.db"
-        const val VERSION = 7
+        const val VERSION = 8
 
         @Volatile
         private var instance: Db? = null
@@ -395,6 +395,8 @@ class Db private constructor(context: Context) :
         }
         if (oldVersion < 6) {
             seedNewV4Settings(db)
+            // Keep unlinked legacy installations on accessibility-free Linked Devices rather than
+            // migrating users to on-screen Accessibility automation without explicit opt-in.
             db.execSQL(
                 """
                 UPDATE settings SET value = ?
@@ -404,7 +406,7 @@ class Db private constructor(context: Context) :
                   )
                 """.trimIndent(),
                 arrayOf(
-                    Settings.WA_MODE_DEVICE,
+                    Settings.WA_MODE_LOCAL,
                     Settings.WHATSAPP_MODE,
                     Settings.WA_MODE_BRIDGE,
                     Settings.BRIDGE_TOKEN,
@@ -424,6 +426,15 @@ class Db private constructor(context: Context) :
             )
             insertSettingIfAbsent(db, Settings.ACTIVE_MODE_ID, "0")
             insertSettingIfAbsent(db, Settings.FALLBACK_NAME, "there")
+        }
+        if (oldVersion < 8) {
+            insertSettingIfAbsent(db, Settings.WHATSAPP_ENABLED, "1")
+            insertSettingIfAbsent(db, Settings.WHATSAPP_FALLBACK_TO_SMS, "0")
+            val hasExistingBridge = db.rawQuery(
+                "SELECT 1 FROM settings WHERE key IN (?, ?) AND TRIM(value) != '' LIMIT 1",
+                arrayOf(Settings.BRIDGE_TOKEN, Settings.BRIDGE_SESSION_ID),
+            ).use { c -> c.moveToFirst() }
+            insertSettingIfAbsent(db, Settings.BRIDGE_CONSENT_ACCEPTED, if (hasExistingBridge) "1" else "0")
         }
         invalidateSettingsCache()
     }
@@ -509,6 +520,9 @@ class Db private constructor(context: Context) :
             Settings.NOTIFICATION_PRIVACY to Settings.PRIVACY_FULL,
             Settings.HISTORY_RETENTION_DAYS to "0",
             Settings.ACTIVE_MODE_ID to "0",
+            Settings.WHATSAPP_ENABLED to "1",
+            Settings.WHATSAPP_FALLBACK_TO_SMS to "0",
+            Settings.BRIDGE_CONSENT_ACCEPTED to "0",
         )
         defaults.forEach { (key, value) ->
             db.insert("settings", null, ContentValues().apply {

@@ -334,7 +334,24 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 JSONObject().put("ok", true)
             }
             "completeSetup" -> replyAsync(result) {
-                Db.get(context).setSetting(Settings.SETUP_COMPLETE, "1")
+                val db = Db.get(context)
+                when (call.argument<String>("selectedMode")) {
+                    "bridge" -> {
+                        db.setSetting(Settings.DEFAULT_SMS_ENABLED, "1")
+                        db.setSetting(Settings.WHATSAPP_ENABLED, "1")
+                        db.setSetting(Settings.WHATSAPP_MODE, Settings.WA_MODE_BRIDGE)
+                    }
+                    "device" -> {
+                        db.setSetting(Settings.DEFAULT_SMS_ENABLED, "1")
+                        db.setSetting(Settings.WHATSAPP_ENABLED, "1")
+                        db.setSetting(Settings.WHATSAPP_MODE, Settings.WA_MODE_DEVICE)
+                    }
+                    else -> {
+                        db.setSetting(Settings.DEFAULT_SMS_ENABLED, "1")
+                        db.setSetting(Settings.DEFAULT_CHANNEL, Db.CHANNEL_SMS)
+                    }
+                }
+                db.setSetting(Settings.SETUP_COMPLETE, "1")
                 AlarmScheduler.scheduleDailySummary(context)
                 WatchdogService.requestTileRefresh(context)
                 ReplyXWidgetProvider.refreshAll(context)
@@ -428,6 +445,12 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 LocalWhatsAppClient.logout(context)
                 status()
             }
+            "disableAccessibility" -> replyAsync(result) {
+                val disabled = WhatsAppAutomationService.disableAccessibility(context)
+                JSONObject()
+                    .put("disabled", disabled)
+                    .put("status", status())
+            }
 
             "testSend" -> replyAsync(result) {
                 val channel = call.argument<String>("channel")!!
@@ -478,6 +501,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             .putOrNull("activeModeTemplate", activeModeInfo?.second)
             .put("favoritesCount", favCount)
             .put("templatesCount", tplCount)
+            .put("transports", TransportStatus.toJson(context))
             .put("recent", logEntries(limit = 5, offset = 0, beforeOccurredAt = null, beforeId = null, dayStart = null, statusFilter = null, channelFilter = null, search = null, pendingCallbacksOnly = false))
     }
 
@@ -1222,7 +1246,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             Settings.AVAILABILITY_REASON, Settings.FALLBACK_NAME, Settings.CALLBACK_ETA_MINUTES,
             Settings.MAX_REPLIES_PER_NUMBER_DAY, Settings.MAX_SMS_PER_DAY,
             Settings.AUTO_RETRY_SMS, Settings.NOTIFICATION_PRIVACY, Settings.HISTORY_RETENTION_DAYS,
-            Settings.ACTIVE_MODE_ID,
+            Settings.ACTIVE_MODE_ID, Settings.WHATSAPP_ENABLED, Settings.WHATSAPP_FALLBACK_TO_SMS,
+            Settings.BRIDGE_CONSENT_ACCEPTED,
         )
 
         val db = Db.get(context).writableDatabase
