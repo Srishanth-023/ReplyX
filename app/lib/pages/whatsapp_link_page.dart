@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
+import '../features/tutorial/tutorial_feature_sheet.dart';
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
@@ -44,6 +47,20 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
   void initState() {
     super.initState();
     _refreshStatus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      maybeShowContextualFeatureTip(
+        context: context,
+        featureKey: 'communication',
+        title: 'WhatsApp delivery & payment safety',
+        summary:
+            'Choose between On-device Linked Devices or WhatsApp Server Bridge without Android Accessibility.',
+        highlights: const [
+          'On-screen Accessibility mode is strictly optional and may restrict Google Pay / banking apps',
+          'Native SMS always operates independently even if WhatsApp is unlinked',
+        ],
+      );
+    });
   }
 
   @override
@@ -145,19 +162,22 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
                       children: [
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                          child: BrandSegmentedControl<String>(
-                            groupValue: mode,
-                            onValueChanged: (value) {
-                              if (value != null &&
-                                  value != status.whatsappMode) {
-                                app.set('whatsapp_mode', value);
-                              }
-                            },
-                            labels: const {
-                              'local': 'On-device',
-                              'device': 'On-screen',
-                              'bridge': 'Bridge',
-                            },
+                          child: TutorialTarget(
+                            id: TutorialTargetId.whatsappModeSegment,
+                            child: BrandSegmentedControl<String>(
+                              groupValue: mode,
+                              onValueChanged: (value) {
+                                if (value != null &&
+                                    value != status.whatsappMode) {
+                                  app.set('whatsapp_mode', value);
+                                }
+                              },
+                              labels: const {
+                                'local': 'On-device',
+                                'device': 'On-screen',
+                                'bridge': 'Bridge',
+                              },
+                            ),
                           ),
                         ),
                       ],

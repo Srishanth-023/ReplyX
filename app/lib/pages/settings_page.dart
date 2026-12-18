@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
+import '../features/tutorial/help_tutorials_page.dart';
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
@@ -24,10 +27,26 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   List<SimCard> _sims = const [];
+  AppController? _boundApp;
 
   @override
   void initState() {
     super.initState();
+    _loadSims();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = AppScope.of(context);
+    if (_boundApp != app) {
+      final changed = _boundApp != null;
+      _boundApp = app;
+      if (changed) _loadSims();
+    }
+  }
+
+  void _loadSims() {
     Native.sims().then((sims) {
       if (mounted) setState(() => _sims = sims);
     }, onError: (_) {});
@@ -94,54 +113,63 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
     footer: 'Calling the person back before a delayed reply sends cancels it.',
     children: [
-      InsetTile(
-        title: 'Advanced rules',
-        subtitle: 'Conditions, custom schedules, and rule simulator',
-        leading: const GlyphBadge(icon: CupertinoIcons.slider_horizontal_3),
-        showChevron: true,
-        onTap: () => Navigator.of(context).push(
-          CupertinoPageRoute<void>(builder: (_) => const ConfigurationPage()),
+      TutorialTarget(
+        id: TutorialTargetId.settingsRulesEntry,
+        child: InsetTile(
+          title: 'Advanced rules',
+          subtitle: 'Conditions, custom schedules, and rule simulator',
+          leading: const GlyphBadge(icon: CupertinoIcons.slider_horizontal_3),
+          showChevron: true,
+          onTap: () => Navigator.of(context).push(
+            CupertinoPageRoute<void>(builder: (_) => const ConfigurationPage()),
+          ),
         ),
       ),
-      InsetTile(
-        title: 'Wait before replying',
-        leading: const GlyphBadge(icon: CupertinoIcons.clock),
-        value: When.duration(status.delaySeconds),
-        showChevron: true,
-        onTap: () => _pickAndSave<int>(
+      TutorialTarget(
+        id: TutorialTargetId.settingsDelaySelector,
+        child: InsetTile(
           title: 'Wait before replying',
-          options: const [0, 30, 60, 120, 300, 600],
-          labels: const [
-            'Immediate',
-            '30 seconds',
-            '1 minute',
-            '2 minutes',
-            '5 minutes',
-            '10 minutes',
-          ],
-          current: status.delaySeconds,
-          onPicked: (v) => app.set('default_delay_seconds', '$v'),
+          leading: const GlyphBadge(icon: CupertinoIcons.clock),
+          value: When.duration(status.delaySeconds),
+          showChevron: true,
+          onTap: () => _pickAndSave<int>(
+            title: 'Wait before replying',
+            options: const [0, 30, 60, 120, 300, 600],
+            labels: const [
+              'Immediate',
+              '30 seconds',
+              '1 minute',
+              '2 minutes',
+              '5 minutes',
+              '10 minutes',
+            ],
+            current: status.delaySeconds,
+            onPicked: (v) => app.set('default_delay_seconds', '$v'),
+          ),
         ),
       ),
-      InsetTile(
-        title: 'Ignore repeats within',
-        leading: const GlyphBadge(icon: CupertinoIcons.repeat),
-        value: status.dedupeMinutes == 0
-            ? 'Off'
-            : '${status.dedupeMinutes} min',
-        showChevron: true,
-        onTap: () => _pickAndSave<int>(
+      TutorialTarget(
+        id: TutorialTargetId.settingsDedupeSelector,
+        child: InsetTile(
           title: 'Ignore repeats within',
-          options: const [0, 5, 10, 30, 60],
-          labels: const [
-            'Off',
-            '5 minutes',
-            '10 minutes',
-            '30 minutes',
-            '1 hour',
-          ],
-          current: status.dedupeMinutes,
-          onPicked: (v) => app.set('dedupe_minutes', '$v'),
+          leading: const GlyphBadge(icon: CupertinoIcons.repeat),
+          value: status.dedupeMinutes == 0
+              ? 'Off'
+              : '${status.dedupeMinutes} min',
+          showChevron: true,
+          onTap: () => _pickAndSave<int>(
+            title: 'Ignore repeats within',
+            options: const [0, 5, 10, 30, 60],
+            labels: const [
+              'Off',
+              '5 minutes',
+              '10 minutes',
+              '30 minutes',
+              '1 hour',
+            ],
+            current: status.dedupeMinutes,
+            onPicked: (v) => app.set('dedupe_minutes', '$v'),
+          ),
         ),
       ),
       InsetTile(
@@ -261,112 +289,129 @@ class _SettingsPageState extends State<SettingsPage> {
             .label,
     };
 
-    return InsetSection(
-      header: 'Communication',
-      footer:
-          'SMS and WhatsApp Server Bridge work with Google Pay without Android Accessibility. '
-          'Pausing replies internally does not hide an enabled Accessibility Service from banking apps.',
-      children: [
-        InsetTile(
-          title: 'Default SMS replies',
-          subtitle: status.health.smsReady
-              ? 'Native SmsManager · no Accessibility required'
-              : 'Grant Send SMS permission to send text replies',
-          leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_text),
-          value: smsStatus,
-          trailing: BrandSwitch(
-            value: status.defaultSmsEnabled,
-            onChanged: (v) => app.set('default_sms_enabled', v ? '1' : '0'),
-          ),
-        ),
-        if (_sims.length > 1)
+    return TutorialTarget(
+      id: TutorialTargetId.settingsCommunicationSection,
+      child: InsetSection(
+        header: 'Communication',
+        footer:
+            'SMS and WhatsApp Server Bridge work with Google Pay without Android Accessibility. '
+            'Pausing replies internally does not hide an enabled Accessibility Service from banking apps.',
+        children: [
           InsetTile(
-            title: 'Send SMS from SIM',
-            leading: const GlyphBadge(
-              icon: CupertinoIcons.antenna_radiowaves_left_right,
-            ),
-            value: currentSimLabel,
-            showChevron: true,
-            onTap: () => _pickAndSave<int>(
-              title: 'Send SMS from',
-              options: [-2, -1, ..._sims.map((s) => s.id)],
-              labels: [
-                'Match incoming SIM',
-                'Default',
-                ..._sims.map((s) => s.label),
-              ],
-              current: status.simSubscriptionId,
-              onPicked: (v) => app.set('sim_subscription_id', '$v'),
+            title: 'Default SMS replies',
+            subtitle: status.health.smsReady
+                ? 'Native SmsManager · no Accessibility required'
+                : 'Grant Send SMS permission to send text replies',
+            leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_text),
+            value: smsStatus,
+            trailing: BrandSwitch(
+              value: status.defaultSmsEnabled,
+              onChanged: (v) => app.set('default_sms_enabled', v ? '1' : '0'),
             ),
           ),
-        InsetTile(
-          title: 'WhatsApp replies',
-          subtitle: 'Allow WhatsApp rules and WhatsApp channels to dispatch',
-          leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_2),
-          trailing: BrandSwitch(
-            value: status.whatsappEnabled,
-            onChanged: (v) => app.set('whatsapp_enabled', v ? '1' : '0'),
-          ),
-        ),
-        InsetTile(
-          title: 'WhatsApp delivery',
-          subtitle: switch (status.whatsappMode) {
-            'bridge' =>
-              'Server bridge (Recommended) — works locked without Accessibility',
-            'local' =>
-              'On-device Linked Devices — background delivery without Accessibility',
-            _ => 'Optional on-screen Accessibility tap',
-          },
-          leading: const GlyphBadge(icon: CupertinoIcons.link),
-          value: waStatus,
-          showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const WhatsAppLinkPage()),
-          ),
-        ),
-        InsetTile(
-          title: 'SMS fallback on WhatsApp failure',
-          subtitle:
-              'Carrier SMS charges may apply; skipped if delivery outcome is uncertain',
-          leading: const GlyphBadge(icon: CupertinoIcons.arrow_branch),
-          trailing: BrandSwitch(
-            value: status.whatsappFallbackToSms,
-            onChanged: (v) =>
-                app.set('whatsapp_fallback_to_sms', v ? '1' : '0'),
-          ),
-        ),
-        InsetTile(
-          title: 'Accessibility service',
-          subtitle: status.accessibilityEnabled
-              ? 'Enabled — may cause Google Pay / banking apps to block transactions'
-              : 'Off — Google Pay & banking apps unaffected',
-          leading: GlyphBadge(
-            icon: CupertinoIcons.hand_draw,
-            color: status.accessibilityEnabled ? colors.warning : null,
-          ),
-          value: status.accessibilityEnabled ? 'On' : 'Off',
-          showChevron: true,
-          onTap: () => Native.openSystemPage('accessibility'),
-        ),
-        if (status.accessibilityEnabled)
+          if (_sims.length > 1)
+            TutorialTarget(
+              id: TutorialTargetId.settingsSimSelector,
+              child: InsetTile(
+                title: 'Send SMS from SIM',
+                leading: const GlyphBadge(
+                  icon: CupertinoIcons.antenna_radiowaves_left_right,
+                ),
+                value: currentSimLabel,
+                showChevron: true,
+                onTap: () => _pickAndSave<int>(
+                  title: 'Send SMS from',
+                  options: [-2, -1, ..._sims.map((s) => s.id)],
+                  labels: [
+                    'Match incoming SIM',
+                    'Default',
+                    ..._sims.map((s) => s.label),
+                  ],
+                  current: status.simSubscriptionId,
+                  onPicked: (v) => app.set('sim_subscription_id', '$v'),
+                ),
+              ),
+            ),
           InsetTile(
-            title: 'Turn off Accessibility',
-            subtitle: 'Immediately disables ReplyX Accessibility via Android',
-            titleColor: colors.danger,
-            onTap: () async {
-              final res = await Native.disableAccessibility();
-              if (!mounted) return;
-              if (res.status != null) {
-                app.adopt(res.status!);
-              } else {
-                await app.refresh();
-              }
-              if (!res.disabled && mounted) {
-                await Native.openSystemPage('accessibility');
-              }
-            },
+            title: 'WhatsApp replies',
+            subtitle: 'Allow WhatsApp rules and WhatsApp channels to dispatch',
+            leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_2),
+            trailing: BrandSwitch(
+              value: status.whatsappEnabled,
+              onChanged: (v) => app.set('whatsapp_enabled', v ? '1' : '0'),
+            ),
           ),
-      ],
+          TutorialTarget(
+            id: TutorialTargetId.settingsWhatsAppDelivery,
+            child: InsetTile(
+              title: 'WhatsApp delivery',
+              subtitle: switch (status.whatsappMode) {
+                'bridge' =>
+                  'Server bridge (Recommended) — works locked without Accessibility',
+                'local' =>
+                  'On-device Linked Devices — background delivery without Accessibility',
+                _ => 'Optional on-screen Accessibility tap',
+              },
+              leading: const GlyphBadge(icon: CupertinoIcons.link),
+              value: waStatus,
+              showChevron: true,
+              onTap: () => Navigator.of(context).push(
+                CupertinoPageRoute<void>(
+                  builder: (_) => const WhatsAppLinkPage(),
+                ),
+              ),
+            ),
+          ),
+          TutorialTarget(
+            id: TutorialTargetId.settingsSmsFallback,
+            child: InsetTile(
+              title: 'SMS fallback on WhatsApp failure',
+              subtitle:
+                  'Carrier SMS charges may apply; skipped if delivery outcome is uncertain',
+              leading: const GlyphBadge(icon: CupertinoIcons.arrow_branch),
+              trailing: BrandSwitch(
+                value: status.whatsappFallbackToSms,
+                onChanged: (v) =>
+                    app.set('whatsapp_fallback_to_sms', v ? '1' : '0'),
+              ),
+            ),
+          ),
+          TutorialTarget(
+            id: TutorialTargetId.settingsAccessibilityStatus,
+            child: InsetTile(
+              title: 'Accessibility service',
+              subtitle: status.accessibilityEnabled
+                  ? 'Enabled — may cause Google Pay / banking apps to block transactions'
+                  : 'Off — Google Pay & banking apps unaffected',
+              leading: GlyphBadge(
+                icon: CupertinoIcons.hand_draw,
+                color: status.accessibilityEnabled ? colors.warning : null,
+              ),
+              value: status.accessibilityEnabled ? 'On' : 'Off',
+              showChevron: true,
+              onTap: () => Native.openSystemPage('accessibility'),
+            ),
+          ),
+          if (status.accessibilityEnabled)
+            InsetTile(
+              title: 'Turn off Accessibility',
+              subtitle: 'Immediately disables ReplyX Accessibility via Android',
+              titleColor: colors.danger,
+              onTap: () async {
+                final res = await Native.disableAccessibility();
+                if (!mounted) return;
+                if (res.status != null) {
+                  app.adopt(res.status!);
+                } else {
+                  await app.refresh();
+                }
+                if (!res.disabled && mounted) {
+                  await Native.openSystemPage('accessibility');
+                }
+              },
+            ),
+        ],
+      ),
     );
   }
 
@@ -446,74 +491,77 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _quietHoursAndSummary(
     AppController app,
     AppStatus status,
-  ) => InsetSection(
-    header: 'Quiet Hours & Summary',
-    footer: status.quietEnabled
-        ? 'Regular replies stay silent between ${When.minuteOfDay(status.quietStart)} and ${When.minuteOfDay(status.quietEnd)}.'
-        : null,
-    children: [
-      InsetTile(
-        title: 'Stay silent overnight',
-        leading: const GlyphBadge(icon: CupertinoIcons.moon),
-        trailing: BrandSwitch(
-          value: status.quietEnabled,
-          onChanged: (v) => app.set('quiet_enabled', v ? '1' : '0'),
-        ),
-      ),
-      if (status.quietEnabled) ...[
+  ) => TutorialTarget(
+    id: TutorialTargetId.settingsQuietHours,
+    child: InsetSection(
+      header: 'Quiet Hours & Summary',
+      footer: status.quietEnabled
+          ? 'Regular replies stay silent between ${When.minuteOfDay(status.quietStart)} and ${When.minuteOfDay(status.quietEnd)}.'
+          : null,
+      children: [
         InsetTile(
-          title: 'Quiet hours start',
-          value: When.minuteOfDay(status.quietStart),
-          showChevron: true,
-          onTap: () async {
-            final m = await showTimeWheelPicker(
-              context: context,
-              title: 'Quiet hours start',
-              currentMinute: status.quietStart,
-            );
-            if (m != null) await app.set('quiet_start', '$m');
-          },
+          title: 'Stay silent overnight',
+          leading: const GlyphBadge(icon: CupertinoIcons.moon),
+          trailing: BrandSwitch(
+            value: status.quietEnabled,
+            onChanged: (v) => app.set('quiet_enabled', v ? '1' : '0'),
+          ),
         ),
+        if (status.quietEnabled) ...[
+          InsetTile(
+            title: 'Quiet hours start',
+            value: When.minuteOfDay(status.quietStart),
+            showChevron: true,
+            onTap: () async {
+              final m = await showTimeWheelPicker(
+                context: context,
+                title: 'Quiet hours start',
+                currentMinute: status.quietStart,
+              );
+              if (m != null) await app.set('quiet_start', '$m');
+            },
+          ),
+          InsetTile(
+            title: 'Quiet hours end',
+            value: When.minuteOfDay(status.quietEnd),
+            showChevron: true,
+            onTap: () async {
+              final m = await showTimeWheelPicker(
+                context: context,
+                title: 'Quiet hours end',
+                currentMinute: status.quietEnd,
+              );
+              if (m != null) await app.set('quiet_end', '$m');
+            },
+          ),
+        ],
         InsetTile(
-          title: 'Quiet hours end',
-          value: When.minuteOfDay(status.quietEnd),
-          showChevron: true,
-          onTap: () async {
-            final m = await showTimeWheelPicker(
-              context: context,
-              title: 'Quiet hours end',
-              currentMinute: status.quietEnd,
-            );
-            if (m != null) await app.set('quiet_end', '$m');
-          },
+          title: 'Daily activity summary',
+          subtitle: status.dailySummaryEnabled
+              ? 'Sent only on days with missed calls'
+              : null,
+          leading: const GlyphBadge(icon: CupertinoIcons.chart_bar),
+          trailing: BrandSwitch(
+            value: status.dailySummaryEnabled,
+            onChanged: (v) => app.set('daily_summary_enabled', v ? '1' : '0'),
+          ),
         ),
+        if (status.dailySummaryEnabled)
+          InsetTile(
+            title: 'Summary time',
+            value: When.minuteOfDay(status.dailySummaryMinute),
+            showChevron: true,
+            onTap: () async {
+              final m = await showTimeWheelPicker(
+                context: context,
+                title: 'Summary time',
+                currentMinute: status.dailySummaryMinute,
+              );
+              if (m != null) await app.set('daily_summary_minute', '$m');
+            },
+          ),
       ],
-      InsetTile(
-        title: 'Daily activity summary',
-        subtitle: status.dailySummaryEnabled
-            ? 'Sent only on days with missed calls'
-            : null,
-        leading: const GlyphBadge(icon: CupertinoIcons.chart_bar),
-        trailing: BrandSwitch(
-          value: status.dailySummaryEnabled,
-          onChanged: (v) => app.set('daily_summary_enabled', v ? '1' : '0'),
-        ),
-      ),
-      if (status.dailySummaryEnabled)
-        InsetTile(
-          title: 'Summary time',
-          value: When.minuteOfDay(status.dailySummaryMinute),
-          showChevron: true,
-          onTap: () async {
-            final m = await showTimeWheelPicker(
-              context: context,
-              title: 'Summary time',
-              currentMinute: status.dailySummaryMinute,
-            );
-            if (m != null) await app.set('daily_summary_minute', '$m');
-          },
-        ),
-    ],
+    ),
   );
 
   Widget _callsAndFiltering(
@@ -557,107 +605,114 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _safeguardsAndPrivacy(
     AppController app,
     AppStatus status,
-  ) => InsetSection(
-    header: 'Safeguards & Privacy',
-    footer: 'Daily limits prevent reply loops and unexpected carrier charges.',
-    children: [
-      InsetTile(
-        title: 'Max replies / caller / day',
-        leading: const GlyphBadge(
-          icon: CupertinoIcons.person_crop_circle_badge_checkmark,
+  ) => TutorialTarget(
+    id: TutorialTargetId.settingsSafeguards,
+    child: InsetSection(
+      header: 'Safeguards & Privacy',
+      footer:
+          'Daily limits prevent reply loops and unexpected carrier charges.',
+      children: [
+        InsetTile(
+          title: 'Max replies / caller / day',
+          leading: const GlyphBadge(
+            icon: CupertinoIcons.person_crop_circle_badge_checkmark,
+          ),
+          value: status.maxRepliesPerNumberDay == 0
+              ? 'Unlimited'
+              : '${status.maxRepliesPerNumberDay}',
+          showChevron: true,
+          onTap: () => _pickAndSave<int>(
+            title: 'Per-caller daily limit',
+            options: const [3, 5, 10, 20, 0],
+            labels: const ['3', '5', '10', '20', 'Unlimited'],
+            current: status.maxRepliesPerNumberDay,
+            onPicked: (v) => app.set('max_replies_per_number_day', '$v'),
+          ),
         ),
-        value: status.maxRepliesPerNumberDay == 0
-            ? 'Unlimited'
-            : '${status.maxRepliesPerNumberDay}',
-        showChevron: true,
-        onTap: () => _pickAndSave<int>(
-          title: 'Per-caller daily limit',
-          options: const [3, 5, 10, 20, 0],
-          labels: const ['3', '5', '10', '20', 'Unlimited'],
-          current: status.maxRepliesPerNumberDay,
-          onPicked: (v) => app.set('max_replies_per_number_day', '$v'),
+        InsetTile(
+          title: 'Max total SMS / day',
+          leading: const GlyphBadge(icon: CupertinoIcons.shield_lefthalf_fill),
+          value: status.maxSmsPerDay == 0
+              ? 'Unlimited'
+              : '${status.maxSmsPerDay}',
+          showChevron: true,
+          onTap: () => _pickAndSave<int>(
+            title: 'Daily SMS cap',
+            options: const [25, 50, 100, 200, 0],
+            labels: const ['25', '50', '100', '200', 'Unlimited'],
+            current: status.maxSmsPerDay,
+            onPicked: (v) => app.set('max_sms_per_day', '$v'),
+          ),
         ),
-      ),
-      InsetTile(
-        title: 'Max total SMS / day',
-        leading: const GlyphBadge(icon: CupertinoIcons.shield_lefthalf_fill),
-        value: status.maxSmsPerDay == 0
-            ? 'Unlimited'
-            : '${status.maxSmsPerDay}',
-        showChevron: true,
-        onTap: () => _pickAndSave<int>(
-          title: 'Daily SMS cap',
-          options: const [25, 50, 100, 200, 0],
-          labels: const ['25', '50', '100', '200', 'Unlimited'],
-          current: status.maxSmsPerDay,
-          onPicked: (v) => app.set('max_sms_per_day', '$v'),
+        InsetTile(
+          title: 'Auto-retry no-service SMS',
+          subtitle: 'Retries up to 2 times when cellular signal returns',
+          leading: const GlyphBadge(icon: CupertinoIcons.arrow_clockwise),
+          trailing: BrandSwitch(
+            value: status.autoRetrySms,
+            onChanged: (v) => app.set('auto_retry_sms', v ? '1' : '0'),
+          ),
         ),
-      ),
-      InsetTile(
-        title: 'Auto-retry no-service SMS',
-        subtitle: 'Retries up to 2 times when cellular signal returns',
-        leading: const GlyphBadge(icon: CupertinoIcons.arrow_clockwise),
-        trailing: BrandSwitch(
-          value: status.autoRetrySms,
-          onChanged: (v) => app.set('auto_retry_sms', v ? '1' : '0'),
+        InsetTile(
+          title: 'Hide details on lock screen',
+          leading: const GlyphBadge(icon: CupertinoIcons.lock_shield),
+          trailing: BrandSwitch(
+            value: status.notificationPrivacy == 'hide_details',
+            onChanged: (v) =>
+                app.set('notification_privacy', v ? 'hide_details' : 'full'),
+          ),
         ),
-      ),
-      InsetTile(
-        title: 'Hide details on lock screen',
-        leading: const GlyphBadge(icon: CupertinoIcons.lock_shield),
-        trailing: BrandSwitch(
-          value: status.notificationPrivacy == 'hide_details',
-          onChanged: (v) =>
-              app.set('notification_privacy', v ? 'hide_details' : 'full'),
+        InsetTile(
+          title: 'Keep call history',
+          leading: const GlyphBadge(icon: CupertinoIcons.tray_full),
+          value: status.historyRetentionDays == 0
+              ? 'Forever'
+              : '${status.historyRetentionDays} days',
+          showChevron: true,
+          onTap: () => _pickAndSave<int>(
+            title: 'History retention',
+            options: const [0, 7, 30, 90, 365],
+            labels: const ['Forever', '7 days', '30 days', '90 days', '1 year'],
+            current: status.historyRetentionDays,
+            onPicked: (v) => app.set('history_retention_days', '$v'),
+          ),
         ),
-      ),
-      InsetTile(
-        title: 'Keep call history',
-        leading: const GlyphBadge(icon: CupertinoIcons.tray_full),
-        value: status.historyRetentionDays == 0
-            ? 'Forever'
-            : '${status.historyRetentionDays} days',
-        showChevron: true,
-        onTap: () => _pickAndSave<int>(
-          title: 'History retention',
-          options: const [0, 7, 30, 90, 365],
-          labels: const ['Forever', '7 days', '30 days', '90 days', '1 year'],
-          current: status.historyRetentionDays,
-          onPicked: (v) => app.set('history_retention_days', '$v'),
-        ),
-      ),
-    ],
+      ],
+    ),
   );
 
-  Widget _backupAndDiagnostics(AppColors colors) => InsetSection(
-    header: 'Backup & Diagnostics',
-    footer:
-        'Backups are encrypted with AES-256-GCM and exclude bridge session credentials. Diagnostics redact phone numbers.',
-    children: [
-      InsetTile(
-        title: 'Export configuration backup',
-        leading: const GlyphBadge(icon: CupertinoIcons.square_arrow_up),
-        showChevron: true,
-        onTap: _exportConfig,
-      ),
-      InsetTile(
-        title: 'Restore configuration backup',
-        leading: const GlyphBadge(icon: CupertinoIcons.square_arrow_down),
-        showChevron: true,
-        onTap: () => _importConfig(AppScope.of(context)),
-      ),
-      InsetTile(
-        title: 'Copy redacted diagnostics',
-        leading: const GlyphBadge(icon: CupertinoIcons.doc_text_search),
-        onTap: _exportDiagnostics,
-      ),
-      InsetTile(
-        title: 'Send a test message',
-        leading: const GlyphBadge(icon: CupertinoIcons.paperplane),
-        showChevron: true,
-        onTap: _showTestSheet,
-      ),
-    ],
+  Widget _backupAndDiagnostics(AppColors colors) => TutorialTarget(
+    id: TutorialTargetId.settingsBackupDiagnostics,
+    child: InsetSection(
+      header: 'Backup & Diagnostics',
+      footer:
+          'Backups are encrypted with AES-256-GCM and exclude bridge session credentials. Diagnostics redact phone numbers.',
+      children: [
+        InsetTile(
+          title: 'Export configuration backup',
+          leading: const GlyphBadge(icon: CupertinoIcons.square_arrow_up),
+          showChevron: true,
+          onTap: _exportConfig,
+        ),
+        InsetTile(
+          title: 'Restore configuration backup',
+          leading: const GlyphBadge(icon: CupertinoIcons.square_arrow_down),
+          showChevron: true,
+          onTap: () => _importConfig(AppScope.of(context)),
+        ),
+        InsetTile(
+          title: 'Copy redacted diagnostics',
+          leading: const GlyphBadge(icon: CupertinoIcons.doc_text_search),
+          onTap: _exportDiagnostics,
+        ),
+        InsetTile(
+          title: 'Send a test message',
+          leading: const GlyphBadge(icon: CupertinoIcons.paperplane),
+          showChevron: true,
+          onTap: _showTestSheet,
+        ),
+      ],
+    ),
   );
 
   Widget _systemAndAppearance(
@@ -686,22 +741,40 @@ class _SettingsPageState extends State<SettingsPage> {
               },
             ),
           ),
-          InsetTile(
-            title: 'Permissions & background access',
-            subtitle: status.health.looksHealthy
-                ? null
-                : 'Action needed for reliable background operation',
-            leading: GlyphBadge(
-              icon: CupertinoIcons.checkmark_shield_fill,
-              color: status.health.looksHealthy
-                  ? colors.secondaryLabel
-                  : colors.warning,
+          TutorialTarget(
+            id: TutorialTargetId.settingsPermissionsEntry,
+            child: InsetTile(
+              title: 'Permissions & background access',
+              subtitle: status.health.looksHealthy
+                  ? null
+                  : 'Action needed for reliable background operation',
+              leading: GlyphBadge(
+                icon: CupertinoIcons.checkmark_shield_fill,
+                color: status.health.looksHealthy
+                    ? colors.secondaryLabel
+                    : colors.warning,
+              ),
+              showChevron: true,
+              onTap: () => Navigator.of(context).push(
+                CupertinoPageRoute<void>(
+                  builder: (_) =>
+                      SetupPage(reviewMode: true, onFinished: () async {}),
+                ),
+              ),
             ),
-            showChevron: true,
-            onTap: () => Navigator.of(context).push(
-              CupertinoPageRoute<void>(
-                builder: (_) =>
-                    SetupPage(reviewMode: true, onFinished: () async {}),
+          ),
+          TutorialTarget(
+            id: TutorialTargetId.settingsHelpTutorials,
+            child: InsetTile(
+              title: 'Help & tutorials',
+              subtitle:
+                  'Interactive walkthrough, feature guides, and practice mode',
+              leading: const GlyphBadge(icon: CupertinoIcons.question_circle),
+              showChevron: true,
+              onTap: () => Navigator.of(context).push(
+                CupertinoPageRoute<void>(
+                  builder: (_) => const HelpTutorialsPage(),
+                ),
               ),
             ),
           ),

@@ -1,5 +1,8 @@
 import 'package:flutter/cupertino.dart';
 
+import '../features/tutorial/tutorial_feature_sheet.dart';
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
@@ -22,6 +25,20 @@ class _NumbersPageState extends State<NumbersPage> {
   void initState() {
     super.initState();
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      maybeShowContextualFeatureTip(
+        context: context,
+        featureKey: 'numbers',
+        title: 'Allowlist & blocklist',
+        summary:
+            'Filter who receives automated replies using E.164 normalized numbers without modifying your phone contacts.',
+        highlights: const [
+          'Block these: ignores listed numbers and replies to everyone else',
+          'Only these: replies exclusively to numbers on your allowlist',
+        ],
+      );
+    });
   }
 
   @override
@@ -89,15 +106,18 @@ class _NumbersPageState extends State<NumbersPage> {
                       children: [
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                          child: BrandSegmentedControl<String>(
-                            groupValue: status.listMode,
-                            onValueChanged: (v) =>
-                                v == null ? null : app.set('list_mode', v),
-                            labels: const {
-                              'off': 'Off',
-                              'blocklist': 'Block these',
-                              'allowlist': 'Only these',
-                            },
+                          child: TutorialTarget(
+                            id: TutorialTargetId.numbersModeSegment,
+                            child: BrandSegmentedControl<String>(
+                              groupValue: status.listMode,
+                              onValueChanged: (v) =>
+                                  v == null ? null : app.set('list_mode', v),
+                              labels: const {
+                                'off': 'Off',
+                                'blocklist': 'Block these',
+                                'allowlist': 'Only these',
+                              },
+                            ),
                           ),
                         ),
                       ],
@@ -138,29 +158,32 @@ class _NumbersPageState extends State<NumbersPage> {
                               : () => setState(() => _searchController.clear()),
                         )
                       else
-                        InsetSection(
-                          header: 'Numbers',
-                          children: filtered
-                              .map(
-                                (n) => InsetTile(
-                                  title: n.pretty,
-                                  subtitle: n.note,
-                                  trailing: CupertinoButton(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                    ),
-                                    minimumSize: Size.zero,
-                                    onPressed: () => _remove(n.id),
-                                    child: Icon(
-                                      CupertinoIcons.minus_circle_fill,
-                                      size: 19,
-                                      color: colors.danger,
-                                      semanticLabel: 'Remove ${n.pretty}',
+                        TutorialTarget(
+                          id: TutorialTargetId.numbersListSection,
+                          child: InsetSection(
+                            header: 'Numbers',
+                            children: filtered
+                                .map(
+                                  (n) => InsetTile(
+                                    title: n.pretty,
+                                    subtitle: n.note,
+                                    trailing: CupertinoButton(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      onPressed: () => _remove(n.id),
+                                      child: Icon(
+                                        CupertinoIcons.minus_circle_fill,
+                                        size: 19,
+                                        color: colors.danger,
+                                        semanticLabel: 'Remove ${n.pretty}',
+                                      ),
                                     ),
                                   ),
-                                ),
-                              )
-                              .toList(),
+                                )
+                                .toList(),
+                          ),
                         ),
                       InsetSection(
                         children: [

@@ -1,5 +1,8 @@
 import 'package:flutter/cupertino.dart';
 
+import '../features/tutorial/tutorial_feature_sheet.dart';
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
@@ -21,6 +24,20 @@ class _TemplatesPageState extends State<TemplatesPage> {
   void initState() {
     super.initState();
     _loadModes();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      maybeShowContextualFeatureTip(
+        context: context,
+        featureKey: 'templates',
+        title: 'Templates & dynamic variables',
+        summary:
+            'Save reusable replies and link each template to a Mode so one tap switches your entire auto-reply persona.',
+        highlights: const [
+          'Use {name}, {time}, {reason}, and {callback_time} placeholders',
+          'Live counter warns when special characters switch encoding to 70-char Unicode SMS parts',
+        ],
+      );
+    });
   }
 
   Future<void> _loadModes() async {
@@ -114,10 +131,13 @@ class _TemplatesPageState extends State<TemplatesPage> {
                     ),
                     onTap: () => _applyTemplate(app, template),
                   ),
-                InsetTile(
-                  title: 'Add template',
-                  leading: const GlyphBadge(icon: CupertinoIcons.add),
-                  onTap: () => _openTemplateSheet(app, null),
+                TutorialTarget(
+                  id: TutorialTargetId.templatesAddTile,
+                  child: InsetTile(
+                    title: 'Add template',
+                    leading: const GlyphBadge(icon: CupertinoIcons.add),
+                    onTap: () => _openTemplateSheet(app, null),
+                  ),
                 ),
               ],
             ),

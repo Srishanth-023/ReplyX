@@ -1,5 +1,8 @@
 import 'package:flutter/cupertino.dart';
 
+import '../features/tutorial/tutorial_feature_sheet.dart';
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
@@ -14,6 +17,25 @@ class SchedulesPage extends StatefulWidget {
 }
 
 class _SchedulesPageState extends State<SchedulesPage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      maybeShowContextualFeatureTip(
+        context: context,
+        featureKey: 'schedules',
+        title: 'Time schedules',
+        summary:
+            'Configure recurring time windows (including overnight wrap-around) with independent channels and messages.',
+        highlights: const [
+          'Optional 6-second auto-cut declines incoming calls during active schedule windows',
+          'Combine with Quiet Hours overrides in Advanced rules when needed',
+        ],
+      );
+    });
+  }
+
   String _channelLabel(String channel) => switch (channel) {
     'whatsapp' => 'WhatsApp',
     'both' => 'SMS + WhatsApp',
@@ -91,10 +113,13 @@ class _SchedulesPageState extends State<SchedulesPage> {
                     ),
                     onTap: () => _openTimeSheet(app, rule),
                   ),
-                InsetTile(
-                  title: 'Add schedule',
-                  leading: const GlyphBadge(icon: CupertinoIcons.add),
-                  onTap: () => _openTimeSheet(app, null),
+                TutorialTarget(
+                  id: TutorialTargetId.schedulesAddTile,
+                  child: InsetTile(
+                    title: 'Add schedule',
+                    leading: const GlyphBadge(icon: CupertinoIcons.add),
+                    onTap: () => _openTimeSheet(app, null),
+                  ),
                 ),
               ],
             ),

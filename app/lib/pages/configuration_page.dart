@@ -1,5 +1,8 @@
 import 'package:flutter/cupertino.dart';
 
+import '../features/tutorial/tutorial_feature_sheet.dart';
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
@@ -24,6 +27,20 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   void initState() {
     super.initState();
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      maybeShowContextualFeatureTip(
+        context: context,
+        featureKey: 'rules',
+        title: 'Automation rules',
+        summary:
+            'Rules run from top to bottom and stop on the first match. Use specific caller or repeat rules above schedules.',
+        highlights: const [
+          'Combine known/unknown caller filters, call attempt ranges, and weekdays',
+          'Test any hypothetical call safely using the built-in Rule Simulator',
+        ],
+      );
+    });
   }
 
   Future<void> _load() async {
@@ -116,32 +133,44 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
             message: 'Add one to decide what gets sent, and when.',
           )
         else
-          InsetSection(
-            footer:
-                'Rules are checked from the top down and the first match wins. '
-                'Put your most specific conditions above the general ones.',
-            children: [
-              for (var i = 0; i < rules.length; i++)
-                _ruleTile(context, colors, rules, i),
-            ],
+          TutorialTarget(
+            id: TutorialTargetId.rulesListSection,
+            child: InsetSection(
+              footer:
+                  'Rules are checked from the top down and the first match wins. '
+                  'Put your most specific conditions above the general ones.',
+              children: [
+                for (var i = 0; i < rules.length; i++)
+                  _ruleTile(context, colors, rules, i),
+              ],
+            ),
           ),
         InsetSection(
           children: [
-            InsetTile(
-              title: 'Add rule',
-              titleColor: colors.tint,
-              leading: GlyphBadge(icon: CupertinoIcons.add, color: colors.tint),
-              onTap: () => _openEditor(context, null),
-            ),
-            InsetTile(
-              title: 'Test rules (Rule Simulator)',
-              subtitle: 'Dry-run a missed call without sending any message',
-              leading: GlyphBadge(
-                icon: CupertinoIcons.lab_flask,
-                color: colors.tint,
+            TutorialTarget(
+              id: TutorialTargetId.rulesAddTile,
+              child: InsetTile(
+                title: 'Add rule',
+                titleColor: colors.tint,
+                leading: GlyphBadge(
+                  icon: CupertinoIcons.add,
+                  color: colors.tint,
+                ),
+                onTap: () => _openEditor(context, null),
               ),
-              showChevron: true,
-              onTap: () => _openSimulator(context),
+            ),
+            TutorialTarget(
+              id: TutorialTargetId.rulesSimulatorTile,
+              child: InsetTile(
+                title: 'Test rules (Rule Simulator)',
+                subtitle: 'Dry-run a missed call without sending any message',
+                leading: GlyphBadge(
+                  icon: CupertinoIcons.lab_flask,
+                  color: colors.tint,
+                ),
+                showChevron: true,
+                onTap: () => _openSimulator(context),
+              ),
             ),
           ],
         ),
