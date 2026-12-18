@@ -2,11 +2,123 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
-/// Thin client over the Kotlin layer.
-///
-/// Everything that must survive the app being killed — call detection, alarms, SMS,
-/// notifications, database storage — lives natively.
-class Native {
+/// Explicit backend boundary separating live Android `MethodChannel` execution
+/// from the isolated in-memory [TutorialSandbox] demonstration engine.
+abstract interface class ReplyXBackend {
+  Future<BootstrapPayload?> bootstrap();
+  Future<AppStatus> status();
+  Future<AppStatus> setSetting(String key, String value);
+  Future<AppStatus> setPause({required int untilMs, bool? masterEnabled});
+
+  Future<RulesPayload> rulesWithConflicts();
+  Future<RulesPayload> saveRuleWithConflicts(Rule rule);
+  Future<RulesPayload> deleteRuleWithConflicts(int id);
+  Future<RulesPayload> toggleRuleWithConflicts(int id, bool enabled);
+  Future<RulesPayload> reorderRulesWithConflicts(List<int> ids);
+  Future<SimulationResult> simulateRule({
+    required String number,
+    int? attempt,
+    int? atMs,
+    bool? known,
+  });
+
+  Future<List<MessageTemplate>> templates();
+  Future<List<MessageTemplate>> saveTemplate({
+    int? id,
+    required String body,
+    int? modeId,
+  });
+  Future<List<MessageTemplate>> deleteTemplate(int id);
+
+  Future<ModesPayload> modes();
+  Future<ModesPayload> saveMode({int? id, required String name});
+  Future<ModesPayload> deleteMode(int id);
+  Future<AppStatus> setActiveMode(int modeId);
+
+  Future<ContactsPayload> contacts({String? search});
+  Future<List<FavoritePerson>> favorites();
+  Future<({int id, List<FavoritePerson> favorites})> saveFavorite({
+    int? id,
+    required String number,
+    String? name,
+  });
+  Future<List<FavoritePerson>> deleteFavorite(int id);
+  Future<List<FavoritePerson>> saveFavoriteMessage({
+    int? id,
+    required int favoriteId,
+    required String body,
+    int? modeId,
+    bool isSelected = false,
+  });
+  Future<List<FavoritePerson>> selectFavoriteMessage({
+    required int favoriteId,
+    required int messageId,
+  });
+  Future<List<FavoritePerson>> deleteFavoriteMessage(int id);
+
+  Future<List<LogEntry>> log({
+    int limit = 100,
+    int offset = 0,
+    int? beforeOccurredAt,
+    int? beforeId,
+    int? dayStart,
+    String? status,
+    String? channel,
+    String? search,
+    bool pendingCallbacksOnly = false,
+  });
+  Future<LogDetail?> logEntry(int id);
+  Future<LogDetail?> entryForOutbox(int outboxId);
+  Future<void> markCallbackDone(int callId, bool done);
+  Future<void> retry(int outboxId);
+  Future<void> clearHistory();
+
+  Future<List<ListedNumber>> numberList();
+  Future<List<ListedNumber>> addNumber(String number, {String? note});
+  Future<List<ListedNumber>> removeNumber(int id);
+
+  Future<Map<String, dynamic>> exportConfig({required String passphrase});
+  Future<AppStatus> importConfig(
+    String json, {
+    String? passphrase,
+    bool allowPlaintext = false,
+  });
+  Future<Map<String, dynamic>> exportDiagnostics();
+
+  Future<SetupStatus> setupStatus();
+  Future<void> requestPermissions();
+  Future<({bool disabled, AppStatus? status})> disableAccessibility();
+  Future<void> openSystemPage(String key);
+  Future<AppStatus> completeSetup({String? selectedMode});
+
+  Future<List<SimCard>> sims();
+  Future<CountriesPayload> countries();
+  Future<MessageShape> describeMessage(String body, {bool substitute = false});
+
+  Future<AppStatus> bridgeRegister(String inviteCode, String name);
+  Future<PairingSession> bridgeCreateSession(String phone);
+  Future<Map<String, dynamic>> bridgeSessionStatus();
+  Future<String?> bridgePairingCode();
+  Future<BridgeState> bridgeStats();
+  Future<void> bridgeReconnect();
+  Future<AppStatus> bridgeLogout();
+
+  Future<Map<String, dynamic>> localWaStatus();
+  Future<String?> localWaStartPairing(String phone);
+  Future<Map<String, dynamic>> localWaReconnect();
+  Future<AppStatus> localWaLogout();
+
+  Future<void> testSend({
+    required String channel,
+    required String to,
+    required String text,
+  });
+}
+
+/// Production backend forwarding calls to Kotlin over `arm.sri.cbe/native`.
+class MethodChannelReplyXBackend implements ReplyXBackend {
+  const MethodChannelReplyXBackend();
+
   static const MethodChannel _channel = MethodChannel('arm.sri.cbe/native');
 
   static Future<Map<String, dynamic>> _call(
@@ -18,30 +130,8 @@ class Native {
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
-  static void listen({
-    required void Function(String route) onNavigate,
-    required void Function() onPermissionsChanged,
-  }) {
-    _channel.setMethodCallHandler((call) async {
-      switch (call.method) {
-        case 'navigate':
-          final route = call.arguments as String?;
-          if (route != null) onNavigate(route);
-        case 'permissionsChanged':
-          onPermissionsChanged();
-      }
-      return null;
-    });
-  }
-
-  static Future<String?> takeInitialRoute() =>
-      _channel.invokeMethod<String>('takeInitialRoute');
-
-  // ---- status & pause -----------------------------------------------------------
-
-  /// Single-round-trip startup payload (`status` + `rules` + `templates`).
-  /// Returns null when running against older test mocks that stub individual endpoints.
-  static Future<BootstrapPayload?> bootstrap() async {
+  @override
+  Future<BootstrapPayload?> bootstrap() async {
     final json = await _call('bootstrap');
     if (json['status'] is! Map) return null;
     final status = AppStatus.fromJson(
@@ -63,10 +153,12 @@ class Native {
     );
   }
 
-  static Future<AppStatus> status() async =>
+  @override
+  Future<AppStatus> status() async =>
       AppStatus.fromJson(await _call('getStatus'));
 
-  static Future<AppStatus> setSetting(String key, String value) async {
+  @override
+  Future<AppStatus> setSetting(String key, String value) async {
     final json = await _call('setSetting', {'key': key, 'value': value});
     if (json.containsKey('appVersion')) {
       return AppStatus.fromJson(json);
@@ -74,7 +166,8 @@ class Native {
     return status();
   }
 
-  static Future<AppStatus> setPause({
+  @override
+  Future<AppStatus> setPause({
     required int untilMs,
     bool? masterEnabled,
   }) async => AppStatus.fromJson(
@@ -84,9 +177,8 @@ class Native {
     }),
   );
 
-  // ---- rules & simulator --------------------------------------------------------
-
-  static Future<RulesPayload> rulesWithConflicts() async {
+  @override
+  Future<RulesPayload> rulesWithConflicts() async {
     final json = await _call('getRules');
     return RulesPayload(
       rules: ((json['rules'] as List?) ?? const [])
@@ -98,9 +190,8 @@ class Native {
     );
   }
 
-  static Future<List<Rule>> rules() async => (await rulesWithConflicts()).rules;
-
-  static Future<RulesPayload> saveRuleWithConflicts(Rule rule) async {
+  @override
+  Future<RulesPayload> saveRuleWithConflicts(Rule rule) async {
     final json = await _call('saveRule', {'rule': jsonEncode(rule.toJson())});
     return RulesPayload(
       rules: ((json['rules'] as List?) ?? const [])
@@ -112,10 +203,8 @@ class Native {
     );
   }
 
-  static Future<List<Rule>> saveRule(Rule rule) async =>
-      (await saveRuleWithConflicts(rule)).rules;
-
-  static Future<RulesPayload> deleteRuleWithConflicts(int id) async {
+  @override
+  Future<RulesPayload> deleteRuleWithConflicts(int id) async {
     final json = await _call('deleteRule', {'id': id});
     return RulesPayload(
       rules: ((json['rules'] as List?) ?? const [])
@@ -127,13 +216,8 @@ class Native {
     );
   }
 
-  static Future<List<Rule>> deleteRule(int id) async =>
-      (await deleteRuleWithConflicts(id)).rules;
-
-  static Future<RulesPayload> toggleRuleWithConflicts(
-    int id,
-    bool enabled,
-  ) async {
+  @override
+  Future<RulesPayload> toggleRuleWithConflicts(int id, bool enabled) async {
     final json = await _call('toggleRule', {'id': id, 'enabled': enabled});
     return RulesPayload(
       rules: ((json['rules'] as List?) ?? const [])
@@ -145,10 +229,8 @@ class Native {
     );
   }
 
-  static Future<List<Rule>> toggleRule(int id, bool enabled) async =>
-      (await toggleRuleWithConflicts(id, enabled)).rules;
-
-  static Future<RulesPayload> reorderRulesWithConflicts(List<int> ids) async {
+  @override
+  Future<RulesPayload> reorderRulesWithConflicts(List<int> ids) async {
     final json = await _call('reorderRules', {'ids': ids});
     return RulesPayload(
       rules: ((json['rules'] as List?) ?? const [])
@@ -160,10 +242,8 @@ class Native {
     );
   }
 
-  static Future<List<Rule>> reorderRules(List<int> ids) async =>
-      (await reorderRulesWithConflicts(ids)).rules;
-
-  static Future<SimulationResult> simulateRule({
+  @override
+  Future<SimulationResult> simulateRule({
     required String number,
     int? attempt,
     int? atMs,
@@ -177,16 +257,16 @@ class Native {
     }),
   );
 
-  // ---- templates ----------------------------------------------------------------
-
-  static Future<List<MessageTemplate>> templates() async {
+  @override
+  Future<List<MessageTemplate>> templates() async {
     final json = await _call('getTemplates');
     return (json['templates'] as List)
         .map((e) => MessageTemplate.fromJson(e))
         .toList();
   }
 
-  static Future<List<MessageTemplate>> saveTemplate({
+  @override
+  Future<List<MessageTemplate>> saveTemplate({
     int? id,
     required String body,
     int? modeId,
@@ -201,40 +281,44 @@ class Native {
         .toList();
   }
 
-  static Future<List<MessageTemplate>> deleteTemplate(int id) async {
+  @override
+  Future<List<MessageTemplate>> deleteTemplate(int id) async {
     final json = await _call('deleteTemplate', {'id': id});
     return (json['templates'] as List)
         .map((e) => MessageTemplate.fromJson(e))
         .toList();
   }
 
-  // ---- modes --------------------------------------------------------------------
-
-  static Future<ModesPayload> modes() async =>
+  @override
+  Future<ModesPayload> modes() async =>
       ModesPayload.fromJson(await _call('getModes'));
 
-  static Future<ModesPayload> saveMode({int? id, required String name}) async =>
+  @override
+  Future<ModesPayload> saveMode({int? id, required String name}) async =>
       ModesPayload.fromJson(await _call('saveMode', {'id': id, 'name': name}));
 
-  static Future<ModesPayload> deleteMode(int id) async =>
+  @override
+  Future<ModesPayload> deleteMode(int id) async =>
       ModesPayload.fromJson(await _call('deleteMode', {'id': id}));
 
-  static Future<AppStatus> setActiveMode(int modeId) async =>
+  @override
+  Future<AppStatus> setActiveMode(int modeId) async =>
       AppStatus.fromJson(await _call('setActiveMode', {'modeId': modeId}));
 
-  // ---- favorites & contacts -----------------------------------------------------
-
-  static Future<ContactsPayload> contacts({String? search}) async =>
+  @override
+  Future<ContactsPayload> contacts({String? search}) async =>
       ContactsPayload.fromJson(await _call('getContacts', {'search': ?search}));
 
-  static Future<List<FavoritePerson>> favorites() async {
+  @override
+  Future<List<FavoritePerson>> favorites() async {
     final json = await _call('getFavorites');
     return ((json['favorites'] as List?) ?? const [])
         .map((e) => FavoritePerson.fromJson(e))
         .toList();
   }
 
-  static Future<({int id, List<FavoritePerson> favorites})> saveFavorite({
+  @override
+  Future<({int id, List<FavoritePerson> favorites})> saveFavorite({
     int? id,
     required String number,
     String? name,
@@ -252,14 +336,16 @@ class Native {
     );
   }
 
-  static Future<List<FavoritePerson>> deleteFavorite(int id) async {
+  @override
+  Future<List<FavoritePerson>> deleteFavorite(int id) async {
     final json = await _call('deleteFavorite', {'id': id});
     return ((json['favorites'] as List?) ?? const [])
         .map((e) => FavoritePerson.fromJson(e))
         .toList();
   }
 
-  static Future<List<FavoritePerson>> saveFavoriteMessage({
+  @override
+  Future<List<FavoritePerson>> saveFavoriteMessage({
     int? id,
     required int favoriteId,
     required String body,
@@ -278,7 +364,8 @@ class Native {
         .toList();
   }
 
-  static Future<List<FavoritePerson>> selectFavoriteMessage({
+  @override
+  Future<List<FavoritePerson>> selectFavoriteMessage({
     required int favoriteId,
     required int messageId,
   }) async {
@@ -291,16 +378,16 @@ class Native {
         .toList();
   }
 
-  static Future<List<FavoritePerson>> deleteFavoriteMessage(int id) async {
+  @override
+  Future<List<FavoritePerson>> deleteFavoriteMessage(int id) async {
     final json = await _call('deleteFavoriteMessage', {'id': id});
     return ((json['favorites'] as List?) ?? const [])
         .map((e) => FavoritePerson.fromJson(e))
         .toList();
   }
 
-  // ---- history & callbacks ------------------------------------------------------
-
-  static Future<List<LogEntry>> log({
+  @override
+  Future<List<LogEntry>> log({
     int limit = 100,
     int offset = 0,
     int? beforeOccurredAt,
@@ -325,57 +412,59 @@ class Native {
     return (json['entries'] as List).map((e) => LogEntry.fromJson(e)).toList();
   }
 
-  static Future<LogDetail?> logEntry(int id) async {
+  @override
+  Future<LogDetail?> logEntry(int id) async {
     final json = await _call('getLogEntry', {'id': id});
     return json.isEmpty ? null : LogDetail.fromJson(json);
   }
 
-  static Future<LogDetail?> entryForOutbox(int outboxId) async {
+  @override
+  Future<LogDetail?> entryForOutbox(int outboxId) async {
     final json = await _call('findEntryForOutbox', {'outboxId': outboxId});
     return json.isEmpty ? null : LogDetail.fromJson(json);
   }
 
-  static Future<void> markCallbackDone(int callId, bool done) =>
+  @override
+  Future<void> markCallbackDone(int callId, bool done) =>
       _call('markCallbackDone', {'id': callId, 'done': done});
 
-  static Future<void> retry(int outboxId) =>
+  @override
+  Future<void> retry(int outboxId) =>
       _call('retryOutbox', {'outboxId': outboxId});
 
-  static Future<void> clearHistory() => _call('clearHistory');
+  @override
+  Future<void> clearHistory() => _call('clearHistory');
 
-  // ---- number list --------------------------------------------------------------
-
-  static Future<List<ListedNumber>> numberList() async {
+  @override
+  Future<List<ListedNumber>> numberList() async {
     final json = await _call('getNumberList');
     return (json['numbers'] as List)
         .map((e) => ListedNumber.fromJson(e))
         .toList();
   }
 
-  static Future<List<ListedNumber>> addNumber(
-    String number, {
-    String? note,
-  }) async {
+  @override
+  Future<List<ListedNumber>> addNumber(String number, {String? note}) async {
     final json = await _call('addNumber', {'number': number, 'note': note});
     return (json['numbers'] as List)
         .map((e) => ListedNumber.fromJson(e))
         .toList();
   }
 
-  static Future<List<ListedNumber>> removeNumber(int id) async {
+  @override
+  Future<List<ListedNumber>> removeNumber(int id) async {
     final json = await _call('removeNumber', {'id': id});
     return (json['numbers'] as List)
         .map((e) => ListedNumber.fromJson(e))
         .toList();
   }
 
-  // ---- backup & diagnostics -----------------------------------------------------
+  @override
+  Future<Map<String, dynamic>> exportConfig({required String passphrase}) =>
+      _call('exportConfig', {'passphrase': passphrase});
 
-  static Future<Map<String, dynamic>> exportConfig({
-    required String passphrase,
-  }) => _call('exportConfig', {'passphrase': passphrase});
-
-  static Future<AppStatus> importConfig(
+  @override
+  Future<AppStatus> importConfig(
     String json, {
     String? passphrase,
     bool allowPlaintext = false,
@@ -387,18 +476,19 @@ class Native {
     }),
   );
 
-  static Future<Map<String, dynamic>> exportDiagnostics() =>
+  @override
+  Future<Map<String, dynamic>> exportDiagnostics() =>
       _call('exportDiagnostics');
 
-  // ---- setup --------------------------------------------------------------------
-
-  static Future<SetupStatus> setupStatus() async =>
+  @override
+  Future<SetupStatus> setupStatus() async =>
       SetupStatus.fromJson(await _call('getSetupStatus'));
 
-  static Future<void> requestPermissions() => _call('requestPermissions');
+  @override
+  Future<void> requestPermissions() => _call('requestPermissions');
 
-  static Future<({bool disabled, AppStatus? status})>
-  disableAccessibility() async {
+  @override
+  Future<({bool disabled, AppStatus? status})> disableAccessibility() async {
     final json = await _call('disableAccessibility');
     final rawStatus = json['status'];
     return (
@@ -409,10 +499,12 @@ class Native {
     );
   }
 
-  static Future<void> openSystemPage(String key) =>
+  @override
+  Future<void> openSystemPage(String key) =>
       _call('openSystemPage', {'key': key});
 
-  static Future<AppStatus> completeSetup({String? selectedMode}) async =>
+  @override
+  Future<AppStatus> completeSetup({String? selectedMode}) async =>
       AppStatus.fromJson(
         await _call(
           'completeSetup',
@@ -420,14 +512,14 @@ class Native {
         ),
       );
 
-  // ---- helpers ------------------------------------------------------------------
-
-  static Future<List<SimCard>> sims() async {
+  @override
+  Future<List<SimCard>> sims() async {
     final json = await _call('getSims');
     return (json['sims'] as List).map((e) => SimCard.fromJson(e)).toList();
   }
 
-  static Future<CountriesPayload> countries() async {
+  @override
+  Future<CountriesPayload> countries() async {
     final json = await _call('getCountries');
     return CountriesPayload(
       detected: json['detected'] as String? ?? '1',
@@ -437,63 +529,358 @@ class Native {
     );
   }
 
-  static Future<MessageShape> describeMessage(
+  @override
+  Future<MessageShape> describeMessage(
     String body, {
     bool substitute = false,
   }) async => MessageShape.fromJson(
     await _call('describeMessage', {'body': body, 'substitute': substitute}),
   );
 
-  // ---- preserved excluded WhatsApp bridge surface -------------------------------
+  @override
+  Future<AppStatus> bridgeRegister(String inviteCode, String name) async =>
+      AppStatus.fromJson(
+        await _call('bridgeRegister', {'inviteCode': inviteCode, 'name': name}),
+      );
 
-  static Future<AppStatus> bridgeRegister(
-    String inviteCode,
-    String name,
-  ) async => AppStatus.fromJson(
-    await _call('bridgeRegister', {'inviteCode': inviteCode, 'name': name}),
-  );
-
-  static Future<PairingSession> bridgeCreateSession(String phone) async =>
+  @override
+  Future<PairingSession> bridgeCreateSession(String phone) async =>
       PairingSession.fromJson(
         await _call('bridgeCreateSession', {'phone': phone}),
       );
 
-  static Future<Map<String, dynamic>> bridgeSessionStatus() =>
+  @override
+  Future<Map<String, dynamic>> bridgeSessionStatus() =>
       _call('bridgeSessionStatus');
 
-  static Future<String?> bridgePairingCode() async {
+  @override
+  Future<String?> bridgePairingCode() async {
     final json = await _call('bridgePairingCode');
     return json['code'] as String?;
   }
 
-  static Future<BridgeState> bridgeStats() async =>
+  @override
+  Future<BridgeState> bridgeStats() async =>
       BridgeState.fromJson(await _call('bridgeStats'));
 
-  static Future<void> bridgeReconnect() => _call('bridgeReconnect');
+  @override
+  Future<void> bridgeReconnect() => _call('bridgeReconnect');
 
-  static Future<AppStatus> bridgeLogout() async =>
+  @override
+  Future<AppStatus> bridgeLogout() async =>
       AppStatus.fromJson(await _call('bridgeLogout'));
 
-  // ---- on-device Linked Devices WhatsApp (whatsmeow) ------------------------
+  @override
+  Future<Map<String, dynamic>> localWaStatus() => _call('localWaStatus');
 
-  static Future<Map<String, dynamic>> localWaStatus() => _call('localWaStatus');
-
-  static Future<String?> localWaStartPairing(String phone) async {
+  @override
+  Future<String?> localWaStartPairing(String phone) async {
     final json = await _call('localWaStartPairing', {'phone': phone});
     return json['code'] as String?;
   }
 
-  static Future<Map<String, dynamic>> localWaReconnect() =>
-      _call('localWaReconnect');
+  @override
+  Future<Map<String, dynamic>> localWaReconnect() => _call('localWaReconnect');
 
-  static Future<AppStatus> localWaLogout() async =>
+  @override
+  Future<AppStatus> localWaLogout() async =>
       AppStatus.fromJson(await _call('localWaLogout'));
+
+  @override
+  Future<void> testSend({
+    required String channel,
+    required String to,
+    required String text,
+  }) => _call('testSend', {'channel': channel, 'to': to, 'text': text});
+}
+
+/// Thin client delegating to Kotlin in live mode or [TutorialSandbox] in practice mode.
+///
+/// Everything that must survive the app being killed — call detection, alarms, SMS,
+/// notifications, database storage — lives natively in Kotlin unless sandboxed.
+class Native {
+  static const MethodChannel _channel = MethodChannel('arm.sri.cbe/native');
+  static const ReplyXBackend _liveBackend = MethodChannelReplyXBackend();
+  static ReplyXBackend? _sandboxBackend;
+
+  static ReplyXBackend get _backend => _sandboxBackend ?? _liveBackend;
+  static bool get isSandboxActive => _sandboxBackend != null;
+
+  static void setTutorialBackend(ReplyXBackend? sandbox) {
+    _sandboxBackend = sandbox;
+  }
+
+  static void listen({
+    required void Function(String route) onNavigate,
+    required void Function() onPermissionsChanged,
+  }) {
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'navigate':
+          final route = call.arguments as String?;
+          if (route != null) onNavigate(route);
+        case 'permissionsChanged':
+          onPermissionsChanged();
+      }
+      return null;
+    });
+  }
+
+  static Future<String?> takeInitialRoute() => _sandboxBackend != null
+      ? Future.value(null)
+      : _channel.invokeMethod<String>('takeInitialRoute');
+
+  // ---- status & pause -----------------------------------------------------------
+
+  static Future<BootstrapPayload?> bootstrap() => _backend.bootstrap();
+
+  static Future<AppStatus> status() => _backend.status();
+
+  static Future<AppStatus> setSetting(String key, String value) =>
+      _backend.setSetting(key, value);
+
+  static Future<AppStatus> setPause({
+    required int untilMs,
+    bool? masterEnabled,
+  }) => _backend.setPause(untilMs: untilMs, masterEnabled: masterEnabled);
+
+  // ---- rules & simulator --------------------------------------------------------
+
+  static Future<RulesPayload> rulesWithConflicts() =>
+      _backend.rulesWithConflicts();
+
+  static Future<List<Rule>> rules() async => (await rulesWithConflicts()).rules;
+
+  static Future<RulesPayload> saveRuleWithConflicts(Rule rule) =>
+      _backend.saveRuleWithConflicts(rule);
+
+  static Future<List<Rule>> saveRule(Rule rule) async =>
+      (await saveRuleWithConflicts(rule)).rules;
+
+  static Future<RulesPayload> deleteRuleWithConflicts(int id) =>
+      _backend.deleteRuleWithConflicts(id);
+
+  static Future<List<Rule>> deleteRule(int id) async =>
+      (await deleteRuleWithConflicts(id)).rules;
+
+  static Future<RulesPayload> toggleRuleWithConflicts(int id, bool enabled) =>
+      _backend.toggleRuleWithConflicts(id, enabled);
+
+  static Future<List<Rule>> toggleRule(int id, bool enabled) async =>
+      (await toggleRuleWithConflicts(id, enabled)).rules;
+
+  static Future<RulesPayload> reorderRulesWithConflicts(List<int> ids) =>
+      _backend.reorderRulesWithConflicts(ids);
+
+  static Future<List<Rule>> reorderRules(List<int> ids) async =>
+      (await reorderRulesWithConflicts(ids)).rules;
+
+  static Future<SimulationResult> simulateRule({
+    required String number,
+    int? attempt,
+    int? atMs,
+    bool? known,
+  }) => _backend.simulateRule(
+    number: number,
+    attempt: attempt,
+    atMs: atMs,
+    known: known,
+  );
+
+  // ---- templates ----------------------------------------------------------------
+
+  static Future<List<MessageTemplate>> templates() => _backend.templates();
+
+  static Future<List<MessageTemplate>> saveTemplate({
+    int? id,
+    required String body,
+    int? modeId,
+  }) => _backend.saveTemplate(id: id, body: body, modeId: modeId);
+
+  static Future<List<MessageTemplate>> deleteTemplate(int id) =>
+      _backend.deleteTemplate(id);
+
+  // ---- modes --------------------------------------------------------------------
+
+  static Future<ModesPayload> modes() => _backend.modes();
+
+  static Future<ModesPayload> saveMode({int? id, required String name}) =>
+      _backend.saveMode(id: id, name: name);
+
+  static Future<ModesPayload> deleteMode(int id) => _backend.deleteMode(id);
+
+  static Future<AppStatus> setActiveMode(int modeId) =>
+      _backend.setActiveMode(modeId);
+
+  // ---- favorites & contacts -----------------------------------------------------
+
+  static Future<ContactsPayload> contacts({String? search}) =>
+      _backend.contacts(search: search);
+
+  static Future<List<FavoritePerson>> favorites() => _backend.favorites();
+
+  static Future<({int id, List<FavoritePerson> favorites})> saveFavorite({
+    int? id,
+    required String number,
+    String? name,
+  }) => _backend.saveFavorite(id: id, number: number, name: name);
+
+  static Future<List<FavoritePerson>> deleteFavorite(int id) =>
+      _backend.deleteFavorite(id);
+
+  static Future<List<FavoritePerson>> saveFavoriteMessage({
+    int? id,
+    required int favoriteId,
+    required String body,
+    int? modeId,
+    bool isSelected = false,
+  }) => _backend.saveFavoriteMessage(
+    id: id,
+    favoriteId: favoriteId,
+    body: body,
+    modeId: modeId,
+    isSelected: isSelected,
+  );
+
+  static Future<List<FavoritePerson>> selectFavoriteMessage({
+    required int favoriteId,
+    required int messageId,
+  }) => _backend.selectFavoriteMessage(
+    favoriteId: favoriteId,
+    messageId: messageId,
+  );
+
+  static Future<List<FavoritePerson>> deleteFavoriteMessage(int id) =>
+      _backend.deleteFavoriteMessage(id);
+
+  // ---- history & callbacks ------------------------------------------------------
+
+  static Future<List<LogEntry>> log({
+    int limit = 100,
+    int offset = 0,
+    int? beforeOccurredAt,
+    int? beforeId,
+    int? dayStart,
+    String? status,
+    String? channel,
+    String? search,
+    bool pendingCallbacksOnly = false,
+  }) => _backend.log(
+    limit: limit,
+    offset: offset,
+    beforeOccurredAt: beforeOccurredAt,
+    beforeId: beforeId,
+    dayStart: dayStart,
+    status: status,
+    channel: channel,
+    search: search,
+    pendingCallbacksOnly: pendingCallbacksOnly,
+  );
+
+  static Future<LogDetail?> logEntry(int id) => _backend.logEntry(id);
+
+  static Future<LogDetail?> entryForOutbox(int outboxId) =>
+      _backend.entryForOutbox(outboxId);
+
+  static Future<void> markCallbackDone(int callId, bool done) =>
+      _backend.markCallbackDone(callId, done);
+
+  static Future<void> retry(int outboxId) => _backend.retry(outboxId);
+
+  static Future<void> clearHistory() => _backend.clearHistory();
+
+  // ---- number list --------------------------------------------------------------
+
+  static Future<List<ListedNumber>> numberList() => _backend.numberList();
+
+  static Future<List<ListedNumber>> addNumber(String number, {String? note}) =>
+      _backend.addNumber(number, note: note);
+
+  static Future<List<ListedNumber>> removeNumber(int id) =>
+      _backend.removeNumber(id);
+
+  // ---- backup & diagnostics -----------------------------------------------------
+
+  static Future<Map<String, dynamic>> exportConfig({
+    required String passphrase,
+  }) => _backend.exportConfig(passphrase: passphrase);
+
+  static Future<AppStatus> importConfig(
+    String json, {
+    String? passphrase,
+    bool allowPlaintext = false,
+  }) => _backend.importConfig(
+    json,
+    passphrase: passphrase,
+    allowPlaintext: allowPlaintext,
+  );
+
+  static Future<Map<String, dynamic>> exportDiagnostics() =>
+      _backend.exportDiagnostics();
+
+  // ---- setup --------------------------------------------------------------------
+
+  static Future<SetupStatus> setupStatus() => _backend.setupStatus();
+
+  static Future<void> requestPermissions() => _backend.requestPermissions();
+
+  static Future<({bool disabled, AppStatus? status})> disableAccessibility() =>
+      _backend.disableAccessibility();
+
+  static Future<void> openSystemPage(String key) =>
+      _backend.openSystemPage(key);
+
+  static Future<AppStatus> completeSetup({String? selectedMode}) =>
+      _backend.completeSetup(selectedMode: selectedMode);
+
+  // ---- helpers ------------------------------------------------------------------
+
+  static Future<List<SimCard>> sims() => _backend.sims();
+
+  static Future<CountriesPayload> countries() => _backend.countries();
+
+  static Future<MessageShape> describeMessage(
+    String body, {
+    bool substitute = false,
+  }) => _backend.describeMessage(body, substitute: substitute);
+
+  // ---- preserved excluded WhatsApp bridge surface -------------------------------
+
+  static Future<AppStatus> bridgeRegister(String inviteCode, String name) =>
+      _backend.bridgeRegister(inviteCode, name);
+
+  static Future<PairingSession> bridgeCreateSession(String phone) =>
+      _backend.bridgeCreateSession(phone);
+
+  static Future<Map<String, dynamic>> bridgeSessionStatus() =>
+      _backend.bridgeSessionStatus();
+
+  static Future<String?> bridgePairingCode() => _backend.bridgePairingCode();
+
+  static Future<BridgeState> bridgeStats() => _backend.bridgeStats();
+
+  static Future<void> bridgeReconnect() => _backend.bridgeReconnect();
+
+  static Future<AppStatus> bridgeLogout() => _backend.bridgeLogout();
+
+  // ---- on-device Linked Devices WhatsApp (whatsmeow) ------------------------
+
+  static Future<Map<String, dynamic>> localWaStatus() =>
+      _backend.localWaStatus();
+
+  static Future<String?> localWaStartPairing(String phone) =>
+      _backend.localWaStartPairing(phone);
+
+  static Future<Map<String, dynamic>> localWaReconnect() =>
+      _backend.localWaReconnect();
+
+  static Future<AppStatus> localWaLogout() => _backend.localWaLogout();
 
   static Future<void> testSend({
     required String channel,
     required String to,
     required String text,
-  }) => _call('testSend', {'channel': channel, 'to': to, 'text': text});
+  }) => _backend.testSend(channel: channel, to: to, text: text);
 }
 
 // ---- models ---------------------------------------------------------------------
