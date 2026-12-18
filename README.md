@@ -31,7 +31,7 @@ Built by **Arunaw Rishe M**, **Srishanth PM**, and **Qiyas CC**. Distributed und
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
-For full component details, schema diagrams, and threading rules, see [ARCHITECTURE.md](ARCHITECTURE.md).
+For full component details, schema diagrams, and threading rules, see [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/TUTORIAL_ARCHITECTURE.md](docs/TUTORIAL_ARCHITECTURE.md).
 
 ---
 
