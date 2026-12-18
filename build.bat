@@ -1,9 +1,20 @@
 @echo off
 setlocal enabledelayedexpansion
 
-REM Non-interactive ReplyX builder & installer:
-REM Dynamically resolves JDK, Android SDK, Flutter, ABI, and signing config
-REM with zero hardcoded keystore or keystroke prompts.
+REM Interactive/scriptable ReplyX release builder & installer:
+REM - Dynamically resolves JDK, Android SDK, Flutter, ABI, and signing config.
+REM - Cites previous version from app\pubspec.yaml and prompts for the target version.
+REM - Builds split release APKs + release AAB, verifies signature, stages everything
+REM   under releases\build-v<version>\ alongside SHA256SUMS.txt and RELEASE.md,
+REM   and installs/launches on a connected ADB device if present.
+
+set "ROOT_DIR=%~dp0"
+if "%ROOT_DIR:~-1%"=="\" set "ROOT_DIR=%ROOT_DIR:~0,-1%"
+set "APP_DIR=%ROOT_DIR%\app"
+set "PUBSPEC_FILE=%APP_DIR%\pubspec.yaml"
+set "OUT_DIR=%APP_DIR%\build\app\outputs\flutter-apk"
+set "BUNDLE_OUT=%APP_DIR%\build\app\outputs\bundle\release\app-release.aab"
+set "SYMBOLS_DIR=%APP_DIR%\build\app\outputs\symbols"
 
 REM --- 1. Resolve JAVA_HOME dynamically ---
 if defined JAVA_HOME if not exist "%JAVA_HOME%\bin\java.exe" set "JAVA_HOME="
@@ -20,6 +31,7 @@ if not defined JAVA_HOME (
     for %%D in (
         "%ProgramFiles%\Android\Android Studio\jbr"
         "%LocalAppData%\Programs\Android Studio\jbr"
+        "D:\Dev\Projects\Expense Tracker\TrackX\.trackx-tooling\jdk-21.0.13.1+2"
     ) do (
         if not defined JAVA_HOME if exist "%%~D\bin\java.exe" set "JAVA_HOME=%%~D"
     )
@@ -95,38 +107,106 @@ if not defined FLUTTER_BIN (
 set "ADB_BIN=adb"
 if defined ANDROID_SDK_ROOT if exist "%ANDROID_SDK_ROOT%\platform-tools\adb.exe" set "ADB_BIN=%ANDROID_SDK_ROOT%\platform-tools\adb.exe"
 
-set "ROOT_DIR=%~dp0"
-set "APP_DIR=%ROOT_DIR%app"
-set "OUT_DIR=%APP_DIR%\build\app\outputs\flutter-apk"
-set "SYMBOLS_DIR=%APP_DIR%\build\app\outputs\symbols"
-set "APK_OUT=%OUT_DIR%\ReplyX.apk"
-set "SHA_OUT=%OUT_DIR%\ReplyX.apk.sha256"
+REM --- 4. Read previous version and prompt for target version ---
+if not exist "%PUBSPEC_FILE%" (
+    echo [ERROR] Missing %PUBSPEC_FILE%.
+    exit /b 1
+)
 
-REM --- 4. Dynamic signing resolution (no static keystore required, no prompts) ---
+set "PREV_FULL="
+set "PREV_NAME="
+set "PREV_CODE="
+for /f "usebackq tokens=1,2,3 delims=|" %%A in (`powershell -NoProfile -Command "$c = Get-Content -Raw '%PUBSPEC_FILE%'; if ($c -match '(?m)^version:\s*([^\s#+]+)\+(\d+)') { Write-Output ($Matches[1] + '+' + $Matches[2] + '|' + $Matches[1] + '|' + $Matches[2]) } else { exit 1 }"`) do (
+    set "PREV_FULL=%%A"
+    set "PREV_NAME=%%B"
+    set "PREV_CODE=%%C"
+)
+if not defined PREV_FULL (
+    echo [ERROR] Could not parse current version from %PUBSPEC_FILE%.
+    exit /b 1
+)
+
+set /a "NEXT_CODE=PREV_CODE+1"
+set "DEFAULT_FULL=%PREV_NAME%+%NEXT_CODE%"
+
+echo ============================================================
+echo  ReplyX Release Builder
+echo  Previous version: %PREV_FULL% ^(name=%PREV_NAME%, build=%PREV_CODE%^)
+if exist "%ROOT_DIR%\releases" (
+    for /f "delims=" %%R in ('dir /b /ad /o-n "%ROOT_DIR%\releases\build-v*" 2^>nul') do (
+        if not defined LAST_RELEASE_DIR set "LAST_RELEASE_DIR=%%R"
+    )
+    if defined LAST_RELEASE_DIR echo  Latest staged folder: releases\!LAST_RELEASE_DIR!
+)
+echo ============================================================
+
+set "INPUT_VER=%~1"
+if not defined INPUT_VER if defined REPLYX_VERSION set "INPUT_VER=%REPLYX_VERSION%"
+if not defined INPUT_VER (
+    set /p "INPUT_VER=Enter version to build (e.g. 1.0.3 or 1.0.3+4, Enter for %DEFAULT_FULL%): "
+)
+if not defined INPUT_VER set "INPUT_VER=%DEFAULT_FULL%"
+
+set "_RAW_VER=%INPUT_VER%"
+set "BUILD_NAME="
+set "BUILD_CODE="
+set "BUILD_FULL="
+for /f "usebackq tokens=1,2,3 delims=|" %%A in (`powershell -NoProfile -Command "$raw = ($env:_RAW_VER + '').Trim() -replace '^[vV]', ''; $next = [int]%NEXT_CODE%; if ($raw -match '^([0-9]+(?:\.[0-9]+){1,2})(?:\+([0-9]+))?$') { $name = $Matches[1]; $code = if ($Matches[2]) { [int]$Matches[2] } else { $next }; if ($code -lt 1) { exit 1 }; Write-Output ($name + '|' + $code + '|' + $name + '+' + $code) } else { exit 1 }"`) do (
+    set "BUILD_NAME=%%A"
+    set "BUILD_CODE=%%B"
+    set "BUILD_FULL=%%C"
+)
+set "_RAW_VER="
+if not defined BUILD_NAME (
+    echo [ERROR] Invalid version "%INPUT_VER%". Expected format like 1.0.3 or 1.0.3+4.
+    exit /b 1
+)
+
+echo Building version: %BUILD_FULL% ^(name=%BUILD_NAME%, build=%BUILD_CODE%^)
+
+REM Persist target version to pubspec.yaml so Settings and future builds track it cleanly.
+powershell -NoProfile -Command "$p = '%PUBSPEC_FILE%'; $raw = [System.IO.File]::ReadAllText($p); $updated = [regex]::Replace($raw, '(?m)^version:\s*[^\r\n]+', 'version: %BUILD_FULL%'); [System.IO.File]::WriteAllText($p, $updated, [System.Text.UTF8Encoding]::new($false))"
+if errorlevel 1 (
+    echo [ERROR] Failed to update version in %PUBSPEC_FILE%.
+    exit /b 1
+)
+
+REM --- 5. Dynamic signing resolution ---
 set "_HAS_ENV_KEY=0"
+set "SIGNING_MODE=Local debug signing - dev only"
 if defined REPLYX_KEYSTORE_FILE if defined REPLYX_KEY_ALIAS if defined REPLYX_STORE_PASSWORD if defined REPLYX_KEY_PASSWORD set "_HAS_ENV_KEY=1"
 if exist "%APP_DIR%\android\key.properties" (
+    set "SIGNING_MODE=Production keystore - app/android/key.properties"
     echo Using app\android\key.properties for signing.
 ) else if "%_HAS_ENV_KEY%"=="1" (
+    set "SIGNING_MODE=Environment-supplied keystore"
     echo Using environment-supplied signing keystore.
 ) else (
     echo [INFO] No static keystore found; using automatic local signing ^(non-interactive^).
     set "REPLYX_ALLOW_DEBUG_SIGNING=1"
 )
 
-echo [1/4] Building ReplyX release APKs...
+echo [1/5] Building ReplyX release APKs (v%BUILD_FULL%)...
 pushd "%APP_DIR%"
-call "%FLUTTER_BIN%" build apk --release --split-per-abi --split-debug-info="%SYMBOLS_DIR%" --android-skip-build-dependency-validation
+call "%FLUTTER_BIN%" build apk --release --split-per-abi --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
 if errorlevel 1 (
     popd
-    echo Build failed.
+    echo APK build failed.
+    exit /b 1
+)
+
+echo [2/5] Building ReplyX release App Bundle (.aab) (v%BUILD_FULL%)...
+call "%FLUTTER_BIN%" build appbundle --release --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
+if errorlevel 1 (
+    popd
+    echo AAB build failed.
     exit /b 1
 )
 popd
 
-echo [2/4] Checking connected Android device...
+echo [3/5] Checking connected Android device and staging release folder...
 set "DEVICE_ID="
-for /f "usebackq skip=1 tokens=1,2" %%A in (`"%ADB_BIN%" devices`) do (
+for /f "usebackq skip=1 tokens=1,2" %%A in (`"%ADB_BIN%" devices 2^>nul`) do (
     if "%%B"=="device" (
         if not defined DEVICE_ID set "DEVICE_ID=%%A"
         echo %%A | findstr /b "emulator-" >nul || set "DEVICE_ID=%%A"
@@ -142,17 +222,9 @@ if defined DEVICE_ID (
 
 set "APK_SRC=%OUT_DIR%\app-%TARGET_ABI%-release.apk"
 if not exist "%APK_SRC%" set "APK_SRC=%OUT_DIR%\app-arm64-v8a-release.apk"
+set "APK_OUT=%OUT_DIR%\ReplyX.apk"
+set "SHA_OUT=%OUT_DIR%\ReplyX.apk.sha256"
 copy /y "%APK_SRC%" "%APK_OUT%" >nul
-echo Built: %APK_OUT% ^(%TARGET_ABI%^)
-
-set "APK_HASH="
-for /f "skip=1 delims=" %%H in ('certutil -hashfile "%APK_OUT%" SHA256 ^| findstr /v "CertUtil"') do (
-    if not defined APK_HASH set "APK_HASH=%%H"
-)
-if defined APK_HASH (
-    > "%SHA_OUT%" echo !APK_HASH!  ReplyX.apk
-    echo SHA-256: !APK_HASH!
-)
 
 set "APKSIGNER_BIN="
 if defined ANDROID_SDK_ROOT (
@@ -171,16 +243,65 @@ if defined APKSIGNER_BIN (
     echo Signature verified.
 )
 
+set "RELEASE_DIR=%ROOT_DIR%\releases\build-v%BUILD_NAME%"
+set "RELEASE_APK_DIR=%RELEASE_DIR%\apk"
+set "RELEASE_AAB_DIR=%RELEASE_DIR%\aab"
+if not exist "%RELEASE_APK_DIR%" mkdir "%RELEASE_APK_DIR%"
+if not exist "%RELEASE_AAB_DIR%" mkdir "%RELEASE_AAB_DIR%"
+
+for %%A in (arm64-v8a armeabi-v7a x86_64) do (
+    if exist "%OUT_DIR%\app-%%A-release.apk" (
+        copy /y "%OUT_DIR%\app-%%A-release.apk" "%RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%-%%A.apk" >nul
+    )
+)
+copy /y "%APK_SRC%" "%RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%.apk" >nul
+
+if exist "%BUNDLE_OUT%" (
+    copy /y "%BUNDLE_OUT%" "%RELEASE_AAB_DIR%\ReplyX-v%BUILD_NAME%.aab" >nul
+) else (
+    echo [ERROR] Expected AAB missing at %BUNDLE_OUT%.
+    exit /b 1
+)
+
+set "APK_HASH="
+for /f "skip=1 delims=" %%H in ('certutil -hashfile "%APK_OUT%" SHA256 ^| findstr /v "CertUtil"') do (
+    if not defined APK_HASH set "APK_HASH=%%H"
+)
+if defined APK_HASH (
+    > "%SHA_OUT%" echo !APK_HASH!  ReplyX.apk
+)
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "%APP_DIR%\tool\generate_release_notes.ps1" ^
+  -ReleaseDir "%RELEASE_DIR%" ^
+  -RootDir "%ROOT_DIR%" ^
+  -BuildName "%BUILD_NAME%" ^
+  -BuildCode "%BUILD_CODE%" ^
+  -PrevFull "%PREV_FULL%" ^
+  -SigningMode "%SIGNING_MODE%" ^
+  -TargetAbi "%TARGET_ABI%"
+if errorlevel 1 (
+    echo [ERROR] Failed to write RELEASE.md / SHA256SUMS.txt in %RELEASE_DIR%.
+    exit /b 1
+)
+
+echo.
+echo Staged release artifacts in: %RELEASE_DIR%
+echo   - %RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%.apk ^(%TARGET_ABI% + split ABIs^)
+echo   - %RELEASE_AAB_DIR%\ReplyX-v%BUILD_NAME%.aab
+echo   - %RELEASE_DIR%\RELEASE.md
+echo   - %RELEASE_DIR%\SHA256SUMS.txt
+echo.
+
 if not defined DEVICE_ID (
     echo No connected Android phone found over ADB.
-    echo Plug in your phone with USB debugging enabled, or copy:
-    echo   %APK_OUT%
+    echo Plug in your phone with USB debugging enabled, or install from:
+    echo   %RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%.apk
     exit /b 0
 )
 
 echo Using device: %DEVICE_ID%
 
-echo [3/4] Installing ReplyX.apk on %DEVICE_ID%...
+echo [4/5] Installing ReplyX.apk on %DEVICE_ID%...
 set "INSTALL_LOG=%TEMP%\replyx_adb_install_%RANDOM%_%RANDOM%.log"
 "%ADB_BIN%" -s %DEVICE_ID% install -r "%APK_OUT%" > "%INSTALL_LOG%" 2>&1
 set "INSTALL_RC=%ERRORLEVEL%"
@@ -206,12 +327,12 @@ del /f /q "%INSTALL_LOG%" >nul 2>&1
 
 "%ADB_BIN%" -s %DEVICE_ID% push "%APK_OUT%" /sdcard/Download/ReplyX.apk >nul
 
-echo [4/4] Launching ReplyX...
+echo [5/5] Launching ReplyX...
 "%ADB_BIN%" -s %DEVICE_ID% shell am start -W -n arm.sri.cbe/.MainActivity
 if errorlevel 1 (
     echo Launch failed.
     exit /b 1
 )
 
-echo Done. ReplyX is installed and running on %DEVICE_ID%.
+echo Done. ReplyX v%BUILD_FULL% is staged in %RELEASE_DIR% and running on %DEVICE_ID%.
 endlocal

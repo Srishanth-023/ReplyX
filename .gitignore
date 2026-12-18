@@ -8,6 +8,7 @@ app/android/*.keystore
 # Built APKs — produced by CI or `flutter build`, not source.
 *.apk
 *.aab
+releases/
 
 # Build output
 server/dist/
