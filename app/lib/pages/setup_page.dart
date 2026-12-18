@@ -1,5 +1,8 @@
 import 'package:flutter/cupertino.dart';
 
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_overlay.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -89,35 +92,57 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _welcome(AppColors colors) => Padding(
-    padding: const EdgeInsets.fromLTRB(28, 32, 28, 8),
-    child: Column(
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Image.asset(
-            'assets/brand/icon_256.png',
-            width: 68,
-            height: 68,
+  Widget _welcome(AppColors colors) {
+    final tutorial = TutorialScope.maybeOf(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 32, 28, 8),
+      child: Column(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Image.asset(
+              'assets/brand/icon_256.png',
+              width: 68,
+              height: 68,
+            ),
           ),
-        ),
-        const SizedBox(height: AppSpace.page),
-        Text('ReplyX', style: AppText.largeTitle.copyWith(color: colors.label)),
-        const SizedBox(height: 6),
-        Text(
-          'Automatic SMS replies for missed calls.',
-          textAlign: TextAlign.center,
-          style: AppText.callout.copyWith(color: colors.secondaryLabel),
-        ),
-        const SizedBox(height: AppSpace.sm),
-        Text(
-          'Grant phone, call log, and SMS access to continue.',
-          textAlign: TextAlign.center,
-          style: AppText.footnote.copyWith(color: colors.tertiaryLabel),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: AppSpace.page),
+          Text(
+            'ReplyX',
+            style: AppText.largeTitle.copyWith(color: colors.label),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Automatic SMS replies for missed calls.',
+            textAlign: TextAlign.center,
+            style: AppText.callout.copyWith(color: colors.secondaryLabel),
+          ),
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            'Grant phone, call log, and SMS access to continue.',
+            textAlign: TextAlign.center,
+            style: AppText.footnote.copyWith(color: colors.tertiaryLabel),
+          ),
+          if (tutorial != null) ...[
+            const SizedBox(height: 12),
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: colors.fill,
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              onPressed: tutorial.showWelcome,
+              child: Text(
+                'Try interactive walkthrough',
+                style: AppText.footnote.copyWith(
+                  color: colors.label,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   Widget _communicationChoice(AppColors colors) => InsetSection(
     header: 'Reply channel',
@@ -217,44 +242,47 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   Widget _backgroundSection(
     AppColors colors,
     SetupStatus status,
-  ) => InsetSection(
-    header: 'Background execution',
-    footer:
-        'Needed so delayed replies and daily summaries run reliably while the device is locked.',
-    children: [
-      InsetTile(
-        title: 'Unrestricted battery use',
-        subtitle: status.batteryUnrestricted
-            ? 'Granted'
-            : 'Required — prevents Android from stopping the call watcher',
-        leading: GlyphBadge(
-          icon: status.batteryUnrestricted
-              ? CupertinoIcons.checkmark_alt
-              : CupertinoIcons.bolt_fill,
-          color: status.batteryUnrestricted ? colors.success : colors.warning,
+  ) => TutorialTarget(
+    id: TutorialTargetId.permissionsBackgroundSection,
+    child: InsetSection(
+      header: 'Background execution',
+      footer:
+          'Needed so delayed replies and daily summaries run reliably while the device is locked.',
+      children: [
+        InsetTile(
+          title: 'Unrestricted battery use',
+          subtitle: status.batteryUnrestricted
+              ? 'Granted'
+              : 'Required — prevents Android from stopping the call watcher',
+          leading: GlyphBadge(
+            icon: status.batteryUnrestricted
+                ? CupertinoIcons.checkmark_alt
+                : CupertinoIcons.bolt_fill,
+            color: status.batteryUnrestricted ? colors.success : colors.warning,
+          ),
+          showChevron: !status.batteryUnrestricted,
+          onTap: status.batteryUnrestricted
+              ? null
+              : () => Native.openSystemPage('battery'),
         ),
-        showChevron: !status.batteryUnrestricted,
-        onTap: status.batteryUnrestricted
-            ? null
-            : () => Native.openSystemPage('battery'),
-      ),
-      InsetTile(
-        title: 'Exact alarms',
-        subtitle: status.exactAlarms
-            ? 'Granted'
-            : 'Recommended — avoids system delays on scheduled replies',
-        leading: GlyphBadge(
-          icon: status.exactAlarms
-              ? CupertinoIcons.checkmark_alt
-              : CupertinoIcons.alarm_fill,
-          color: status.exactAlarms ? colors.success : colors.warning,
+        InsetTile(
+          title: 'Exact alarms',
+          subtitle: status.exactAlarms
+              ? 'Granted'
+              : 'Recommended — avoids system delays on scheduled replies',
+          leading: GlyphBadge(
+            icon: status.exactAlarms
+                ? CupertinoIcons.checkmark_alt
+                : CupertinoIcons.alarm_fill,
+            color: status.exactAlarms ? colors.success : colors.warning,
+          ),
+          showChevron: !status.exactAlarms,
+          onTap: status.exactAlarms
+              ? null
+              : () => Native.openSystemPage('exact_alarms'),
         ),
-        showChevron: !status.exactAlarms,
-        onTap: status.exactAlarms
-            ? null
-            : () => Native.openSystemPage('exact_alarms'),
-      ),
-    ],
+      ],
+    ),
   );
 
   Widget _vendorSection(AppColors colors, SetupStatus status) => InsetSection(

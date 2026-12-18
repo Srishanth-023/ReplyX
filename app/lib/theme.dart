@@ -183,7 +183,14 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
       : AppColors.light;
   final textTheme = CupertinoTextThemeData(primaryColor: colors.tint);
   const appFont = 'Inter';
-  final body = AppText.body.copyWith(color: colors.label, fontFamily: appFont);
+  final body = textTheme.textStyle.copyWith(
+    color: colors.label,
+    fontFamily: appFont,
+    fontSize: AppText.body.fontSize,
+    height: AppText.body.height,
+    letterSpacing: AppText.body.letterSpacing,
+    inherit: false,
+  );
 
   final resolved = CupertinoThemeData(
     brightness: brightness,
@@ -193,17 +200,32 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
     barBackgroundColor: colors.background,
     textTheme: textTheme.copyWith(
       textStyle: body,
-      navTitleTextStyle: AppText.headline.copyWith(
+      navTitleTextStyle: textTheme.navTitleTextStyle.copyWith(
         color: colors.label,
         fontFamily: appFont,
+        fontSize: AppText.headline.fontSize,
+        fontWeight: AppText.headline.fontWeight,
+        letterSpacing: AppText.headline.letterSpacing,
+        height: AppText.headline.height,
+        inherit: false,
       ),
-      navLargeTitleTextStyle: AppText.largeTitle.copyWith(
+      navLargeTitleTextStyle: textTheme.navLargeTitleTextStyle.copyWith(
         color: colors.label,
         fontFamily: appFont,
+        fontSize: AppText.largeTitle.fontSize,
+        fontWeight: AppText.largeTitle.fontWeight,
+        letterSpacing: AppText.largeTitle.letterSpacing,
+        height: AppText.largeTitle.height,
+        inherit: false,
       ),
-      actionTextStyle: body.copyWith(
+      actionTextStyle: textTheme.actionTextStyle.copyWith(
         color: colors.tint,
+        fontFamily: appFont,
+        fontSize: AppText.body.fontSize,
         fontWeight: FontWeight.w600,
+        height: AppText.body.height,
+        letterSpacing: AppText.body.letterSpacing,
+        inherit: false,
       ),
       actionSmallTextStyle: textTheme.actionSmallTextStyle.copyWith(
         fontFamily: appFont,

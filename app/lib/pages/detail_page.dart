@@ -1,5 +1,7 @@
 import 'package:flutter/cupertino.dart';
 
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -192,33 +194,41 @@ class _DetailPageState extends State<DetailPage> {
       );
     }
 
-    return InsetSection(header: 'Outcome', children: rows);
+    return TutorialTarget(
+      id: TutorialTargetId.detailOutcomeSection,
+      child: InsetSection(header: 'Outcome', children: rows),
+    );
   }
 
   Widget _callbackSection(BuildContext context, LogDetail detail) {
     final colors = AppColors.of(context);
-    return InsetSection(
-      header: 'Callback follow-up',
-      children: [
-        InsetTile(
-          title: 'Called back',
-          subtitle: detail.callbackDone
-              ? 'Marked complete'
-              : 'Track whether you returned this call',
-          leading: GlyphBadge(
-            icon: detail.callbackDone
-                ? CupertinoIcons.checkmark_circle_fill
-                : CupertinoIcons.phone_arrow_up_right,
-            color: detail.callbackDone ? colors.success : colors.secondaryLabel,
+    return TutorialTarget(
+      id: TutorialTargetId.detailCallbackSwitch,
+      child: InsetSection(
+        header: 'Callback follow-up',
+        children: [
+          InsetTile(
+            title: 'Called back',
+            subtitle: detail.callbackDone
+                ? 'Marked complete'
+                : 'Track whether you returned this call',
+            leading: GlyphBadge(
+              icon: detail.callbackDone
+                  ? CupertinoIcons.checkmark_circle_fill
+                  : CupertinoIcons.phone_arrow_up_right,
+              color: detail.callbackDone
+                  ? colors.success
+                  : colors.secondaryLabel,
+            ),
+            trailing: _updatingCallback
+                ? const CupertinoActivityIndicator(radius: 9)
+                : BrandSwitch(
+                    value: detail.callbackDone,
+                    onChanged: _toggleCallback,
+                  ),
           ),
-          trailing: _updatingCallback
-              ? const CupertinoActivityIndicator(radius: 9)
-              : BrandSwitch(
-                  value: detail.callbackDone,
-                  onChanged: _toggleCallback,
-                ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -263,75 +273,78 @@ class _DetailPageState extends State<DetailPage> {
       _ => (colors.warning, 'Pending'),
     };
 
-    return InsetSection(
-      header: isWhatsApp ? 'WhatsApp' : 'Text message',
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                message.body,
-                style: AppText.body.copyWith(color: colors.label),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  StatusDot(color: statusColor, size: 8),
-                  const SizedBox(width: 7),
-                  Text(
-                    statusLabel,
-                    style: AppText.footnote.copyWith(color: statusColor),
-                  ),
-                  const Spacer(),
-                  Text(
-                    When.time(message.sentAt ?? message.scheduledAt),
-                    style: AppText.footnote.copyWith(
-                      color: colors.secondaryLabel,
+    return TutorialTarget(
+      id: TutorialTargetId.detailMessageCard,
+      child: InsetSection(
+        header: isWhatsApp ? 'WhatsApp' : 'Text message',
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  message.body,
+                  style: AppText.body.copyWith(color: colors.label),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    StatusDot(color: statusColor, size: 8),
+                    const SizedBox(width: 7),
+                    Text(
+                      statusLabel,
+                      style: AppText.footnote.copyWith(color: statusColor),
                     ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        if (!isWhatsApp && message.partsTotal > 1)
-          InsetTile(
-            dense: true,
-            title: 'SMS parts',
-            value:
-                '${message.partsSent}/${message.partsTotal} sent · ${message.partsDelivered}/${message.partsTotal} delivered',
-            titleColor: colors.secondaryLabel,
-          ),
-        if (message.error != null)
-          InsetTile(
-            dense: true,
-            title: message.error!,
-            titleColor: colors.danger,
-            leading: Icon(
-              CupertinoIcons.exclamationmark_circle,
-              size: 17,
-              color: colors.danger,
+                    const Spacer(),
+                    Text(
+                      When.time(message.sentAt ?? message.scheduledAt),
+                      style: AppText.footnote.copyWith(
+                        color: colors.secondaryLabel,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-        if (message.deliveredAt != null)
-          InsetTile(
-            dense: true,
-            title: 'Delivery confirmed',
-            value: When.time(message.deliveredAt!),
-            titleColor: colors.secondaryLabel,
-          ),
-        if (message.status == 'failed')
-          InsetTile(
-            title: _retrying == message.id ? 'Sending…' : 'Try again',
-            titleColor: colors.tint,
-            onTap: _retrying == null ? () => _retry(message.id) : null,
-            trailing: _retrying == message.id
-                ? const CupertinoActivityIndicator(radius: 8)
-                : null,
-          ),
-      ],
+          if (!isWhatsApp && message.partsTotal > 1)
+            InsetTile(
+              dense: true,
+              title: 'SMS parts',
+              value:
+                  '${message.partsSent}/${message.partsTotal} sent · ${message.partsDelivered}/${message.partsTotal} delivered',
+              titleColor: colors.secondaryLabel,
+            ),
+          if (message.error != null)
+            InsetTile(
+              dense: true,
+              title: message.error!,
+              titleColor: colors.danger,
+              leading: Icon(
+                CupertinoIcons.exclamationmark_circle,
+                size: 17,
+                color: colors.danger,
+              ),
+            ),
+          if (message.deliveredAt != null)
+            InsetTile(
+              dense: true,
+              title: 'Delivery confirmed',
+              value: When.time(message.deliveredAt!),
+              titleColor: colors.secondaryLabel,
+            ),
+          if (message.status == 'failed')
+            InsetTile(
+              title: _retrying == message.id ? 'Sending…' : 'Try again',
+              titleColor: colors.tint,
+              onTap: _retrying == null ? () => _retry(message.id) : null,
+              trailing: _retrying == message.id
+                  ? const CupertinoActivityIndicator(radius: 8)
+                  : null,
+            ),
+        ],
+      ),
     );
   }
 

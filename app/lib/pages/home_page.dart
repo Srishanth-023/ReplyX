@@ -1,5 +1,7 @@
 import 'package:flutter/cupertino.dart';
 
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
@@ -138,60 +140,76 @@ class _HomePageState extends State<HomePage> {
         : '${today.missed} missed · ${today.sent} sent'
               '${today.failed > 0 ? ' · ${today.failed} failed' : ''}';
 
-    return InsetSection(
-      header: 'Overview',
-      margin: EdgeInsetsDirectional.fromSTEB(
-        AppSpace.page,
-        hasNoticeAbove ? AppSpace.section : AppSpace.sm,
-        AppSpace.page,
-        0,
-      ),
-      children: [
-        InsetTile(
-          title: 'Auto-reply',
-          subtitle: subtitle,
-          leading: StatusDot(
-            color: !effectiveOn
-                ? colors.tertiaryLabel
-                : status.health.looksHealthy
-                ? colors.success
-                : colors.warning,
-          ),
-          trailing: _togglingMaster
-              ? const CupertinoActivityIndicator(radius: 9)
-              : Semantics(
-                  label: 'Auto-reply',
-                  child: BrandSwitch(
-                    value: effectiveOn,
-                    onChanged: (value) => _toggleMaster(context, app, value),
-                  ),
-                ),
+    return TutorialTarget(
+      id: TutorialTargetId.homeOverviewSection,
+      child: InsetSection(
+        header: 'Overview',
+        margin: EdgeInsetsDirectional.fromSTEB(
+          AppSpace.page,
+          hasNoticeAbove ? AppSpace.section : AppSpace.sm,
+          AppSpace.page,
+          0,
         ),
-        if (status.isTimedPaused)
+        children: [
           InsetTile(
-            title: 'Resume now',
-            titleColor: colors.tint,
-            leading: GlyphBadge(
-              icon: CupertinoIcons.play_fill,
-              color: colors.tint,
+            title: 'Auto-reply',
+            subtitle: subtitle,
+            leading: StatusDot(
+              color: !effectiveOn
+                  ? colors.tertiaryLabel
+                  : status.health.looksHealthy
+                  ? colors.success
+                  : colors.warning,
             ),
-            onTap: () => _setPause(context, app, 0, masterEnabled: true),
-          )
-        else if (status.masterEnabled)
-          InsetTile(
-            title: 'Pause temporarily',
-            leading: const GlyphBadge(icon: CupertinoIcons.pause_fill),
-            showChevron: true,
-            onTap: () => _openPauseSheet(context, app, now),
+            trailing: _togglingMaster
+                ? const CupertinoActivityIndicator(radius: 9)
+                : TutorialTarget(
+                    id: TutorialTargetId.homeAutomationSwitch,
+                    child: Semantics(
+                      label: 'Auto-reply',
+                      child: BrandSwitch(
+                        value: effectiveOn,
+                        onChanged: (value) =>
+                            _toggleMaster(context, app, value),
+                      ),
+                    ),
+                  ),
           ),
-        InsetTile(
-          title: "Today's activity",
-          subtitle: activitySummary,
-          leading: const GlyphBadge(icon: CupertinoIcons.chart_bar),
-          showChevron: true,
-          onTap: widget.onOpenLog,
-        ),
-      ],
+          if (status.isTimedPaused)
+            TutorialTarget(
+              id: TutorialTargetId.homePauseControl,
+              child: InsetTile(
+                title: 'Resume now',
+                titleColor: colors.tint,
+                leading: GlyphBadge(
+                  icon: CupertinoIcons.play_fill,
+                  color: colors.tint,
+                ),
+                onTap: () => _setPause(context, app, 0, masterEnabled: true),
+              ),
+            )
+          else if (status.masterEnabled)
+            TutorialTarget(
+              id: TutorialTargetId.homePauseControl,
+              child: InsetTile(
+                title: 'Pause temporarily',
+                leading: const GlyphBadge(icon: CupertinoIcons.pause_fill),
+                showChevron: true,
+                onTap: () => _openPauseSheet(context, app, now),
+              ),
+            ),
+          TutorialTarget(
+            id: TutorialTargetId.homeTodayActivity,
+            child: InsetTile(
+              title: "Today's activity",
+              subtitle: activitySummary,
+              leading: const GlyphBadge(icon: CupertinoIcons.chart_bar),
+              showChevron: true,
+              onTap: widget.onOpenLog,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -478,22 +496,25 @@ class _HomePageState extends State<HomePage> {
 
   Widget _pendingCallbacksBanner(BuildContext context, int count) {
     final colors = AppColors.of(context);
-    return InsetSection(
-      header: 'Follow-up',
-      children: [
-        InsetTile(
-          title: count == 1
-              ? '1 missed caller to call back'
-              : '$count missed callers to call back',
-          subtitle: 'Open recent calls in Log',
-          leading: GlyphBadge(
-            icon: CupertinoIcons.phone_arrow_up_right,
-            color: colors.tint,
+    return TutorialTarget(
+      id: TutorialTargetId.homeCallbacksBanner,
+      child: InsetSection(
+        header: 'Follow-up',
+        children: [
+          InsetTile(
+            title: count == 1
+                ? '1 missed caller to call back'
+                : '$count missed callers to call back',
+            subtitle: 'Open recent calls in Log',
+            leading: GlyphBadge(
+              icon: CupertinoIcons.phone_arrow_up_right,
+              color: colors.tint,
+            ),
+            showChevron: true,
+            onTap: widget.onOpenLog,
           ),
-          showChevron: true,
-          onTap: widget.onOpenLog,
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -593,12 +614,15 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
-        InsetTile(
-          title: message.isEmpty ? 'Write default message' : message,
-          maxTitleLines: 3,
-          leading: const GlyphBadge(icon: CupertinoIcons.pencil),
-          showChevron: true,
-          onTap: () => _openDefaultSheet(context, app, message),
+        TutorialTarget(
+          id: TutorialTargetId.homeDefaultReply,
+          child: InsetTile(
+            title: message.isEmpty ? 'Write default message' : message,
+            maxTitleLines: 3,
+            leading: const GlyphBadge(icon: CupertinoIcons.pencil),
+            showChevron: true,
+            onTap: () => _openDefaultSheet(context, app, message),
+          ),
         ),
       ],
     );
@@ -620,47 +644,50 @@ class _HomePageState extends State<HomePage> {
               : 'No template mapped to this mode yet')
         : 'Switch all replies with one tap';
 
-    return InsetSection(
-      header: 'Modes, templates & favorites',
-      children: [
-        InsetTile(
-          title: 'Current mode',
-          subtitle: modeSubtitle,
-          maxSubtitleLines: 1,
-          leading: GlyphBadge(
-            icon: CupertinoIcons.sparkles,
-            color: status.activeModeId > 0 ? colors.tint : null,
+    return TutorialTarget(
+      id: TutorialTargetId.homeTemplatesAndModes,
+      child: InsetSection(
+        header: 'Modes, templates & favorites',
+        children: [
+          InsetTile(
+            title: 'Current mode',
+            subtitle: modeSubtitle,
+            maxSubtitleLines: 1,
+            leading: GlyphBadge(
+              icon: CupertinoIcons.sparkles,
+              color: status.activeModeId > 0 ? colors.tint : null,
+            ),
+            value: activeModeLabel,
+            showChevron: true,
+            onTap: () => Navigator.of(
+              context,
+            ).push(CupertinoPageRoute<void>(builder: (_) => const ModesPage())),
           ),
-          value: activeModeLabel,
-          showChevron: true,
-          onTap: () => Navigator.of(
-            context,
-          ).push(CupertinoPageRoute<void>(builder: (_) => const ModesPage())),
-        ),
-        InsetTile(
-          title: 'Templates',
-          subtitle: 'Reusable messages and mode mappings',
-          leading: const GlyphBadge(icon: CupertinoIcons.doc_text_fill),
-          value: '$tplCount',
-          showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const TemplatesPage()),
+          InsetTile(
+            title: 'Templates',
+            subtitle: 'Reusable messages and mode mappings',
+            leading: const GlyphBadge(icon: CupertinoIcons.doc_text_fill),
+            value: '$tplCount',
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(builder: (_) => const TemplatesPage()),
+            ),
           ),
-        ),
-        InsetTile(
-          title: 'Favorites',
-          subtitle: 'Custom replies per contact (ignores schedules)',
-          leading: GlyphBadge(
-            icon: CupertinoIcons.heart_fill,
-            color: status.favoritesCount > 0 ? colors.tint : null,
+          InsetTile(
+            title: 'Favorites',
+            subtitle: 'Custom replies per contact (ignores schedules)',
+            leading: GlyphBadge(
+              icon: CupertinoIcons.heart_fill,
+              color: status.favoritesCount > 0 ? colors.tint : null,
+            ),
+            value: '${status.favoritesCount}',
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(builder: (_) => const FavoritesPage()),
+            ),
           ),
-          value: '${status.favoritesCount}',
-          showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const FavoritesPage()),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

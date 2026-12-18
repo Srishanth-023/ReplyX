@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 
+import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_target_registry.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
@@ -31,12 +33,24 @@ class _LogPageState extends State<LogPage> {
   Object? _error;
   Timer? _searchDebounce;
   int _loadSeq = 0;
+  AppController? _boundApp;
 
   @override
   void initState() {
     super.initState();
     _dayFilter = widget.initialDayFilter;
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = AppScope.of(context);
+    if (_boundApp != app) {
+      final changed = _boundApp != null;
+      _boundApp = app;
+      if (changed) _load();
+    }
   }
 
   @override
@@ -265,70 +279,73 @@ class _LogPageState extends State<LogPage> {
     ],
   );
 
-  Widget _controls(AppColors colors) => InsetSection(
-    header: 'Filter',
-    margin: const EdgeInsetsDirectional.fromSTEB(16, 20, 16, 0),
-    children: [
-      Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            CupertinoSearchTextField(
-              controller: _searchController,
-              placeholder: 'Search caller, number, or rule',
-              backgroundColor: colors.fill.withValues(alpha: 0.7),
-              style: AppText.subhead.copyWith(color: colors.label),
-              placeholderStyle: AppText.subhead.copyWith(
-                color: colors.tertiaryLabel,
-              ),
-              onChanged: _onSearchChanged,
-            ),
-            const SizedBox(height: 10),
-            BrandSegmentedControl<String>(
-              groupValue: _filter,
-              onValueChanged: (value) {
-                if (value == null) return;
-                setState(() => _filter = value);
-                _load();
-              },
-              labels: const {
-                'all': 'All',
-                'sent': 'Sent',
-                'failed': 'Failed',
-                'cancelled': 'Skipped',
-              },
-            ),
-            if (_dayFilter != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Showing ${When.dayLabel(_dayFilter!)}',
-                      style: AppText.footnote.copyWith(
-                        color: colors.secondaryLabel,
-                      ),
-                    ),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: Size.zero,
-                      onPressed: () {
-                        setState(() => _dayFilter = null);
-                        _load();
-                      },
-                      child: Text(
-                        'Show all',
-                        style: AppText.footnote.copyWith(color: colors.tint),
-                      ),
-                    ),
-                  ],
+  Widget _controls(AppColors colors) => TutorialTarget(
+    id: TutorialTargetId.logFilterBar,
+    child: InsetSection(
+      header: 'Filter',
+      margin: const EdgeInsetsDirectional.fromSTEB(16, 20, 16, 0),
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            children: [
+              CupertinoSearchTextField(
+                controller: _searchController,
+                placeholder: 'Search caller, number, or rule',
+                backgroundColor: colors.fill.withValues(alpha: 0.7),
+                style: AppText.subhead.copyWith(color: colors.label),
+                placeholderStyle: AppText.subhead.copyWith(
+                  color: colors.tertiaryLabel,
                 ),
+                onChanged: _onSearchChanged,
               ),
-          ],
+              const SizedBox(height: 10),
+              BrandSegmentedControl<String>(
+                groupValue: _filter,
+                onValueChanged: (value) {
+                  if (value == null) return;
+                  setState(() => _filter = value);
+                  _load();
+                },
+                labels: const {
+                  'all': 'All',
+                  'sent': 'Sent',
+                  'failed': 'Failed',
+                  'cancelled': 'Skipped',
+                },
+              ),
+              if (_dayFilter != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        'Showing ${When.dayLabel(_dayFilter!)}',
+                        style: AppText.footnote.copyWith(
+                          color: colors.secondaryLabel,
+                        ),
+                      ),
+                      CupertinoButton(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: Size.zero,
+                        onPressed: () {
+                          setState(() => _dayFilter = null);
+                          _load();
+                        },
+                        child: Text(
+                          'Show all',
+                          style: AppText.footnote.copyWith(color: colors.tint),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 
   List<Widget> _body(AppColors colors) {
@@ -472,7 +489,11 @@ class _LogPageState extends State<LogPage> {
 
   Widget _tile(LogEntry entry, AppColors colors) {
     final (icon, color, summary) = describeEntry(entry, colors);
-    return InsetTile(
+    final isFirstItem =
+        _entries != null &&
+        _entries!.isNotEmpty &&
+        _entries!.first.id == entry.id;
+    final tile = InsetTile(
       key: ValueKey(entry.id),
       title: entry.display,
       subtitle: entry.callbackDone ? '$summary · Called back' : summary,
@@ -490,6 +511,9 @@ class _LogPageState extends State<LogPage> {
         }
       },
     );
+    return isFirstItem
+        ? TutorialTarget(id: TutorialTargetId.logFirstEntry, child: tile)
+        : tile;
   }
 
   Future<void> _confirmClear() async {
