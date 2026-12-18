@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 
 import '../main.dart';
@@ -23,9 +25,12 @@ class _LogPageState extends State<LogPage> {
   int? _dayFilter;
   final TextEditingController _searchController = TextEditingController();
   List<LogEntry>? _entries;
+  List<_LogRow> _rows = const [];
   bool _hasMore = false;
   bool _loadingMore = false;
   Object? _error;
+  Timer? _searchDebounce;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -45,11 +50,42 @@ class _LogPageState extends State<LogPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
+  void _onSearchChanged(String _) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 180), _load);
+  }
+
+  void _rebuildRows(List<LogEntry> entries) {
+    if (entries.isEmpty) {
+      _rows = const [];
+      return;
+    }
+    final groups = <int, List<LogEntry>>{};
+    for (final entry in entries) {
+      final d = DateTime.fromMillisecondsSinceEpoch(entry.occurredAt);
+      final key = DateTime(d.year, d.month, d.day).millisecondsSinceEpoch;
+      groups.putIfAbsent(key, () => []).add(entry);
+    }
+    final flat = <_LogRow>[];
+    for (final group in groups.entries) {
+      flat.add(_DayHeaderRow(group.key));
+      final items = group.value;
+      for (var i = 0; i < items.length; i++) {
+        flat.add(
+          _EntryRow(items[i], isFirst: i == 0, isLast: i == items.length - 1),
+        );
+      }
+    }
+    _rows = flat;
+  }
+
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     try {
       final statusParam = _filter == 'all' ? null : _filter;
       final search = _searchController.text.trim();
@@ -60,20 +96,22 @@ class _LogPageState extends State<LogPage> {
         status: statusParam,
         search: search.isEmpty ? null : search,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
+      _rebuildRows(entries);
       setState(() {
         _entries = entries;
         _hasMore = entries.length == _pageSize;
         _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() => _error = e);
     }
   }
 
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || _entries == null) return;
+    final seq = _loadSeq;
     setState(() => _loadingMore = true);
     try {
       final statusParam = _filter == 'all' ? null : _filter;
@@ -87,9 +125,11 @@ class _LogPageState extends State<LogPage> {
         status: statusParam,
         search: search.isEmpty ? null : search,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
+      final combined = [..._entries!, ...next];
+      _rebuildRows(combined);
       setState(() {
-        _entries = [..._entries!, ...next];
+        _entries = combined;
         _hasMore = next.length == _pageSize;
       });
     } catch (e) {
@@ -112,7 +152,7 @@ class _LogPageState extends State<LogPage> {
           slivers: [
             CupertinoSliverNavigationBar(
               largeTitle: const Text('Log'),
-              backgroundColor: colors.background.withValues(alpha: 0.78),
+              backgroundColor: colors.background,
               border: Border(
                 bottom: BorderSide(color: colors.glassSeparator, width: 0.6),
               ),
@@ -241,7 +281,7 @@ class _LogPageState extends State<LogPage> {
               placeholderStyle: AppText.subhead.copyWith(
                 color: colors.tertiaryLabel,
               ),
-              onChanged: (_) => _load(),
+              onChanged: _onSearchChanged,
             ),
             const SizedBox(height: 10),
             BrandSegmentedControl<String>(
@@ -345,28 +385,95 @@ class _LogPageState extends State<LogPage> {
       ];
     }
 
-    final groups = <int, List<LogEntry>>{};
-    for (final entry in entries) {
-      final d = DateTime.fromMillisecondsSinceEpoch(entry.occurredAt);
-      final key = DateTime(d.year, d.month, d.day).millisecondsSinceEpoch;
-      groups.putIfAbsent(key, () => []).add(entry);
-    }
+    return [
+      SliverList.builder(
+        itemCount: _rows.length,
+        itemBuilder: (context, index) {
+          final row = _rows[index];
+          return switch (row) {
+            _DayHeaderRow() => Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                AppSpace.page + 4,
+                AppSpace.section,
+                AppSpace.page + 4,
+                AppSpace.sm,
+              ),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  When.dayLabel(row.dayStart),
+                  style: AppText.sectionHeader.copyWith(
+                    color: colors.secondaryLabel,
+                  ),
+                ),
+              ),
+            ),
+            _EntryRow() => _groupedTile(row, colors),
+          };
+        },
+      ),
+    ];
+  }
 
-    return groups.entries
-        .map(
-          (group) => SliverToBoxAdapter(
-            child: InsetSection(
-              header: When.dayLabel(group.key),
-              children: group.value.map((e) => _tile(e, colors)).toList(),
+  Widget _groupedTile(_EntryRow row, AppColors colors) {
+    final topRadius = row.isFirst
+        ? const Radius.circular(AppRadius.sheet)
+        : Radius.zero;
+    final bottomRadius = row.isLast
+        ? const Radius.circular(AppRadius.sheet)
+        : Radius.zero;
+    final borderRadius = BorderRadius.vertical(
+      top: topRadius,
+      bottom: bottomRadius,
+    );
+
+    final noneSide = BorderSide(
+      color: colors.glassBorder,
+      width: 0,
+      style: BorderStyle.none,
+    );
+    final edgeSide = BorderSide(color: colors.glassBorder, width: 0.9);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.page),
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: row.isFirst || row.isLast ? borderRadius : null,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [colors.glassStart, colors.glassEnd],
+            ),
+            border: Border(
+              left: edgeSide,
+              right: edgeSide,
+              top: row.isFirst ? edgeSide : noneSide,
+              bottom: row.isLast ? edgeSide : noneSide,
             ),
           ),
-        )
-        .toList();
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _tile(row.entry, colors),
+              if (!row.isLast)
+                Container(
+                  height: 0.8,
+                  margin: const EdgeInsets.symmetric(horizontal: 14),
+                  color: colors.glassSeparator,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _tile(LogEntry entry, AppColors colors) {
     final (icon, color, summary) = describeEntry(entry, colors);
     return InsetTile(
+      key: ValueKey(entry.id),
       title: entry.display,
       subtitle: entry.callbackDone ? '$summary · Called back' : summary,
       leading: GlyphBadge(icon: icon, color: color),
@@ -417,6 +524,22 @@ class _LogPageState extends State<LogPage> {
       if (mounted) await showError(context, e);
     }
   }
+}
+
+sealed class _LogRow {
+  const _LogRow();
+}
+
+final class _DayHeaderRow extends _LogRow {
+  const _DayHeaderRow(this.dayStart);
+  final int dayStart;
+}
+
+final class _EntryRow extends _LogRow {
+  const _EntryRow(this.entry, {required this.isFirst, required this.isLast});
+  final LogEntry entry;
+  final bool isFirst;
+  final bool isLast;
 }
 
 (IconData, Color, String) describeEntry(LogEntry entry, AppColors colors) {

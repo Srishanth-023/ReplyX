@@ -57,7 +57,7 @@ class _NumbersPageState extends State<NumbersPage> {
       backgroundColor: colors.background,
       navigationBar: CupertinoNavigationBar(
         middle: const Text('Number list'),
-        backgroundColor: colors.background.withValues(alpha: 0.78),
+        backgroundColor: colors.background,
         trailing: CupertinoButton(
           padding: EdgeInsets.zero,
           minimumSize: Size.zero,

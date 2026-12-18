@@ -62,7 +62,7 @@ class _DetailPageState extends State<DetailPage> {
       backgroundColor: colors.background,
       navigationBar: CupertinoNavigationBar(
         middle: const Text('Call detail'),
-        backgroundColor: colors.background.withValues(alpha: 0.78),
+        backgroundColor: colors.background,
       ),
       child: GlassPageBackdrop(
         child: SafeArea(

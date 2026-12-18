@@ -53,16 +53,29 @@ class AppController extends ChangeNotifier {
 
   Future<void> _performRefresh() async {
     try {
-      final results = await Future.wait([
-        Native.status(),
-        Native.rulesWithConflicts(),
-        Native.templates(),
-      ]);
-      _status = results[0] as AppStatus;
-      final rulesPayload = results[1] as RulesPayload;
-      _rules = rulesPayload.rules;
-      _conflicts = rulesPayload.conflicts;
-      _templates = results[2] as List<MessageTemplate>;
+      BootstrapPayload? boot;
+      try {
+        boot = await Native.bootstrap();
+      } catch (_) {
+        boot = null;
+      }
+      if (boot != null) {
+        _status = boot.status;
+        _rules = boot.rulesPayload.rules;
+        _conflicts = boot.rulesPayload.conflicts;
+        _templates = boot.templates;
+      } else {
+        final results = await Future.wait([
+          Native.status(),
+          Native.rulesWithConflicts(),
+          Native.templates(),
+        ]);
+        _status = results[0] as AppStatus;
+        final rulesPayload = results[1] as RulesPayload;
+        _rules = rulesPayload.rules;
+        _conflicts = rulesPayload.conflicts;
+        _templates = results[2] as List<MessageTemplate>;
+      }
       _error = null;
     } catch (e) {
       _error = e;
@@ -132,15 +145,40 @@ class ReplyXApp extends StatefulWidget {
   State<ReplyXApp> createState() => _ReplyXAppState();
 }
 
+typedef _ShellSnapshot = ({
+  bool loading,
+  bool hasStatus,
+  bool setupComplete,
+  String theme,
+});
+
 class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
   final AppController _controller = AppController();
   final GlobalKey<_RootTabsState> _tabsKey = GlobalKey<_RootTabsState>();
+  late final ValueNotifier<_ShellSnapshot> _shellState = ValueNotifier(
+    _snapshot(),
+  );
   String? _pendingRoute;
+
+  _ShellSnapshot _snapshot() => (
+    loading: _controller.loading,
+    hasStatus: _controller.status != null,
+    setupComplete: _controller.status?.setupComplete ?? false,
+    theme: _controller.status?.theme ?? 'dark',
+  );
+
+  void _syncShellState() {
+    final next = _snapshot();
+    if (_shellState.value != next) {
+      _shellState.value = next;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _controller.addListener(_syncShellState);
 
     Native.listen(
       onNavigate: _handleRoute,
@@ -161,6 +199,8 @@ class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _controller.removeListener(_syncShellState);
+    _shellState.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -176,15 +216,14 @@ class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final platformBrightness =
+        MediaQuery.maybePlatformBrightnessOf(context) ?? Brightness.dark;
     return AppScope(
       notifier: _controller,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final status = _controller.status;
-          final platformBrightness =
-              MediaQuery.maybePlatformBrightnessOf(context) ?? Brightness.dark;
-          final theme = appTheme(status?.theme ?? 'dark', platformBrightness);
+      child: ValueListenableBuilder<_ShellSnapshot>(
+        valueListenable: _shellState,
+        builder: (context, shell, _) {
+          final theme = appTheme(shell.theme, platformBrightness);
 
           final overlay = theme.brightness == Brightness.dark
               ? SystemUiOverlayStyle.light.copyWith(
@@ -211,18 +250,18 @@ class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
             ),
             home: Builder(
               builder: (context) {
-                if (_controller.loading) {
+                if (shell.loading) {
                   return const CupertinoPageScaffold(
                     child: Center(child: CupertinoActivityIndicator()),
                   );
                 }
-                if (status == null) {
+                if (!shell.hasStatus) {
                   return _StartupFailure(
                     error: _controller.error,
                     onRetry: _controller.refresh,
                   );
                 }
-                if (!status.setupComplete) {
+                if (!shell.setupComplete) {
                   return SetupPage(onFinished: _controller.refresh);
                 }
                 return _RootTabs(
@@ -256,7 +295,7 @@ class _StartupFailure extends StatelessWidget {
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
       child: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -374,7 +413,7 @@ class _RootTabsState extends State<_RootTabs> {
       child: CupertinoTabScaffold(
         controller: _tabController,
         tabBar: CupertinoTabBar(
-          backgroundColor: colors.background.withValues(alpha: 0.84),
+          backgroundColor: colors.background,
           activeColor: colors.tint,
           inactiveColor: colors.tertiaryLabel,
           border: Border(

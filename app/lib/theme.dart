@@ -162,8 +162,17 @@ class AppText {
       base.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 }
 
+String? _cachedThemePref;
+Brightness? _cachedThemeBrightness;
+CupertinoThemeData? _cachedTheme;
+
 /// Resolves theme brightness from user preference (`dark` by default).
 CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
+  if (_cachedTheme != null &&
+      _cachedThemePref == preference &&
+      _cachedThemeBrightness == platformBrightness) {
+    return _cachedTheme!;
+  }
   final brightness = switch (preference) {
     'light' => Brightness.light,
     'dark' => Brightness.dark,
@@ -176,7 +185,7 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
   const appFont = 'Inter';
   final body = AppText.body.copyWith(color: colors.label, fontFamily: appFont);
 
-  return CupertinoThemeData(
+  final resolved = CupertinoThemeData(
     brightness: brightness,
     primaryColor: colors.tint,
     primaryContrastingColor: colors.onTint,
@@ -211,6 +220,10 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
       ),
     ),
   );
+  _cachedThemePref = preference;
+  _cachedThemeBrightness = platformBrightness;
+  _cachedTheme = resolved;
+  return resolved;
 }
 
 /// Clock helpers used across the screens.

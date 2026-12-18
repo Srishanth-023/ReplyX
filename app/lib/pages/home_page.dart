@@ -53,7 +53,7 @@ class _HomePageState extends State<HomePage> {
           slivers: [
             CupertinoSliverNavigationBar(
               largeTitle: const Text('ReplyX'),
-              backgroundColor: colors.background.withValues(alpha: 0.78),
+              backgroundColor: colors.background,
               border: Border(
                 bottom: BorderSide(color: colors.glassSeparator, width: 0.6),
               ),
@@ -758,30 +758,12 @@ class _MessageEditorSheet extends StatefulWidget {
 
 class _MessageEditorSheetState extends State<_MessageEditorSheet> {
   late final TextEditingController _controller;
-  MessageShape? _shape;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialText);
-    _controller.addListener(_describe);
-    _describe();
-  }
-
-  Future<void> _describe() async {
-    final text = _controller.text;
-    if (text.isEmpty) {
-      if (mounted) setState(() => _shape = null);
-      return;
-    }
-    try {
-      final shape = await Native.describeMessage(
-        text,
-        substitute: text.contains('{'),
-      );
-      if (mounted) setState(() => _shape = shape);
-    } catch (_) {}
   }
 
   @override
@@ -854,7 +836,6 @@ class _MessageEditorSheetState extends State<_MessageEditorSheet> {
           MessageComposerField(
             controller: _controller,
             placeholder: widget.placeholder,
-            shape: _shape,
             autofocus: true,
           ),
           const SizedBox(height: 14),

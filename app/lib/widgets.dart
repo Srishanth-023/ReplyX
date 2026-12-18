@@ -1,4 +1,4 @@
-import 'dart:ui';
+import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -19,7 +19,7 @@ class GlassPageBackdrop extends StatelessWidget {
   }
 }
 
-/// Frosted glassmorphism container with translucent gradient fill, blur, and crisp border.
+/// Grouped card container with subtle monochrome surface gradient and crisp border.
 class GlassContainer extends StatelessWidget {
   const GlassContainer({
     super.key,
@@ -36,36 +36,32 @@ class GlassContainer extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final radius = BorderRadius.circular(borderRadius);
+    final hasShadow = colors.glassShadow.a > 0;
 
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: colors.glassShadow,
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [colors.glassStart, colors.glassEnd],
+        ),
+        border: Border.all(color: colors.glassBorder, width: 0.9),
+        boxShadow: hasShadow
+            ? [
+                BoxShadow(
+                  color: colors.glassShadow,
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       child: ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [colors.glassStart, colors.glassEnd],
-              ),
-              border: Border.all(color: colors.glassBorder, width: 0.9),
-            ),
-            child: child,
-          ),
-        ),
+        child: padding == EdgeInsets.zero
+            ? child
+            : Padding(padding: padding, child: child),
       ),
     );
   }
@@ -248,9 +244,7 @@ class _InsetTileState extends State<InsetTile> {
             Padding(
               padding: const EdgeInsetsDirectional.only(start: AppSpace.sm),
               child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(context).width * 0.45,
-                ),
+                constraints: const BoxConstraints(maxWidth: 170),
                 child: Text(
                   widget.value!,
                   textAlign: TextAlign.end,
@@ -687,7 +681,6 @@ class MessageComposerField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final s = shape;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -721,33 +714,7 @@ class MessageComposerField extends StatelessWidget {
                   ?trailing,
                 ],
               ),
-              if (s != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  '${s.chars}/${s.perPart} · ${s.parts} '
-                  '${s.parts == 1 ? 'SMS part' : 'SMS parts'}'
-                  '${s.unicode ? ' · unicode' : ''}',
-                  style: AppText.numeric(AppText.caption).copyWith(
-                    color: s.parts > 1 ? colors.warning : colors.secondaryLabel,
-                  ),
-                ),
-                if (s.preview != null && controller.text.contains('{')) ...[
-                  const SizedBox(height: 5),
-                  Text(
-                    'Preview: ${s.preview}',
-                    style: AppText.caption.copyWith(
-                      color: colors.secondaryLabel,
-                    ),
-                  ),
-                ],
-                if (s.unknownPlaceholders.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Unknown placeholder: ${s.unknownPlaceholders.join(', ')}',
-                    style: AppText.caption.copyWith(color: colors.warning),
-                  ),
-                ],
-              ],
+              _LiveMessageMetrics(controller: controller, staticShape: shape),
             ],
           ),
         ),
@@ -755,6 +722,125 @@ class MessageComposerField extends StatelessWidget {
         PlaceholderChipBar(
           onInsert: (token) => insertPlaceholderToken(controller, token),
         ),
+      ],
+    );
+  }
+}
+
+/// Isolated keystroke listener displaying SMS count/parts & debounced placeholder preview
+/// without rebuilding parent editor pages or invoking MethodChannel on plain typing.
+class _LiveMessageMetrics extends StatefulWidget {
+  const _LiveMessageMetrics({required this.controller, this.staticShape});
+
+  final TextEditingController controller;
+  final MessageShape? staticShape;
+
+  @override
+  State<_LiveMessageMetrics> createState() => _LiveMessageMetricsState();
+}
+
+class _LiveMessageMetricsState extends State<_LiveMessageMetrics> {
+  final ValueNotifier<MessageShape?> _shape = ValueNotifier(null);
+  Timer? _debounce;
+  int _seq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.staticShape == null) {
+      widget.controller.addListener(_onTextChanged);
+      _onTextChanged();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_LiveMessageMetrics oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.staticShape != widget.staticShape) {
+      oldWidget.controller.removeListener(_onTextChanged);
+      _debounce?.cancel();
+      if (widget.staticShape == null) {
+        widget.controller.addListener(_onTextChanged);
+        _onTextChanged();
+      }
+    }
+  }
+
+  void _onTextChanged() {
+    _debounce?.cancel();
+    final text = widget.controller.text;
+    if (text.isEmpty) {
+      _seq++;
+      _shape.value = null;
+      return;
+    }
+    _shape.value = MessageShape.localDescribe(text);
+    if (!text.contains('{')) {
+      _seq++;
+      return;
+    }
+    final requestSeq = ++_seq;
+    _debounce = Timer(const Duration(milliseconds: 150), () async {
+      try {
+        final remote = await Native.describeMessage(text, substitute: true);
+        if (mounted && requestSeq == _seq) {
+          _shape.value = remote;
+        }
+      } catch (_) {}
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    widget.controller.removeListener(_onTextChanged);
+    _shape.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.staticShape != null) {
+      return _renderShape(context, widget.staticShape!, widget.controller.text);
+    }
+    return ValueListenableBuilder<MessageShape?>(
+      valueListenable: _shape,
+      builder: (context, s, _) {
+        if (s == null) return const SizedBox.shrink();
+        return _renderShape(context, s, widget.controller.text);
+      },
+    );
+  }
+
+  Widget _renderShape(BuildContext context, MessageShape s, String rawText) {
+    final colors = AppColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 10),
+        Text(
+          '${s.chars}/${s.perPart} · ${s.parts} '
+          '${s.parts == 1 ? 'SMS part' : 'SMS parts'}'
+          '${s.unicode ? ' · unicode' : ''}',
+          style: AppText.numeric(AppText.caption).copyWith(
+            color: s.parts > 1 ? colors.warning : colors.secondaryLabel,
+          ),
+        ),
+        if (s.preview != null && rawText.contains('{')) ...[
+          const SizedBox(height: 5),
+          Text(
+            'Preview: ${s.preview}',
+            style: AppText.caption.copyWith(color: colors.secondaryLabel),
+          ),
+        ],
+        if (s.unknownPlaceholders.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Unknown placeholder: ${s.unknownPlaceholders.join(', ')}',
+            style: AppText.caption.copyWith(color: colors.warning),
+          ),
+        ],
       ],
     );
   }

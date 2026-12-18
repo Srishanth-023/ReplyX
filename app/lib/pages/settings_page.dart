@@ -52,7 +52,7 @@ class _SettingsPageState extends State<SettingsPage> {
           slivers: [
             CupertinoSliverNavigationBar(
               largeTitle: const Text('Settings'),
-              backgroundColor: colors.background.withValues(alpha: 0.78),
+              backgroundColor: colors.background,
               border: Border(
                 bottom: BorderSide(color: colors.glassSeparator, width: 0.6),
               ),

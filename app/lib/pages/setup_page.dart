@@ -61,7 +61,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
       navigationBar: widget.reviewMode
           ? CupertinoNavigationBar(
               middle: const Text('Permissions & access'),
-              backgroundColor: colors.background.withValues(alpha: 0.78),
+              backgroundColor: colors.background,
             )
           : null,
       child: GlassPageBackdrop(

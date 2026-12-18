@@ -122,7 +122,6 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
   late Set<int> _days;
   late String _channel;
   late final TextEditingController _messageController;
-  MessageShape? _shape;
   bool _saving = false;
 
   bool get _isNew => widget.rule?.id == null;
@@ -142,23 +141,6 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
           ? widget.rule!.messages.first
           : '',
     );
-    _messageController.addListener(_describe);
-    _describe();
-  }
-
-  Future<void> _describe() async {
-    final text = _messageController.text;
-    if (text.isEmpty) {
-      if (mounted) setState(() => _shape = null);
-      return;
-    }
-    try {
-      final shape = await Native.describeMessage(
-        text,
-        substitute: text.contains('{'),
-      );
-      if (mounted) setState(() => _shape = shape);
-    } catch (_) {}
   }
 
   @override
@@ -364,7 +346,6 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
             placeholder: _channel == 'sms'
                 ? 'SMS message for this schedule'
                 : 'Message for this schedule',
-            shape: _shape,
             autofocus: _isNew,
             minLines: 3,
             maxLines: 4,

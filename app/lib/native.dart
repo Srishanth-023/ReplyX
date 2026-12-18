@@ -39,6 +39,30 @@ class Native {
 
   // ---- status & pause -----------------------------------------------------------
 
+  /// Single-round-trip startup payload (`status` + `rules` + `templates`).
+  /// Returns null when running against older test mocks that stub individual endpoints.
+  static Future<BootstrapPayload?> bootstrap() async {
+    final json = await _call('bootstrap');
+    if (json['status'] is! Map) return null;
+    final status = AppStatus.fromJson(
+      Map<String, dynamic>.from(json['status'] as Map),
+    );
+    final rules = ((json['rules'] as List?) ?? const [])
+        .map((e) => Rule.fromJson(e))
+        .toList();
+    final conflicts = ((json['conflicts'] as List?) ?? const [])
+        .map((e) => '$e')
+        .toList();
+    final templates = ((json['templates'] as List?) ?? const [])
+        .map((e) => MessageTemplate.fromJson(e))
+        .toList();
+    return BootstrapPayload(
+      status: status,
+      rulesPayload: RulesPayload(rules: rules, conflicts: conflicts),
+      templates: templates,
+    );
+  }
+
   static Future<AppStatus> status() async =>
       AppStatus.fromJson(await _call('getStatus'));
 
@@ -1280,6 +1304,18 @@ class SimulationResult {
       );
 }
 
+class BootstrapPayload {
+  const BootstrapPayload({
+    required this.status,
+    required this.rulesPayload,
+    required this.templates,
+  });
+
+  final AppStatus status;
+  final RulesPayload rulesPayload;
+  final List<MessageTemplate> templates;
+}
+
 class MessageShape {
   const MessageShape({
     required this.chars,
@@ -1304,6 +1340,34 @@ class MessageShape {
         .map((e) => '$e')
         .toList(),
   );
+
+  static const _gsmExt = r'^{}[]~|\€';
+  static const _gsmBasicExtra =
+      '@£\$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\x1bÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà';
+
+  /// Synchronous pure-Dart GSM-7 / UCS-2 SMS length & segment calculator for zero-latency keystroke feedback.
+  static MessageShape localDescribe(String text) {
+    var septets = 0;
+    var isUnicode = false;
+    for (final rune in text.runes) {
+      final ch = String.fromCharCode(rune);
+      if (rune <= 0xFFFF && _gsmBasicExtra.contains(ch)) {
+        septets += 1;
+      } else if (_gsmExt.contains(ch)) {
+        septets += 2;
+      } else {
+        isUnicode = true;
+        break;
+      }
+    }
+    if (isUnicode) {
+      final chars = text.length;
+      final parts = chars <= 70 ? 1 : (chars + 66) ~/ 67;
+      return MessageShape(chars: chars, parts: parts, unicode: true);
+    }
+    final parts = septets <= 160 ? 1 : (septets + 152) ~/ 153;
+    return MessageShape(chars: septets, parts: parts, unicode: false);
+  }
 
   int get perPart => unicode ? 70 : 160;
 }

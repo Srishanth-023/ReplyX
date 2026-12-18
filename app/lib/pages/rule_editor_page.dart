@@ -22,7 +22,6 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
   late final TextEditingController _nameController;
   late final TextEditingController _numbersController;
   final List<TextEditingController> _messageControllers = [];
-  final Map<int, MessageShape> _shapes = {};
   bool _saving = false;
 
   bool get _isNew => widget.rule?.id == null;
@@ -50,25 +49,7 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
   }
 
   void _addController(String text) {
-    final controller = TextEditingController(text: text);
-    final index = _messageControllers.length;
-    controller.addListener(() => _describe(index, controller.text));
-    _messageControllers.add(controller);
-    _describe(index, text);
-  }
-
-  Future<void> _describe(int index, String text) async {
-    if (text.isEmpty) {
-      if (mounted) setState(() => _shapes.remove(index));
-      return;
-    }
-    try {
-      final shape = await Native.describeMessage(
-        text,
-        substitute: text.contains('{'),
-      );
-      if (mounted) setState(() => _shapes[index] = shape);
-    } catch (_) {}
+    _messageControllers.add(TextEditingController(text: text));
   }
 
   @override
@@ -89,7 +70,7 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
       backgroundColor: colors.background,
       navigationBar: CupertinoNavigationBar(
         middle: Text(_isNew ? 'New rule' : 'Edit rule'),
-        backgroundColor: colors.background.withValues(alpha: 0.78),
+        backgroundColor: colors.background,
         trailing: CupertinoButton(
           padding: EdgeInsets.zero,
           onPressed: _saving ? null : _save,
@@ -509,7 +490,6 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
       child: MessageComposerField(
         controller: controller,
         placeholder: 'SMS message for this rule',
-        shape: _shapes[index],
         minLines: 2,
         maxLines: null,
         trailing: _messageControllers.length > 1
@@ -518,10 +498,6 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
                 minimumSize: Size.zero,
                 onPressed: () => setState(() {
                   _messageControllers.removeAt(index).dispose();
-                  _shapes.clear();
-                  for (var i = 0; i < _messageControllers.length; i++) {
-                    _describe(i, _messageControllers[i].text);
-                  }
                 }),
                 child: Icon(
                   CupertinoIcons.minus_circle_fill,

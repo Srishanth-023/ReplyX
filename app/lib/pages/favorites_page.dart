@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 
 import '../main.dart';
@@ -238,6 +240,10 @@ class ContactPickerPage extends StatefulWidget {
 class _ContactPickerPageState extends State<ContactPickerPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   ContactsPayload? _payload;
+  List<PhoneContact>? _allContacts;
+  bool _cacheComplete = false;
+  Timer? _searchDebounce;
+  int _loadSeq = 0;
   bool _loading = true;
 
   @override
@@ -248,21 +254,50 @@ class _ContactPickerPageState extends State<ContactPickerPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
+  void _onSearchChanged(String raw) {
+    final all = _allContacts;
+    if (all != null && _cacheComplete) {
+      final q = raw.trim().toLowerCase();
+      final filtered = q.isEmpty
+          ? all
+          : all
+                .where(
+                  (c) =>
+                      c.name.toLowerCase().contains(q) ||
+                      c.e164.contains(q) ||
+                      c.pretty.toLowerCase().contains(q),
+                )
+                .toList();
+      setState(() {
+        _payload = ContactsPayload(granted: true, contacts: filtered);
+      });
+      return;
+    }
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 180), _load);
+  }
+
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     try {
       final q = _searchCtrl.text.trim();
       final payload = await Native.contacts(search: q.isEmpty ? null : q);
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
+      if (q.isEmpty && payload.granted && payload.contacts.length < 1500) {
+        _allContacts = payload.contacts;
+        _cacheComplete = true;
+      }
       setState(() {
         _payload = payload;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() => _loading = false);
       await showError(context, e);
     }
@@ -304,7 +339,7 @@ class _ContactPickerPageState extends State<ContactPickerPage> {
                       placeholder: 'Search contacts by name or number',
                       backgroundColor: colors.fill.withValues(alpha: 0.7),
                       style: AppText.subhead.copyWith(color: colors.label),
-                      onChanged: (_) => _load(),
+                      onChanged: _onSearchChanged,
                     ),
                   ),
                   Expanded(
@@ -555,7 +590,6 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
   late List<ModeItem> _modes;
   int? _selectedModeId;
   bool _isSelected = true;
-  MessageShape? _shape;
   bool _saving = false;
 
   bool get _isNew => widget.existing == null;
@@ -567,23 +601,6 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
     _selectedModeId = widget.existing?.modeId;
     _isSelected = widget.existing?.isSelected ?? true;
     _controller = TextEditingController(text: widget.existing?.body ?? '');
-    _controller.addListener(_describe);
-    _describe();
-  }
-
-  Future<void> _describe() async {
-    final text = _controller.text;
-    if (text.isEmpty) {
-      if (mounted) setState(() => _shape = null);
-      return;
-    }
-    try {
-      final shape = await Native.describeMessage(
-        text,
-        substitute: text.contains('{'),
-      );
-      if (mounted) setState(() => _shape = shape);
-    } catch (_) {}
   }
 
   @override
@@ -683,7 +700,6 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
           MessageComposerField(
             controller: _controller,
             placeholder: 'Custom message for this favorite contact',
-            shape: _shape,
             autofocus: true,
           ),
           const SizedBox(height: 12),

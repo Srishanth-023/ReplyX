@@ -150,7 +150,6 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
   late final TextEditingController _controller;
   late List<ModeItem> _modes;
   int? _selectedModeId;
-  MessageShape? _shape;
   bool _saving = false;
 
   bool get _isNew => widget.template == null;
@@ -161,23 +160,6 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
     _modes = widget.modes;
     _selectedModeId = widget.template?.modeId;
     _controller = TextEditingController(text: widget.template?.body ?? '');
-    _controller.addListener(_describe);
-    _describe();
-  }
-
-  Future<void> _describe() async {
-    final text = _controller.text;
-    if (text.isEmpty) {
-      if (mounted) setState(() => _shape = null);
-      return;
-    }
-    try {
-      final shape = await Native.describeMessage(
-        text,
-        substitute: text.contains('{'),
-      );
-      if (mounted) setState(() => _shape = shape);
-    } catch (_) {}
   }
 
   @override
@@ -282,7 +264,6 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
           MessageComposerField(
             controller: _controller,
             placeholder: 'Reusable reply template',
-            shape: _shape,
             autofocus: true,
           ),
           const SizedBox(height: 12),

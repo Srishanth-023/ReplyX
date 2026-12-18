@@ -54,7 +54,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           slivers: [
             CupertinoSliverNavigationBar(
               largeTitle: const Text('Rules'),
-              backgroundColor: colors.background.withValues(alpha: 0.78),
+              backgroundColor: colors.background,
               border: Border(
                 bottom: BorderSide(color: colors.glassSeparator, width: 0.6),
               ),
