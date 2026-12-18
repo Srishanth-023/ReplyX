@@ -116,7 +116,7 @@ if not exist "%PUBSPEC_FILE%" (
 set "PREV_FULL="
 set "PREV_NAME="
 set "PREV_CODE="
-for /f "usebackq tokens=1,2,3 delims=|" %%A in (`powershell -NoProfile -Command "$c = Get-Content -Raw '%PUBSPEC_FILE%'; if ($c -match '(?m)^version:\s*([^\s#+]+)\+(\d+)') { Write-Output ($Matches[1] + '+' + $Matches[2] + '|' + $Matches[1] + '|' + $Matches[2]) } else { exit 1 }"`) do (
+for /f "usebackq tokens=1,2,3 delims=|" %%A in (`powershell -NoProfile -Command "$c = Get-Content -Raw '%PUBSPEC_FILE%'; if ($c -match '(?m)^version:\s*([^\s#+]+)(?:\+(\d+))?') { $code = if ($Matches[2]) { $Matches[2] } else { '0' }; Write-Output ($Matches[1] + '+' + $code + '|' + $Matches[1] + '|' + $code) } else { exit 1 }"`) do (
     set "PREV_FULL=%%A"
     set "PREV_NAME=%%B"
     set "PREV_CODE=%%C"
@@ -127,11 +127,10 @@ if not defined PREV_FULL (
 )
 
 set /a "NEXT_CODE=PREV_CODE+1"
-set "DEFAULT_FULL=%PREV_NAME%+%NEXT_CODE%"
 
 echo ============================================================
 echo  ReplyX Release Builder
-echo  Previous version: %PREV_FULL% ^(name=%PREV_NAME%, build=%PREV_CODE%^)
+echo  Previous version: %PREV_NAME% ^(build %PREV_CODE%^)
 if exist "%ROOT_DIR%\releases" (
     for /f "delims=" %%R in ('dir /b /ad /o-n "%ROOT_DIR%\releases\build-v*" 2^>nul') do (
         if not defined LAST_RELEASE_DIR set "LAST_RELEASE_DIR=%%R"
@@ -143,9 +142,12 @@ echo ============================================================
 set "INPUT_VER=%~1"
 if not defined INPUT_VER if defined REPLYX_VERSION set "INPUT_VER=%REPLYX_VERSION%"
 if not defined INPUT_VER (
-    set /p "INPUT_VER=Enter version to build (e.g. 1.0.3 or 1.0.3+4, Enter for %DEFAULT_FULL%): "
+    set /p "INPUT_VER=Enter version to build: "
 )
-if not defined INPUT_VER set "INPUT_VER=%DEFAULT_FULL%"
+if not defined INPUT_VER (
+    echo [ERROR] Version is required.
+    exit /b 1
+)
 
 set "_RAW_VER=%INPUT_VER%"
 set "BUILD_NAME="
@@ -158,7 +160,7 @@ for /f "usebackq tokens=1,2,3 delims=|" %%A in (`powershell -NoProfile -Command 
 )
 set "_RAW_VER="
 if not defined BUILD_NAME (
-    echo [ERROR] Invalid version "%INPUT_VER%". Expected format like 1.0.3 or 1.0.3+4.
+    echo [ERROR] Invalid version "%INPUT_VER%". Expected X.Y.Z or X.Y.Z+N.
     exit /b 1
 )
 
