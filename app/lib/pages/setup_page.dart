@@ -22,6 +22,7 @@ class SetupPage extends StatefulWidget {
 class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   SetupStatus? _status;
   bool _finishing = false;
+  String _selectedMode = 'sms';
 
   @override
   void initState() {
@@ -69,9 +70,14 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
               ? const Center(child: CupertinoActivityIndicator())
               : ListView(
                   children: [
-                    if (!widget.reviewMode) _welcome(colors),
+                    if (!widget.reviewMode) ...[
+                      _welcome(colors),
+                      _communicationChoice(colors),
+                    ],
                     _permissionsSection(colors, status),
                     _backgroundSection(colors, status),
+                    if (!widget.reviewMode && _selectedMode == 'device')
+                      _optionalAccessibilitySection(colors, status),
                     if (status.vendorSteps.isNotEmpty)
                       _vendorSection(colors, status),
                     _finishSection(colors, status),
@@ -111,6 +117,64 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
         ),
       ],
     ),
+  );
+
+  Widget _communicationChoice(AppColors colors) => InsetSection(
+    header: 'Reply channel',
+    footer: switch (_selectedMode) {
+      'bridge' =>
+        'Uses the recommended WhatsApp Server Bridge without Android Accessibility. Pair anytime after setup.',
+      'device' =>
+        'Optional: enabling Android Accessibility may cause Google Pay and banking apps to block transactions.',
+      _ =>
+        'Native SMS works immediately with zero Accessibility permissions and full Google Pay compatibility.',
+    },
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.page,
+          12,
+          AppSpace.page,
+          12,
+        ),
+        child: BrandSegmentedControl<String>(
+          groupValue: _selectedMode,
+          onValueChanged: (v) {
+            if (v != null) setState(() => _selectedMode = v);
+          },
+          labels: const {
+            'sms': 'SMS only',
+            'bridge': 'SMS + Bridge',
+            'device': 'On-screen',
+          },
+        ),
+      ),
+    ],
+  );
+
+  Widget _optionalAccessibilitySection(
+    AppColors colors,
+    SetupStatus status,
+  ) => InsetSection(
+    header: 'Optional Accessibility access',
+    footer:
+        'Only required if you choose on-screen WhatsApp automation. Skipping does not affect SMS or Server Bridge.',
+    children: [
+      InsetTile(
+        title: 'Accessibility service',
+        subtitle: status.accessibilityEnabled
+            ? 'Enabled — may restrict Google Pay / banking apps'
+            : 'Optional — tap to configure in Android Accessibility settings',
+        leading: GlyphBadge(
+          icon: status.accessibilityEnabled
+              ? CupertinoIcons.checkmark_alt
+              : CupertinoIcons.hand_draw,
+          color: status.accessibilityEnabled ? colors.warning : colors.tint,
+        ),
+        showChevron: true,
+        onTap: () => Native.openSystemPage('accessibility'),
+      ),
+    ],
   );
 
   Widget _permissionsSection(AppColors colors, SetupStatus status) =>
@@ -249,7 +313,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   Future<void> _finish() async {
     setState(() => _finishing = true);
     try {
-      await Native.completeSetup();
+      await Native.completeSetup(selectedMode: _selectedMode);
       await widget.onFinished();
     } catch (e) {
       if (mounted) await showError(context, e);

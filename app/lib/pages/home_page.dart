@@ -235,8 +235,9 @@ class _HomePageState extends State<HomePage> {
       );
     }
     final usesWhatsApp =
-        status.defaultChannel != 'sms' ||
-        rules.any((r) => r.enabled && r.channel != 'sms');
+        status.whatsappEnabled &&
+        (status.defaultChannel != 'sms' ||
+            rules.any((r) => r.enabled && r.channel != 'sms'));
     if (usesWhatsApp) {
       if (status.whatsappMode == 'local' && !status.localWaLinked) {
         return InsetSection(
@@ -246,7 +247,7 @@ class _HomePageState extends State<HomePage> {
             InsetTile(
               title: 'Link WhatsApp for background replies',
               subtitle:
-                  'Pair once via Linked devices — sends silently on this phone even when locked',
+                  'Pair once via Linked devices — sends silently on this phone without Accessibility',
               leading: GlyphBadge(
                 icon: CupertinoIcons.link,
                 color: colors.warning,
@@ -267,9 +268,9 @@ class _HomePageState extends State<HomePage> {
           margin: margin,
           children: [
             InsetTile(
-              title: 'Link WhatsApp for background replies',
+              title: 'Link WhatsApp Server Bridge',
               subtitle:
-                  'Pair your WhatsApp once so replies send silently even when locked',
+                  'Recommended for background replies — works locked and without Accessibility',
               leading: GlyphBadge(
                 icon: CupertinoIcons.link,
                 color: colors.warning,
@@ -293,7 +294,7 @@ class _HomePageState extends State<HomePage> {
               InsetTile(
                 title: 'WhatsApp not installed',
                 subtitle:
-                    'Install WhatsApp on this phone or switch channel to SMS',
+                    'Install WhatsApp or switch to Server Bridge / SMS in Communication settings',
                 leading: GlyphBadge(
                   icon: CupertinoIcons.chat_bubble,
                   color: colors.warning,
@@ -306,13 +307,13 @@ class _HomePageState extends State<HomePage> {
         }
         if (!status.accessibilityEnabled) {
           return InsetSection(
-            header: 'Attention required',
+            header: 'Optional WhatsApp setup',
             margin: margin,
             children: [
               InsetTile(
-                title: 'Finish WhatsApp setup',
+                title: 'On-screen WhatsApp requires Accessibility',
                 subtitle:
-                    'Enable Accessibility (unlocked) or switch to Background link (works locked)',
+                    'Or switch to Server Bridge for Google Pay compatibility',
                 leading: GlyphBadge(
                   icon: CupertinoIcons.chat_bubble,
                   color: colors.warning,
@@ -673,11 +674,13 @@ class _HomePageState extends State<HomePage> {
       'allowlist' => 'Allowlist',
       _ => 'Off',
     };
-    final waValue = switch (status.whatsappMode) {
-      'local' => status.localWaLinked ? 'Linked' : 'Pair',
-      'bridge' => status.bridgeLinked ? 'Linked' : 'Pair',
-      _ => status.accessibilityEnabled ? 'Ready' : 'Setup',
-    };
+    final waValue = !status.whatsappEnabled
+        ? 'Off'
+        : switch (status.whatsappMode) {
+            'local' => status.localWaLinked ? 'Direct' : 'Pair',
+            'bridge' => status.bridgeLinked ? 'Bridge' : 'Pair',
+            _ => status.accessibilityEnabled ? 'On-screen' : 'Off',
+          };
 
     return InsetSection(
       header: 'Quick access',

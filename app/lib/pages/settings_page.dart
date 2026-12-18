@@ -63,6 +63,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _automationAndRules(app, status, colors),
+                  _communicationSection(app, status, colors),
                   _messagesAndChannels(app, status),
                   _quietHoursAndSummary(app, status),
                   _callsAndFiltering(app, status, colors),
@@ -228,9 +229,150 @@ class _SettingsPageState extends State<SettingsPage> {
     ],
   );
 
+  Widget _communicationSection(
+    AppController app,
+    AppStatus status,
+    AppColors colors,
+  ) {
+    final smsStatus = !status.health.smsReady
+        ? 'Permission needed'
+        : (status.defaultSmsEnabled ? 'Ready' : 'Default off');
+    final waStatus = !status.whatsappEnabled
+        ? 'Disabled'
+        : switch (status.whatsappMode) {
+            'bridge' =>
+              status.bridgeLinked ? 'Bridge · Linked' : 'Bridge · Pair',
+            'local' =>
+              status.localWaLinked ? 'Linked Devices' : 'Linked Devices · Pair',
+            _ =>
+              status.accessibilityEnabled
+                  ? 'On-screen · Ready'
+                  : 'On-screen · Off',
+          };
+    final currentSimLabel = switch (status.simSubscriptionId) {
+      -2 => 'Match incoming',
+      -1 => 'Default',
+      final id =>
+        _sims
+            .firstWhere(
+              (s) => s.id == id,
+              orElse: () => const SimCard(id: -1, label: 'Default'),
+            )
+            .label,
+    };
+
+    return InsetSection(
+      header: 'Communication',
+      footer:
+          'SMS and WhatsApp Server Bridge work with Google Pay without Android Accessibility. '
+          'Pausing replies internally does not hide an enabled Accessibility Service from banking apps.',
+      children: [
+        InsetTile(
+          title: 'Default SMS replies',
+          subtitle: status.health.smsReady
+              ? 'Native SmsManager · no Accessibility required'
+              : 'Grant Send SMS permission to send text replies',
+          leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_text),
+          value: smsStatus,
+          trailing: BrandSwitch(
+            value: status.defaultSmsEnabled,
+            onChanged: (v) => app.set('default_sms_enabled', v ? '1' : '0'),
+          ),
+        ),
+        if (_sims.length > 1)
+          InsetTile(
+            title: 'Send SMS from SIM',
+            leading: const GlyphBadge(
+              icon: CupertinoIcons.antenna_radiowaves_left_right,
+            ),
+            value: currentSimLabel,
+            showChevron: true,
+            onTap: () => _pickAndSave<int>(
+              title: 'Send SMS from',
+              options: [-2, -1, ..._sims.map((s) => s.id)],
+              labels: [
+                'Match incoming SIM',
+                'Default',
+                ..._sims.map((s) => s.label),
+              ],
+              current: status.simSubscriptionId,
+              onPicked: (v) => app.set('sim_subscription_id', '$v'),
+            ),
+          ),
+        InsetTile(
+          title: 'WhatsApp replies',
+          subtitle: 'Allow WhatsApp rules and WhatsApp channels to dispatch',
+          leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_2),
+          trailing: BrandSwitch(
+            value: status.whatsappEnabled,
+            onChanged: (v) => app.set('whatsapp_enabled', v ? '1' : '0'),
+          ),
+        ),
+        InsetTile(
+          title: 'WhatsApp delivery',
+          subtitle: switch (status.whatsappMode) {
+            'bridge' =>
+              'Server bridge (Recommended) — works locked without Accessibility',
+            'local' =>
+              'On-device Linked Devices — background delivery without Accessibility',
+            _ => 'Optional on-screen Accessibility tap',
+          },
+          leading: const GlyphBadge(icon: CupertinoIcons.link),
+          value: waStatus,
+          showChevron: true,
+          onTap: () => Navigator.of(context).push(
+            CupertinoPageRoute<void>(builder: (_) => const WhatsAppLinkPage()),
+          ),
+        ),
+        InsetTile(
+          title: 'SMS fallback on WhatsApp failure',
+          subtitle:
+              'Carrier SMS charges may apply; skipped if delivery outcome is uncertain',
+          leading: const GlyphBadge(icon: CupertinoIcons.arrow_branch),
+          trailing: BrandSwitch(
+            value: status.whatsappFallbackToSms,
+            onChanged: (v) =>
+                app.set('whatsapp_fallback_to_sms', v ? '1' : '0'),
+          ),
+        ),
+        InsetTile(
+          title: 'Accessibility service',
+          subtitle: status.accessibilityEnabled
+              ? 'Enabled — may cause Google Pay / banking apps to block transactions'
+              : 'Off — Google Pay & banking apps unaffected',
+          leading: GlyphBadge(
+            icon: CupertinoIcons.hand_draw,
+            color: status.accessibilityEnabled ? colors.warning : null,
+          ),
+          value: status.accessibilityEnabled ? 'On' : 'Off',
+          showChevron: true,
+          onTap: () => Native.openSystemPage('accessibility'),
+        ),
+        if (status.accessibilityEnabled)
+          InsetTile(
+            title: 'Turn off Accessibility',
+            subtitle: 'Immediately disables ReplyX Accessibility via Android',
+            titleColor: colors.danger,
+            onTap: () async {
+              final res = await Native.disableAccessibility();
+              if (!mounted) return;
+              if (res.status != null) {
+                app.adopt(res.status!);
+              } else {
+                await app.refresh();
+              }
+              if (!res.disabled && mounted) {
+                await Native.openSystemPage('accessibility');
+              }
+            },
+          ),
+      ],
+    );
+  }
+
   Widget _messagesAndChannels(AppController app, AppStatus status) =>
       InsetSection(
-        header: 'Messages & Channels',
+        header: 'Modes & Templates',
         children: [
           InsetTile(
             title: 'Reply modes',
@@ -260,37 +402,6 @@ class _SettingsPageState extends State<SettingsPage> {
             showChevron: true,
             onTap: () => Navigator.of(context).push(
               CupertinoPageRoute<void>(builder: (_) => const FavoritesPage()),
-            ),
-          ),
-          InsetTile(
-            title: 'WhatsApp delivery',
-            subtitle: switch (status.whatsappMode) {
-              'local' =>
-                status.localWaLinked
-                    ? 'On-device background link active (works when locked)'
-                    : 'Tap to pair on this phone for silent background sending',
-              'bridge' =>
-                status.bridgeLinked
-                    ? 'Server bridge active (works when locked)'
-                    : 'Tap to pair with bridge server',
-              _ =>
-                status.whatsappInstalled
-                    ? (status.accessibilityEnabled
-                          ? 'On-screen tap ready (needs phone unlocked)'
-                          : 'Tap to configure On-device link or Accessibility')
-                    : 'WhatsApp is not installed',
-            },
-            leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_2),
-            value: switch (status.whatsappMode) {
-              'local' => status.localWaLinked ? 'Linked' : 'Pair',
-              'bridge' => status.bridgeLinked ? 'Linked' : 'Pair',
-              _ => status.accessibilityEnabled ? 'Ready' : 'Setup',
-            },
-            showChevron: true,
-            onTap: () => Navigator.of(context).push(
-              CupertinoPageRoute<void>(
-                builder: (_) => const WhatsAppLinkPage(),
-              ),
             ),
           ),
           InsetTile(
@@ -410,18 +521,6 @@ class _SettingsPageState extends State<SettingsPage> {
     AppStatus status,
     AppColors colors,
   ) {
-    final currentSimLabel = switch (status.simSubscriptionId) {
-      -2 => 'Match incoming SIM',
-      -1 => 'Default',
-      _ =>
-        _sims
-            .firstWhere(
-              (s) => s.id == status.simSubscriptionId,
-              orElse: () => const SimCard(id: -1, label: 'Default'),
-            )
-            .label,
-    };
-
     final countryValue = status.countryCodeSetting == 'auto'
         ? 'Auto (+${status.resolvedCountryCode})'
         : '+${status.countryCodeSetting}';
@@ -442,26 +541,6 @@ class _SettingsPageState extends State<SettingsPage> {
           showChevron: true,
           onTap: () => _pickCountry(app, status.countryCodeSetting),
         ),
-        if (_sims.length > 1)
-          InsetTile(
-            title: 'Send SMS from',
-            leading: const GlyphBadge(
-              icon: CupertinoIcons.antenna_radiowaves_left_right,
-            ),
-            value: currentSimLabel,
-            showChevron: true,
-            onTap: () => _pickAndSave<int>(
-              title: 'Send SMS from',
-              options: [-2, -1, ..._sims.map((s) => s.id)],
-              labels: [
-                'Match incoming SIM',
-                'Default',
-                ..._sims.map((s) => s.label),
-              ],
-              current: status.simSubscriptionId,
-              onPicked: (v) => app.set('sim_subscription_id', '$v'),
-            ),
-          ),
         InsetTile(
           title: 'Number filter list',
           leading: const GlyphBadge(icon: CupertinoIcons.person_2),

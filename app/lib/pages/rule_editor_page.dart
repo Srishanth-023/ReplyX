@@ -462,7 +462,7 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
       'whatsapp' =>
         'WhatsApp only. If it cannot be delivered you get a notification.',
       'both' =>
-        'Sends the same message twice — once as a text, once on WhatsApp.',
+        'Sends SMS and WhatsApp independently. SMS still sends even if WhatsApp is off or unlinked.',
       _ =>
         'A normal text message. Works with the phone locked and no internet.',
     },

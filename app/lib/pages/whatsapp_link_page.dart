@@ -135,12 +135,12 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
                       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                       header: 'Delivery mode',
                       footer: switch (mode) {
-                        'local' =>
-                          'Connects directly from this phone via WhatsApp Linked Devices (no server needed). Sends silently in the background even when WhatsApp is fingerprint-locked or your screen is off.',
                         'bridge' =>
-                          'Sends silently in the background via your configured bridge server — works even when your phone or WhatsApp is locked.',
+                          'Server bridge (Recommended for Google Pay & banking compatibility): sends via your linked server in the background without Android Accessibility.',
+                        'local' =>
+                          'Direct Linked Devices: connects directly from this phone via embedded WhatsApp Web multi-device protocol with no Accessibility or external server.',
                         _ =>
-                          'Opens WhatsApp on screen and taps Send automatically. Cannot run while the screen or WhatsApp is locked.',
+                          'Optional On-screen automation: uses Android Accessibility to tap Send inside WhatsApp. Enabling Accessibility may cause Google Pay and banking apps to block transactions.',
                       },
                       children: [
                         Padding(
@@ -425,9 +425,9 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
   List<Widget> _deviceMode(AppStatus status, AppColors colors) => [
     InsetSection(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      header: 'Your WhatsApp on this phone',
+      header: 'Optional on-screen automation',
       footer:
-          'Opens your WhatsApp chat for the caller and taps Send automatically. Keep the screen unlocked and disable WhatsApp fingerprint lock.',
+          'Pausing replies inside ReplyX does not hide an enabled Accessibility Service from banking apps. Turn off Accessibility below whenever using Google Pay or UPI.',
       children: [
         InsetTile(
           title: 'WhatsApp installed',
@@ -440,17 +440,36 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
         InsetTile(
           title: 'Accessibility service',
           subtitle: status.accessibilityEnabled
-              ? 'Enabled — ReplyX can tap Send in WhatsApp'
-              : 'Tap to enable ReplyX in Android Accessibility settings',
+              ? 'Active — may cause Google Pay / banking apps to block transactions'
+              : 'Off — payment and banking apps are unaffected',
           leading: GlyphBadge(
             icon: CupertinoIcons.hand_draw_fill,
             color: status.accessibilityEnabled
-                ? colors.success
-                : colors.warning,
+                ? colors.warning
+                : colors.secondaryLabel,
           ),
+          value: status.accessibilityEnabled ? 'On' : 'Off',
           showChevron: true,
           onTap: () => Native.openSystemPage('accessibility'),
         ),
+        if (status.accessibilityEnabled)
+          InsetTile(
+            title: 'Turn off Accessibility service',
+            subtitle: 'Immediately disables ReplyX Accessibility via Android',
+            titleColor: colors.danger,
+            onTap: () => _run(() async {
+              final res = await Native.disableAccessibility();
+              if (!mounted) return;
+              if (res.status != null) {
+                AppScope.of(context).adopt(res.status!);
+              } else {
+                await AppScope.of(context).refresh();
+              }
+              if (!res.disabled && mounted) {
+                await Native.openSystemPage('accessibility');
+              }
+            }),
+          ),
       ],
     ),
   ];
@@ -466,6 +485,41 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
     return [_phoneStep(status, colors)];
   }
 
+  Future<bool> _ensureBridgeConsent(AppController app, AppStatus status) async {
+    if (status.bridgeConsentAccepted) return true;
+    final accepted = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (dialogContext) => CupertinoAlertDialog(
+        title: const Text('Server Bridge disclosure'),
+        content: const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'The Baileys Server Bridge links your WhatsApp session through your '
+            'configured server so replies work without Android Accessibility. '
+            'This is an unofficial WhatsApp integration and may experience '
+            'disconnects or account limits.\n\nOnly link an account you own and trust.',
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Agree & continue'),
+          ),
+        ],
+      ),
+    );
+    if (accepted == true) {
+      await app.set('bridge_consent_accepted', '1');
+      return true;
+    }
+    return false;
+  }
+
   Widget _inviteStep(AppStatus status, AppColors colors) => Column(
     children: [
       _hero(
@@ -473,9 +527,11 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
         icon: CupertinoIcons.link,
         title: 'Link via bridge server',
         message:
-            'Register with an invite code, then pair via WhatsApp › Linked devices so messages route through your bridge server.',
+            'Recommended for Google Pay & banking compatibility. Register with an invite code so messages route through your bridge server without Accessibility.',
       ),
       InsetSection(
+        footer:
+            'Requires explicit consent before linking. Uses the unofficial Baileys WhatsApp protocol over HTTPS.',
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -505,13 +561,17 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
         child: PrimaryButton(
           label: 'Register',
           busy: _busy,
-          onPressed: () => _run(() async {
-            final updated = await Native.bridgeRegister(
-              _inviteController.text.trim(),
-              'ReplyX phone',
-            );
-            if (mounted) AppScope.of(context).adopt(updated);
-          }),
+          onPressed: () async {
+            final app = AppScope.of(context);
+            if (!await _ensureBridgeConsent(app, status)) return;
+            await _run(() async {
+              final updated = await Native.bridgeRegister(
+                _inviteController.text.trim(),
+                'ReplyX phone',
+              );
+              if (mounted) app.adopt(updated);
+            });
+          },
         ),
       ),
     ],
@@ -588,15 +648,19 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
         child: PrimaryButton(
           label: 'Get pairing code',
           busy: _busy,
-          onPressed: () => _run(() async {
-            final session = await Native.bridgeCreateSession(
-              _phoneController.text.trim(),
-            );
-            if (!mounted) return;
-            setState(() => _session = session);
-            _startPolling(local: false);
-            await _requestCode();
-          }),
+          onPressed: () async {
+            final app = AppScope.of(context);
+            if (!await _ensureBridgeConsent(app, status)) return;
+            await _run(() async {
+              final session = await Native.bridgeCreateSession(
+                _phoneController.text.trim(),
+              );
+              if (!mounted) return;
+              setState(() => _session = session);
+              _startPolling(local: false);
+              await _requestCode();
+            });
+          },
         ),
       ),
     ],
@@ -754,11 +818,20 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
         ),
         InsetTile(
           title: 'Bridge',
-          value: Uri.parse(status.bridgeUrl).host,
+          value: Uri.tryParse(status.bridgeUrl)?.host ?? status.bridgeUrl,
           leading: GlyphBadge(
             icon: CupertinoIcons.cloud_fill,
             color: colors.tint,
           ),
+        ),
+        InsetTile(
+          title: 'Reconnect session',
+          subtitle: 'Refresh bridge WebSocket connection if replies fail',
+          titleColor: colors.tint,
+          onTap: () => _run(() async {
+            await Native.bridgeReconnect();
+            await _refreshBridge();
+          }),
         ),
       ],
     ),
