@@ -89,6 +89,7 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
       backgroundColor: colors.background,
       navigationBar: CupertinoNavigationBar(
         middle: Text(_isNew ? 'New rule' : 'Edit rule'),
+        backgroundColor: colors.background.withValues(alpha: 0.78),
         trailing: CupertinoButton(
           padding: EdgeInsets.zero,
           onPressed: _saving ? null : _save,
@@ -100,19 +101,21 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
                 ),
         ),
       ),
-      child: SafeArea(
-        child: ListView(
-          children: [
-            _nameSection(colors),
-            _conditionSection(colors),
-            _timeSection(colors),
-            _callerSection(colors),
-            _delayAndQuietSection(colors),
-            _channelSection(colors),
-            _messagesSection(colors),
-            if (!_isNew) _deleteSection(colors),
-            const SizedBox(height: 40),
-          ],
+      child: GlassPageBackdrop(
+        child: SafeArea(
+          child: ListView(
+            children: [
+              _nameSection(colors),
+              _conditionSection(colors),
+              _timeSection(colors),
+              _callerSection(colors),
+              _delayAndQuietSection(colors),
+              _channelSection(colors),
+              _messagesSection(colors),
+              if (!_isNew) _deleteSection(colors),
+              const SizedBox(height: 40),
+            ],
+          ),
         ),
       ),
     );
@@ -614,14 +617,14 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
     final confirmed = await showAppDialog<bool>(
       context: context,
       title: 'Delete this rule?',
-      actions: [
+      actionsBuilder: (dialogContext) => [
         CupertinoDialogAction(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: () => Navigator.of(dialogContext).pop(false),
           child: const Text('Cancel'),
         ),
         CupertinoDialogAction(
           isDestructiveAction: true,
-          onPressed: () => Navigator.of(context).pop(true),
+          onPressed: () => Navigator.of(dialogContext).pop(true),
           child: const Text('Delete'),
         ),
       ],

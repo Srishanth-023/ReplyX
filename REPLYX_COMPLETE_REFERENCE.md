@@ -2,7 +2,7 @@
 
 > Comprehensive technical & product specification of the **ReplyX** repository (`d:\Dev\Projects\ReplyX`), intended as a full-context brief for AI review, product ideation, architecture critique, or feature planning.
 >
-> **Note on naming / legacy IDs:** The project was originally named **Autoreply / CTM** (`cc.ubermensch.ctm`, `ctm-bridge`) and rebranded in the UI and Android manifest to **ReplyX**. Legacy identifiers (`cc.ubermensch.ctm`, `autoreply.db`, `ctm-bridge`, `ctm.ubermensch.cc`) remain in package names, database files, server code, and deployment configs.
+> **Note on naming / legacy IDs:** The project was originally named **Autoreply / CTM** (`cc.ubermensch.ctm`, `ctm-bridge`) and rebranded in the UI and Android manifest to **ReplyX** (Android package `arm.sri.cbe`). Legacy identifiers (`autoreply.db`, `ctm-bridge`, `ctm.ubermensch.cc`) remain in database files, server code, and deployment configs.
 
 ---
 
@@ -20,10 +20,10 @@ ReplyX is an **Android-only missed-call auto-reply application** paired with a *
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ Android App (cc.ubermensch.ctm / "ReplyX", minSdk 26)                   │
+│ Android App (arm.sri.cbe / "ReplyX", minSdk 26)                       │
 │                                                                         │
 │  Flutter UI (Cupertino, Inter font, Dark/Light/System)                  │
-│     ↕ MethodChannel ("cc.ubermensch.ctm/native", JSON strings)          │
+│     ↕ MethodChannel ("arm.sri.cbe/native", JSON strings)              │
 │  Native Kotlin Engine (owns autoreply.db & background lifecycle)        │
 │    ├─ PhoneStateReceiver   : RINGING -> IDLE without OFFHOOK = miss     │
 │    ├─ AlarmScheduler       : Immediate (0s) or exact alarm (RTC_WAKEUP) │
@@ -74,7 +74,7 @@ ReplyX is an **Android-only missed-call auto-reply application** paired with a *
 ## 3. Android App Configuration, Permissions & Build Setup
 
 ### Gradle & SDK Configuration (`app/android/app/build.gradle.kts`, `app/pubspec.yaml`)
-- **Application ID / Namespace**: `cc.ubermensch.ctm`
+- **Application ID / Namespace**: `arm.sri.cbe`
 - **App Name** (`strings.xml`, `AndroidManifest.xml`): `ReplyX`
 - **Version** (`pubspec.yaml`): `1.0.2+3` (`versionCode = 3`, `versionName = 1.0.2`)
 - **SDK**: `minSdk = 26` (Android 8.0 Oreo), `compileSdk` & `targetSdk` = `flutter.compileSdkVersion`, `ndkVersion = flutter.ndkVersion`
@@ -82,7 +82,7 @@ ReplyX is an **Android-only missed-call auto-reply application** paired with a *
 - **Resource Configs**: `resourceConfigurations += listOf("en")`
 - **Signing**: Reads `app/android/key.properties` if present (`release` signingConfig); falls back to `debug` keystore when absent.
 - **Release Optimization**:
-  - `isMinifyEnabled = true`, `isShrinkResources = true` with `proguard-android-optimize.txt` + `app/android/app/proguard-rules.pro` (keeps all 8 manifest-declared `cc.ubermensch.ctm.*` components).
+  - `isMinifyEnabled = true`, `isShrinkResources = true` with `proguard-android-optimize.txt` + `app/android/app/proguard-rules.pro` (keeps all manifest-declared `arm.sri.cbe.*` components).
   - `uses-material-design` is omitted in `pubspec.yaml` (zero Material icons bundled; `CupertinoIcons.ttf` is tree-shaken from 257 KB to ~6.2 KB).
   - Only `assets/brand/icon_256.png` and `Inter_18pt-{Regular,Medium,SemiBold,Bold}.ttf` are bundled.
   - `build.bat` builds `--split-per-abi --split-debug-info=app/build/app/outputs/symbols`:
@@ -198,7 +198,7 @@ ReplyX is an **Android-only missed-call auto-reply application** paired with a *
 
 ---
 
-## 5. Native Kotlin Engine (`app/android/app/src/main/kotlin/cc/ubermensch/ctm/`)
+## 5. Native Kotlin Engine (`app/android/app/src/main/kotlin/arm/sri/cbe/`)
 
 ### 5.1 Local SQLite Database (`Db.kt`: `autoreply.db`, `VERSION = 3`, WAL + FK enabled)
 
@@ -253,7 +253,7 @@ ReplyX is an **Android-only missed-call auto-reply application** paired with a *
 ### 5.3 Transient Call State (`CallState.kt` — `SharedPreferences` `"call_state"`)
 Persists `last_state` (`"IDLE"` | `"RINGING"` | `"OFFHOOK"`), `number` (`String?`), `ring_started` (`Long`), `answered` (`Boolean`), `last_handled_at` (`Long`) across process kills between broadcasts.
 
-### 5.4 MethodChannel API (`cc.ubermensch.ctm/native` in `MainActivity.kt` & `NativeApi.kt`)
+### 5.4 MethodChannel API (`arm.sri.cbe/native` in `MainActivity.kt` & `NativeApi.kt`)
 All `NativeApi` calls return JSON-encoded strings (errors map to `BridgeError.code`, `"sms_failed"`, `"invalid_input"`, `"invalid_state"`, `"native_error"`):
 - **Lifecycle/Routing**: `takeInitialRoute` (returns `String?`), plus native->Flutter pushes `"navigate"` and `"permissionsChanged"`.
 - **Status/Settings**: `getStatus`, `getSettings`, `setSetting` (side effects: starts/stops `WatchdogService` on `master_enabled`; reschedules daily summary on `daily_summary_*`).

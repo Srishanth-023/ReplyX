@@ -17,6 +17,12 @@ class AppColors {
     required this.warning,
     required this.danger,
     required this.fill,
+    required this.glassStart,
+    required this.glassEnd,
+    required this.glassBorder,
+    required this.glassSeparator,
+    required this.glassPressed,
+    required this.glassShadow,
   });
 
   final Color background;
@@ -34,6 +40,12 @@ class AppColors {
   final Color warning;
   final Color danger;
   final Color fill;
+  final Color glassStart;
+  final Color glassEnd;
+  final Color glassBorder;
+  final Color glassSeparator;
+  final Color glassPressed;
+  final Color glassShadow;
 
   static const Color obsidian = Color(0xFF111111);
   static const Color cloud = Color(0xFFF2F2F2);
@@ -54,6 +66,12 @@ class AppColors {
     warning: Color(0xFFFFB020),
     danger: Color(0xFFFF453A),
     fill: Color(0xFF1A1A1A),
+    glassStart: Color(0x24FFFFFF),
+    glassEnd: Color(0x0EFFFFFF),
+    glassBorder: Color(0x2EFFFFFF),
+    glassSeparator: Color(0x22FFFFFF),
+    glassPressed: Color(0x1CFFFFFF),
+    glassShadow: Color(0x00000000),
   );
 
   static const AppColors light = AppColors(
@@ -72,6 +90,12 @@ class AppColors {
     warning: Color(0xFFB86B00),
     danger: Color(0xFFC9251B),
     fill: Color(0xFFE5E7EF),
+    glassStart: Color(0xDDFFFFFF),
+    glassEnd: Color(0xAAFFFFFF),
+    glassBorder: Color(0xD9FFFFFF),
+    glassSeparator: Color(0x1F000000),
+    glassPressed: Color(0x12000000),
+    glassShadow: Color(0x14000000),
   );
 
   static AppColors of(BuildContext context) =>
@@ -193,13 +217,21 @@ CupertinoThemeData appTheme(String preference, Brightness platformBrightness) {
 class When {
   static String time(int epochMs) {
     final d = DateTime.fromMillisecondsSinceEpoch(epochMs);
-    return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    return _format12h(d.hour, d.minute);
   }
 
   static String minuteOfDay(int minutes) {
-    final h = (minutes ~/ 60) % 24;
-    final m = minutes % 60;
-    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+    final total = ((minutes % 1440) + 1440) % 1440;
+    return _format12h(total ~/ 60, total % 60);
+  }
+
+  static String _format12h(int hour24, int minute) {
+    final period = hour24 >= 12 ? 'PM' : 'AM';
+    final h12 = switch (hour24 % 12) {
+      0 => 12,
+      final h => h,
+    };
+    return '$h12:${minute.toString().padLeft(2, '0')} $period';
   }
 
   static const _months = [

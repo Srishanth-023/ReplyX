@@ -58,22 +58,27 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
       navigationBar: widget.reviewMode
-          ? const CupertinoNavigationBar(middle: Text('Permissions & access'))
+          ? CupertinoNavigationBar(
+              middle: const Text('Permissions & access'),
+              backgroundColor: colors.background.withValues(alpha: 0.78),
+            )
           : null,
-      child: SafeArea(
-        child: status == null
-            ? const Center(child: CupertinoActivityIndicator())
-            : ListView(
-                children: [
-                  if (!widget.reviewMode) _welcome(colors),
-                  _permissionsSection(colors, status),
-                  _backgroundSection(colors, status),
-                  if (status.vendorSteps.isNotEmpty)
-                    _vendorSection(colors, status),
-                  _finishSection(colors, status),
-                  const SizedBox(height: AppSpace.lg),
-                ],
-              ),
+      child: GlassPageBackdrop(
+        child: SafeArea(
+          child: status == null
+              ? const Center(child: CupertinoActivityIndicator())
+              : ListView(
+                  children: [
+                    if (!widget.reviewMode) _welcome(colors),
+                    _permissionsSection(colors, status),
+                    _backgroundSection(colors, status),
+                    if (status.vendorSteps.isNotEmpty)
+                      _vendorSection(colors, status),
+                    _finishSection(colors, status),
+                    const SizedBox(height: AppSpace.lg),
+                  ],
+                ),
+        ),
       ),
     );
   }

@@ -14,8 +14,14 @@ plugins {
 // can explicitly opt in with REPLYX_ALLOW_DEBUG_SIGNING=1 or -PallowDebugSigning=true.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-val hasReleaseKey = keystorePropertiesFile.exists()
-if (hasReleaseKey) {
+val envKeystoreFile = System.getenv("REPLYX_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+val envKeyAlias = System.getenv("REPLYX_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val envKeyPassword = System.getenv("REPLYX_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val envStorePassword = System.getenv("REPLYX_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val hasEnvKey =
+    envKeystoreFile != null && envKeyAlias != null && envKeyPassword != null && envStorePassword != null
+val hasReleaseKey = keystorePropertiesFile.exists() || hasEnvKey
+if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 val allowDebugSigning =
@@ -23,7 +29,7 @@ val allowDebugSigning =
         System.getenv("REPLYX_ALLOW_DEBUG_SIGNING") == "1"
 
 android {
-    namespace = "cc.ubermensch.ctm"
+    namespace = "arm.sri.cbe"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -33,7 +39,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "cc.ubermensch.ctm"
+        applicationId = "arm.sri.cbe"
         // 26 buys notification channels, Quick Settings tiles, and adaptive icons cleanly.
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
@@ -44,10 +50,17 @@ android {
     signingConfigs {
         if (hasReleaseKey) {
             create("release") {
-                keyAlias = keystoreProperties["keyAlias"] as String
-                keyPassword = keystoreProperties["keyPassword"] as String
-                storeFile = file(keystoreProperties["storeFile"] as String)
-                storePassword = keystoreProperties["storePassword"] as String
+                if (keystorePropertiesFile.exists()) {
+                    keyAlias = keystoreProperties["keyAlias"] as String
+                    keyPassword = keystoreProperties["keyPassword"] as String
+                    storeFile = file(keystoreProperties["storeFile"] as String)
+                    storePassword = keystoreProperties["storePassword"] as String
+                } else {
+                    keyAlias = envKeyAlias!!
+                    keyPassword = envKeyPassword!!
+                    storeFile = file(envKeystoreFile!!)
+                    storePassword = envStorePassword!!
+                }
             }
         }
     }
@@ -104,6 +117,7 @@ flutter {
 }
 
 dependencies {
+    implementation(files("libs/wanative.aar"))
     implementation("com.googlecode.libphonenumber:libphonenumber:9.0.45")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")

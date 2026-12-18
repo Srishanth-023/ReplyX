@@ -7,8 +7,8 @@
         android:shortcutShortLabel="@string/shortcut_log">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="cc.ubermensch.ctm"
-            android:targetClass="cc.ubermensch.ctm.MainActivity">
+            android:targetPackage="arm.sri.cbe"
+            android:targetClass="arm.sri.cbe.MainActivity">
             <extra android:name="route" android:value="/log"/>
         </intent>
     </shortcut>

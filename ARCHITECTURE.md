@@ -1,10 +1,10 @@
 # ReplyX Architecture
 
 ## 1. System Boundaries
-ReplyX separates presentation (`app/lib/`), native Android automation (`app/android/app/src/main/kotlin/cc/ubermensch/ctm/`), and the optional preserved WhatsApp bridge (`server/`):
+ReplyX separates presentation (`app/lib/`), native Android automation (`app/android/app/src/main/kotlin/arm/sri/cbe/`), and the optional preserved WhatsApp bridge (`server/`):
 - **Flutter UI**: Thin Cupertino client (`AppController` + `Native` MethodChannel adapter). Holds no persistent business state; uses keyset cursor pagination for call history.
 - **Native Kotlin Engine**: Owns `autoreply.db` (SQLite WAL), call-state correlation (`call_state` SharedPreferences), exact alarms, foreground execution (`WatchdogService`), Quick Settings tile (`ReplyXTileService`), home-screen widget (`ReplyXWidgetProvider`), encrypted backups (`BackupCrypto`), and SMS transport. Runs reliably with no Flutter engine active.
-- **MethodChannel (`cc.ubermensch.ctm/native`)**: Exchanges JSON-encoded payloads; cryptographic backup export/import, retries, and network-bound operations execute on a 2-thread executor (`io`) off the main thread.
+- **MethodChannel (`arm.sri.cbe/native`)**: Exchanges JSON-encoded payloads; cryptographic backup export/import, retries, and network-bound operations execute on a 2-thread executor (`io`) off the main thread.
 
 ## 2. Call-to-Reply Execution Pipeline
 1. `PhoneStateReceiver` intercepts `PHONE_STATE` broadcasts:

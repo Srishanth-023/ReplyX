@@ -60,25 +60,30 @@ class _DetailPageState extends State<DetailPage> {
 
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
-      navigationBar: const CupertinoNavigationBar(middle: Text('Call detail')),
-      child: SafeArea(
-        child: _error != null
-            ? EmptyState(
-                icon: CupertinoIcons.exclamationmark_triangle,
-                title: 'Could not load this call',
-                message: '$_error',
-              )
-            : detail == null
-            ? const Center(child: CupertinoActivityIndicator())
-            : ListView(
-                children: [
-                  _headerCard(context, detail),
-                  _outcomeSection(context, detail),
-                  _callbackSection(context, detail),
-                  ..._messageSections(context, detail),
-                  const SizedBox(height: 28),
-                ],
-              ),
+      navigationBar: CupertinoNavigationBar(
+        middle: const Text('Call detail'),
+        backgroundColor: colors.background.withValues(alpha: 0.78),
+      ),
+      child: GlassPageBackdrop(
+        child: SafeArea(
+          child: _error != null
+              ? EmptyState(
+                  icon: CupertinoIcons.exclamationmark_triangle,
+                  title: 'Could not load this call',
+                  message: '$_error',
+                )
+              : detail == null
+              ? const Center(child: CupertinoActivityIndicator())
+              : ListView(
+                  children: [
+                    _headerCard(context, detail),
+                    _outcomeSection(context, detail),
+                    _callbackSection(context, detail),
+                    ..._messageSections(context, detail),
+                    const SizedBox(height: 28),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -117,6 +122,7 @@ class _DetailPageState extends State<DetailPage> {
 
     if (detail.callOutcome != null) {
       final outcomeLabel = switch (detail.callOutcome) {
+        'auto_cut' => 'Auto-declined (6s schedule)',
         'missed' => 'Missed call',
         'rejected' => 'Rejected call',
         _ => 'Unanswered call',

@@ -8,14 +8,9 @@ import 'detail_page.dart';
 
 /// Searchable, filterable, paginated call and reply history grouped by day.
 class LogPage extends StatefulWidget {
-  const LogPage({
-    super.key,
-    this.initialDayFilter,
-    this.initialCallbacksOnly = false,
-  });
+  const LogPage({super.key, this.initialDayFilter});
 
   final int? initialDayFilter;
-  final bool initialCallbacksOnly;
 
   @override
   State<LogPage> createState() => _LogPageState();
@@ -26,7 +21,6 @@ class _LogPageState extends State<LogPage> {
 
   String _filter = 'all';
   int? _dayFilter;
-  bool _callbacksOnly = false;
   final TextEditingController _searchController = TextEditingController();
   List<LogEntry>? _entries;
   bool _hasMore = false;
@@ -37,19 +31,14 @@ class _LogPageState extends State<LogPage> {
   void initState() {
     super.initState();
     _dayFilter = widget.initialDayFilter;
-    _callbacksOnly = widget.initialCallbacksOnly;
-    if (_callbacksOnly) _filter = 'callbacks';
     _load();
   }
 
   @override
   void didUpdateWidget(LogPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialDayFilter != widget.initialDayFilter ||
-        oldWidget.initialCallbacksOnly != widget.initialCallbacksOnly) {
+    if (oldWidget.initialDayFilter != widget.initialDayFilter) {
       _dayFilter = widget.initialDayFilter;
-      _callbacksOnly = widget.initialCallbacksOnly;
-      _filter = _callbacksOnly ? 'callbacks' : 'all';
       _load();
     }
   }
@@ -62,9 +51,7 @@ class _LogPageState extends State<LogPage> {
 
   Future<void> _load() async {
     try {
-      final statusParam = (_filter == 'all' || _filter == 'callbacks')
-          ? null
-          : _filter;
+      final statusParam = _filter == 'all' ? null : _filter;
       final search = _searchController.text.trim();
       final entries = await Native.log(
         limit: _pageSize,
@@ -72,7 +59,6 @@ class _LogPageState extends State<LogPage> {
         dayStart: _dayFilter,
         status: statusParam,
         search: search.isEmpty ? null : search,
-        pendingCallbacksOnly: _filter == 'callbacks',
       );
       if (!mounted) return;
       setState(() {
@@ -90,9 +76,7 @@ class _LogPageState extends State<LogPage> {
     if (_loadingMore || !_hasMore || _entries == null) return;
     setState(() => _loadingMore = true);
     try {
-      final statusParam = (_filter == 'all' || _filter == 'callbacks')
-          ? null
-          : _filter;
+      final statusParam = _filter == 'all' ? null : _filter;
       final search = _searchController.text.trim();
       final last = _entries!.last;
       final next = await Native.log(
@@ -102,7 +86,6 @@ class _LogPageState extends State<LogPage> {
         dayStart: _dayFilter,
         status: statusParam,
         search: search.isEmpty ? null : search,
-        pendingCallbacksOnly: _filter == 'callbacks',
       );
       if (!mounted) return;
       setState(() {
@@ -124,45 +107,79 @@ class _LogPageState extends State<LogPage> {
 
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
-      child: CustomScrollView(
-        slivers: [
-          CupertinoSliverNavigationBar(
-            largeTitle: const Text('Log'),
-            trailing: _entries != null && _entries!.isNotEmpty
-                ? CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    onPressed: _confirmClear,
-                    child: const Text('Clear'),
-                  )
-                : null,
-          ),
-          CupertinoSliverRefreshControl(
-            onRefresh: () => Future.wait([app.refresh(), _load()]),
-          ),
-          if (today != null)
-            SliverToBoxAdapter(child: _todaySection(today, colors)),
-          SliverToBoxAdapter(child: _controls(colors)),
-          ..._body(colors),
-          if (_hasMore)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: PrimaryButton(
-                  label: 'Load more',
-                  busy: _loadingMore,
-                  onPressed: _loadMore,
+      child: GlassPageBackdrop(
+        child: CustomScrollView(
+          slivers: [
+            CupertinoSliverNavigationBar(
+              largeTitle: const Text('Log'),
+              backgroundColor: colors.background.withValues(alpha: 0.78),
+              border: Border(
+                bottom: BorderSide(color: colors.glassSeparator, width: 0.6),
+              ),
+              trailing:
+                  ((today?.missed ?? 0) > 0 || (_entries?.isNotEmpty ?? false))
+                  ? CupertinoButton(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      onPressed: _confirmClear,
+                      child: Text(
+                        'Clear',
+                        style: AppText.body.copyWith(color: colors.danger),
+                      ),
+                    )
+                  : null,
+            ),
+            CupertinoSliverRefreshControl(
+              onRefresh: () => Future.wait([app.refresh(), _load()]),
+            ),
+            if (today != null)
+              SliverToBoxAdapter(child: _todaySection(today, colors)),
+            SliverToBoxAdapter(child: _controls(colors)),
+            ..._body(colors),
+            if (_hasMore)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: PrimaryButton(
+                    label: 'Load more',
+                    busy: _loadingMore,
+                    onPressed: _loadMore,
+                  ),
                 ),
               ),
+            if (_entries != null && _entries!.isNotEmpty)
+              SliverToBoxAdapter(
+                child: InsetSection(
+                  children: [
+                    InsetTile(
+                      title: 'Clear log history',
+                      titleColor: colors.danger,
+                      leading: GlyphBadge(
+                        icon: CupertinoIcons.trash,
+                        color: colors.danger,
+                      ),
+                      onTap: _confirmClear,
+                    ),
+                  ],
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: MediaQuery.paddingOf(context).bottom + 36,
+              ),
             ),
-          const SliverToBoxAdapter(child: SizedBox(height: 28)),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _todaySection(DayCounts today, AppColors colors) => InsetSection(
     header: 'Today',
-    margin: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
+    margin: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
     children: [
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -178,7 +195,7 @@ class _LogPageState extends State<LogPage> {
                 },
               ),
             ),
-            Container(width: 0.8, height: 30, color: colors.separator),
+            Container(width: 0.8, height: 30, color: colors.glassSeparator),
             Expanded(
               child: StatTile(
                 value: today.sent,
@@ -190,7 +207,7 @@ class _LogPageState extends State<LogPage> {
                 },
               ),
             ),
-            Container(width: 0.8, height: 30, color: colors.separator),
+            Container(width: 0.8, height: 30, color: colors.glassSeparator),
             Expanded(
               child: StatTile(
                 value: today.failed,
@@ -208,65 +225,70 @@ class _LogPageState extends State<LogPage> {
     ],
   );
 
-  Widget _controls(AppColors colors) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-    child: Column(
-      children: [
-        CupertinoSearchTextField(
-          controller: _searchController,
-          placeholder: 'Search caller, number, or rule',
-          backgroundColor: colors.fill,
-          style: AppText.subhead.copyWith(color: colors.label),
-          placeholderStyle: AppText.subhead.copyWith(
-            color: colors.tertiaryLabel,
-          ),
-          onChanged: (_) => _load(),
-        ),
-        const SizedBox(height: 10),
-        BrandSegmentedControl<String>(
-          groupValue: _filter,
-          onValueChanged: (value) {
-            if (value == null) return;
-            setState(() => _filter = value);
-            _load();
-          },
-          labels: const {
-            'all': 'All',
-            'sent': 'Sent',
-            'failed': 'Failed',
-            'cancelled': 'Skipped',
-            'callbacks': 'Callbacks',
-          },
-        ),
-        if (_dayFilter != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'Showing ${When.dayLabel(_dayFilter!)}',
-                  style: AppText.footnote.copyWith(
-                    color: colors.secondaryLabel,
-                  ),
-                ),
-                CupertinoButton(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: Size.zero,
-                  onPressed: () {
-                    setState(() => _dayFilter = null);
-                    _load();
-                  },
-                  child: Text(
-                    'Show all',
-                    style: AppText.footnote.copyWith(color: colors.tint),
-                  ),
-                ),
-              ],
+  Widget _controls(AppColors colors) => InsetSection(
+    header: 'Filter',
+    margin: const EdgeInsetsDirectional.fromSTEB(16, 20, 16, 0),
+    children: [
+      Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            CupertinoSearchTextField(
+              controller: _searchController,
+              placeholder: 'Search caller, number, or rule',
+              backgroundColor: colors.fill.withValues(alpha: 0.7),
+              style: AppText.subhead.copyWith(color: colors.label),
+              placeholderStyle: AppText.subhead.copyWith(
+                color: colors.tertiaryLabel,
+              ),
+              onChanged: (_) => _load(),
             ),
-          ),
-      ],
-    ),
+            const SizedBox(height: 10),
+            BrandSegmentedControl<String>(
+              groupValue: _filter,
+              onValueChanged: (value) {
+                if (value == null) return;
+                setState(() => _filter = value);
+                _load();
+              },
+              labels: const {
+                'all': 'All',
+                'sent': 'Sent',
+                'failed': 'Failed',
+                'cancelled': 'Skipped',
+              },
+            ),
+            if (_dayFilter != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'Showing ${When.dayLabel(_dayFilter!)}',
+                      style: AppText.footnote.copyWith(
+                        color: colors.secondaryLabel,
+                      ),
+                    ),
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size.zero,
+                      onPressed: () {
+                        setState(() => _dayFilter = null);
+                        _load();
+                      },
+                      child: Text(
+                        'Show all',
+                        style: AppText.footnote.copyWith(color: colors.tint),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ],
   );
 
   List<Widget> _body(AppColors colors) {
@@ -373,14 +395,14 @@ class _LogPageState extends State<LogPage> {
           'This deletes every recorded call and reply. Your rules and settings are kept.',
         ),
       ),
-      actions: [
+      actionsBuilder: (dialogContext) => [
         CupertinoDialogAction(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: () => Navigator.of(dialogContext).pop(false),
           child: const Text('Cancel'),
         ),
         CupertinoDialogAction(
           isDestructiveAction: true,
-          onPressed: () => Navigator.of(context).pop(true),
+          onPressed: () => Navigator.of(dialogContext).pop(true),
           child: const Text('Clear'),
         ),
       ],

@@ -1,10 +1,77 @@
+import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
 import 'native.dart';
 import 'theme.dart';
 
-/// Rows grouped under an optional heading and separated by hairlines on a 16px horizontal grid.
+/// Ensures a clean pitch-black (dark) or cloud (light) canvas behind glassmorphism cards.
+class GlassPageBackdrop extends StatelessWidget {
+  const GlassPageBackdrop({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return ColoredBox(color: colors.background, child: child);
+  }
+}
+
+/// Frosted glassmorphism container with translucent gradient fill, blur, and crisp border.
+class GlassContainer extends StatelessWidget {
+  const GlassContainer({
+    super.key,
+    required this.child,
+    this.borderRadius = AppRadius.sheet,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final Widget child;
+  final double borderRadius;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final radius = BorderRadius.circular(borderRadius);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: colors.glassShadow,
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [colors.glassStart, colors.glassEnd],
+              ),
+              border: Border.all(color: colors.glassBorder, width: 0.9),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Rows grouped inside a glassmorphism container with an optional heading outside above it.
 class InsetSection extends StatelessWidget {
   const InsetSection({
     super.key,
@@ -35,7 +102,13 @@ class InsetSection extends StatelessWidget {
     for (var i = 0; i < children.length; i++) {
       rows.add(children[i]);
       if (i != children.length - 1) {
-        rows.add(Container(height: 0.8, color: colors.separator));
+        rows.add(
+          Container(
+            height: 0.8,
+            margin: const EdgeInsets.symmetric(horizontal: 14),
+            color: colors.glassSeparator,
+          ),
+        );
       }
     }
 
@@ -46,7 +119,12 @@ class InsetSection extends StatelessWidget {
         children: [
           if (header != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: AppSpace.sm),
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                4,
+                0,
+                4,
+                AppSpace.sm,
+              ),
               child: Semantics(
                 header: true,
                 child: Text(
@@ -57,20 +135,21 @@ class InsetSection extends StatelessWidget {
                 ),
               ),
             ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: colors.separator, width: 0.8),
+          if (rows.isNotEmpty)
+            GlassContainer(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: rows,
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: rows,
-            ),
-          ),
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.only(top: AppSpace.sm),
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                4,
+                AppSpace.sm,
+                4,
+                0,
+              ),
               child: Text(
                 footer!,
                 style: AppText.footnote.copyWith(color: colors.secondaryLabel),
@@ -126,10 +205,10 @@ class _InsetTileState extends State<InsetTile> {
     final content = AnimatedContainer(
       duration: AppMotion.fast,
       curve: AppMotion.curve,
-      color: _pressed ? colors.cardPressed : colors.background.withAlpha(0),
+      color: _pressed ? colors.glassPressed : const Color(0x00000000),
       constraints: const BoxConstraints(minHeight: 48),
       padding: EdgeInsets.symmetric(
-        horizontal: 2,
+        horizontal: 14,
         vertical: widget.dense ? 8 : 11,
       ),
       child: Row(
@@ -779,7 +858,7 @@ Future<T?> showOptionPicker<T>({
   return null;
 }
 
-/// Shared 24-hour time wheel picker. Returns minute of day on Done, or null on cancel.
+/// Shared 12-hour time wheel picker. Returns minute of day on Done, or null on cancel.
 Future<int?> showTimeWheelPicker({
   required BuildContext context,
   required String title,
@@ -850,7 +929,7 @@ Future<int?> showTimeWheelPicker({
             Expanded(
               child: CupertinoDatePicker(
                 mode: CupertinoDatePickerMode.time,
-                use24hFormat: true,
+                use24hFormat: false,
                 initialDateTime: initial,
                 onDateTimeChanged: (dt) => chosen = dt.hour * 60 + dt.minute,
               ),
@@ -864,15 +943,17 @@ Future<int?> showTimeWheelPicker({
   return confirmed == true ? chosen : null;
 }
 
-/// CupertinoAlertDialog wrapper that enforces Inter typography.
+/// CupertinoAlertDialog wrapper that enforces Inter typography and provides the
+/// dialog's own [BuildContext] to [actionsBuilder] so popping never targets a nested navigator.
 Future<T?> showAppDialog<T>({
   required BuildContext context,
   required String title,
   Widget? content,
-  required List<CupertinoDialogAction> actions,
+  required List<CupertinoDialogAction> Function(BuildContext dialogContext)
+  actionsBuilder,
 }) => showCupertinoDialog<T>(
   context: context,
-  builder: (ctx) => CupertinoAlertDialog(
+  builder: (dialogContext) => CupertinoAlertDialog(
     title: Text(title, style: const TextStyle(fontFamily: 'Inter')),
     content: content == null
         ? null
@@ -880,7 +961,7 @@ Future<T?> showAppDialog<T>({
             style: const TextStyle(fontFamily: 'Inter'),
             child: content,
           ),
-    actions: actions
+    actions: actionsBuilder(dialogContext)
         .map(
           (a) => CupertinoDialogAction(
             onPressed: a.onPressed,
@@ -910,10 +991,10 @@ Future<void> showError(
       padding: const EdgeInsets.only(top: AppSpace.sm),
       child: Text(message),
     ),
-    actions: [
+    actionsBuilder: (dialogContext) => [
       CupertinoDialogAction(
         isDefaultAction: true,
-        onPressed: () => Navigator.of(context).pop(),
+        onPressed: () => Navigator.of(dialogContext).pop(),
         child: const Text('OK'),
       ),
     ],

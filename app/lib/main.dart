@@ -304,7 +304,6 @@ class _RootTabsState extends State<_RootTabs> {
   );
 
   int? _logDayFilter;
-  bool _logCallbacksOnly = false;
 
   @override
   void initState() {
@@ -330,7 +329,6 @@ class _RootTabsState extends State<_RootTabs> {
       final day = uri.queryParameters['day'];
       setState(() {
         _logDayFilter = day == null ? null : int.tryParse(day);
-        _logCallbacksOnly = uri.queryParameters['callbacks'] == '1';
       });
       _tabController.index = 1;
 
@@ -348,9 +346,8 @@ class _RootTabsState extends State<_RootTabs> {
     }
   }
 
-  void _openLogTab({bool callbacksOnly = false}) {
+  void _openLogTab() {
     setState(() {
-      _logCallbacksOnly = callbacksOnly;
       _logDayFilter = null;
     });
     _tabController.index = 1;
@@ -377,10 +374,12 @@ class _RootTabsState extends State<_RootTabs> {
       child: CupertinoTabScaffold(
         controller: _tabController,
         tabBar: CupertinoTabBar(
-          backgroundColor: colors.background,
+          backgroundColor: colors.background.withValues(alpha: 0.84),
           activeColor: colors.tint,
           inactiveColor: colors.tertiaryLabel,
-          border: Border(top: BorderSide(color: colors.border, width: 0.8)),
+          border: Border(
+            top: BorderSide(color: colors.glassSeparator, width: 0.8),
+          ),
           items: const [
             BottomNavigationBarItem(
               icon: Icon(CupertinoIcons.house_fill),
@@ -401,12 +400,9 @@ class _RootTabsState extends State<_RootTabs> {
           builder: (context) => switch (index) {
             0 => HomePage(
               onOpenTab: (i) => _tabController.index = i,
-              onOpenCallbacks: () => _openLogTab(callbacksOnly: true),
+              onOpenLog: _openLogTab,
             ),
-            1 => LogPage(
-              initialDayFilter: _logDayFilter,
-              initialCallbacksOnly: _logCallbacksOnly,
-            ),
+            1 => LogPage(initialDayFilter: _logDayFilter),
             _ => const SettingsPage(),
           },
         ),

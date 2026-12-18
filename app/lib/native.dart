@@ -7,9 +7,7 @@ import 'package:flutter/services.dart';
 /// Everything that must survive the app being killed — call detection, alarms, SMS,
 /// notifications, database storage — lives natively.
 class Native {
-  static const MethodChannel _channel = MethodChannel(
-    'cc.ubermensch.ctm/native',
-  );
+  static const MethodChannel _channel = MethodChannel('arm.sri.cbe/native');
 
   static Future<Map<String, dynamic>> _call(
     String method, [
@@ -167,8 +165,13 @@ class Native {
   static Future<List<MessageTemplate>> saveTemplate({
     int? id,
     required String body,
+    int? modeId,
   }) async {
-    final json = await _call('saveTemplate', {'id': id, 'body': body});
+    final json = await _call('saveTemplate', {
+      'id': id,
+      'body': body,
+      'modeId': ?modeId,
+    });
     return (json['templates'] as List)
         .map((e) => MessageTemplate.fromJson(e))
         .toList();
@@ -178,6 +181,96 @@ class Native {
     final json = await _call('deleteTemplate', {'id': id});
     return (json['templates'] as List)
         .map((e) => MessageTemplate.fromJson(e))
+        .toList();
+  }
+
+  // ---- modes --------------------------------------------------------------------
+
+  static Future<ModesPayload> modes() async =>
+      ModesPayload.fromJson(await _call('getModes'));
+
+  static Future<ModesPayload> saveMode({int? id, required String name}) async =>
+      ModesPayload.fromJson(await _call('saveMode', {'id': id, 'name': name}));
+
+  static Future<ModesPayload> deleteMode(int id) async =>
+      ModesPayload.fromJson(await _call('deleteMode', {'id': id}));
+
+  static Future<AppStatus> setActiveMode(int modeId) async =>
+      AppStatus.fromJson(await _call('setActiveMode', {'modeId': modeId}));
+
+  // ---- favorites & contacts -----------------------------------------------------
+
+  static Future<ContactsPayload> contacts({String? search}) async =>
+      ContactsPayload.fromJson(await _call('getContacts', {'search': ?search}));
+
+  static Future<List<FavoritePerson>> favorites() async {
+    final json = await _call('getFavorites');
+    return ((json['favorites'] as List?) ?? const [])
+        .map((e) => FavoritePerson.fromJson(e))
+        .toList();
+  }
+
+  static Future<({int id, List<FavoritePerson> favorites})> saveFavorite({
+    int? id,
+    required String number,
+    String? name,
+  }) async {
+    final json = await _call('saveFavorite', {
+      'id': id,
+      'number': number,
+      'name': ?name,
+    });
+    return (
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      favorites: ((json['favorites'] as List?) ?? const [])
+          .map((e) => FavoritePerson.fromJson(e))
+          .toList(),
+    );
+  }
+
+  static Future<List<FavoritePerson>> deleteFavorite(int id) async {
+    final json = await _call('deleteFavorite', {'id': id});
+    return ((json['favorites'] as List?) ?? const [])
+        .map((e) => FavoritePerson.fromJson(e))
+        .toList();
+  }
+
+  static Future<List<FavoritePerson>> saveFavoriteMessage({
+    int? id,
+    required int favoriteId,
+    required String body,
+    int? modeId,
+    bool isSelected = false,
+  }) async {
+    final json = await _call('saveFavoriteMessage', {
+      'id': id,
+      'favoriteId': favoriteId,
+      'body': body,
+      'modeId': ?modeId,
+      'isSelected': isSelected,
+    });
+    return ((json['favorites'] as List?) ?? const [])
+        .map((e) => FavoritePerson.fromJson(e))
+        .toList();
+  }
+
+  static Future<List<FavoritePerson>> selectFavoriteMessage({
+    required int favoriteId,
+    required int messageId,
+  }) async {
+    final json = await _call('selectFavoriteMessage', {
+      'favoriteId': favoriteId,
+      'messageId': messageId,
+    });
+    return ((json['favorites'] as List?) ?? const [])
+        .map((e) => FavoritePerson.fromJson(e))
+        .toList();
+  }
+
+  static Future<List<FavoritePerson>> deleteFavoriteMessage(int id) async {
+    final json = await _call('deleteFavoriteMessage', {'id': id});
+    return ((json['favorites'] as List?) ?? const [])
+        .map((e) => FavoritePerson.fromJson(e))
         .toList();
   }
 
@@ -340,6 +433,21 @@ class Native {
   static Future<AppStatus> bridgeLogout() async =>
       AppStatus.fromJson(await _call('bridgeLogout'));
 
+  // ---- on-device Linked Devices WhatsApp (whatsmeow) ------------------------
+
+  static Future<Map<String, dynamic>> localWaStatus() => _call('localWaStatus');
+
+  static Future<String?> localWaStartPairing(String phone) async {
+    final json = await _call('localWaStartPairing', {'phone': phone});
+    return json['code'] as String?;
+  }
+
+  static Future<Map<String, dynamic>> localWaReconnect() =>
+      _call('localWaReconnect');
+
+  static Future<AppStatus> localWaLogout() async =>
+      AppStatus.fromJson(await _call('localWaLogout'));
+
   static Future<void> testSend({
     required String channel,
     required String to,
@@ -355,6 +463,7 @@ class AppStatus {
     required this.today,
     required this.health,
     required this.bridgeLinked,
+    this.localWaLinked = false,
     required this.whatsappInstalled,
     required this.accessibilityEnabled,
     required this.setupComplete,
@@ -363,6 +472,11 @@ class AppStatus {
     this.resolvedCountryCode = '1',
     this.legacyCountryWarning = false,
     this.pauseUntil = 0,
+    this.activeModeId = 0,
+    this.activeModeName,
+    this.activeModeTemplate,
+    this.favoritesCount = 0,
+    this.templatesCount = 0,
   });
 
   final String appVersion;
@@ -370,6 +484,7 @@ class AppStatus {
   final DayCounts today;
   final Health health;
   final bool bridgeLinked;
+  final bool localWaLinked;
   final bool whatsappInstalled;
   final bool accessibilityEnabled;
   final bool setupComplete;
@@ -377,12 +492,18 @@ class AppStatus {
   final String resolvedCountryCode;
   final bool legacyCountryWarning;
   final int pauseUntil;
+  final int activeModeId;
+  final String? activeModeName;
+  final String? activeModeTemplate;
+  final int favoritesCount;
+  final int templatesCount;
 
   factory AppStatus.fromJson(Map<String, dynamic> json) => AppStatus(
     settings: (json['settings'] as Map).map((k, v) => MapEntry('$k', '$v')),
-    today: DayCounts.fromJson(json['today'] as Map<String, dynamic>),
-    health: Health.fromJson(json['health'] as Map<String, dynamic>),
+    today: DayCounts.fromJson(Map<String, dynamic>.from(json['today'] as Map)),
+    health: Health.fromJson(Map<String, dynamic>.from(json['health'] as Map)),
     bridgeLinked: json['bridgeLinked'] as bool? ?? false,
+    localWaLinked: json['localWaLinked'] as bool? ?? false,
     whatsappInstalled: json['whatsappInstalled'] as bool? ?? false,
     accessibilityEnabled: json['accessibilityEnabled'] as bool? ?? false,
     setupComplete: json['setupComplete'] as bool? ?? false,
@@ -393,6 +514,11 @@ class AppStatus {
     resolvedCountryCode: json['resolvedCountryCode'] as String? ?? '1',
     legacyCountryWarning: json['legacyCountryWarning'] as bool? ?? false,
     pauseUntil: json['pauseUntil'] as int? ?? 0,
+    activeModeId: (json['activeModeId'] as num?)?.toInt() ?? 0,
+    activeModeName: json['activeModeName'] as String?,
+    activeModeTemplate: json['activeModeTemplate'] as String?,
+    favoritesCount: (json['favoritesCount'] as num?)?.toInt() ?? 0,
+    templatesCount: (json['templatesCount'] as num?)?.toInt() ?? 0,
   );
 
   bool get masterEnabled => settings['master_enabled'] == '1';
@@ -404,7 +530,8 @@ class AppStatus {
   int get delaySeconds =>
       int.tryParse(settings['default_delay_seconds'] ?? '0') ?? 0;
   String get counterResetMode => settings['counter_reset_mode'] ?? 'answered';
-  String get whatsappMode => settings['whatsapp_mode'] ?? 'bridge';
+  String get defaultChannel => settings['default_channel'] ?? 'sms';
+  String get whatsappMode => settings['whatsapp_mode'] ?? 'local';
   bool get quietEnabled => settings['quiet_enabled'] == '1';
   int get quietStart => int.tryParse(settings['quiet_start'] ?? '1380') ?? 1380;
   int get quietEnd => int.tryParse(settings['quiet_end'] ?? '480') ?? 480;
@@ -419,6 +546,7 @@ class AppStatus {
   String get bridgeUrl => settings['bridge_url'] ?? 'https://ctm.ubermensch.cc';
   String get countryCodeSetting => settings['default_country_code'] ?? 'auto';
   String get countryCode => resolvedCountryCode;
+  bool get autoCutOnSchedule => settings['auto_cut_on_schedule'] != '0';
   bool get replyOnRejected => settings['reply_on_rejected'] == '1';
   int get replyExpiryMinutes =>
       int.tryParse(settings['reply_expiry_minutes'] ?? '60') ?? 60;
@@ -426,6 +554,7 @@ class AppStatus {
       settings['rule_priority_mode'] ?? 'timed_first';
   String get availabilityReason =>
       settings['availability_reason'] ?? 'in a meeting';
+  String get fallbackName => settings['fallback_name'] ?? 'there';
   int get callbackEtaMinutes =>
       int.tryParse(settings['callback_eta_minutes'] ?? '15') ?? 15;
   int get maxRepliesPerNumberDay =>
@@ -714,18 +843,146 @@ class MessageTemplate {
     required this.id,
     required this.body,
     required this.createdAt,
+    this.modeId,
+    this.modeName,
   });
 
   final int id;
   final String body;
   final int createdAt;
+  final int? modeId;
+  final String? modeName;
 
   factory MessageTemplate.fromJson(Map<String, dynamic> json) =>
       MessageTemplate(
         id: json['id'] as int,
         body: json['body'] as String? ?? '',
         createdAt: json['createdAt'] as int? ?? 0,
+        modeId: (json['modeId'] as num?)?.toInt(),
+        modeName: json['modeName'] as String?,
       );
+}
+
+class ModeItem {
+  const ModeItem({
+    required this.id,
+    required this.name,
+    this.templateId,
+    this.templateBody,
+  });
+
+  final int id;
+  final String name;
+  final int? templateId;
+  final String? templateBody;
+
+  factory ModeItem.fromJson(Map<String, dynamic> json) => ModeItem(
+    id: (json['id'] as num).toInt(),
+    name: json['name'] as String? ?? '',
+    templateId: (json['templateId'] as num?)?.toInt(),
+    templateBody: json['templateBody'] as String?,
+  );
+}
+
+class ModesPayload {
+  const ModesPayload({required this.activeModeId, required this.modes});
+
+  final int activeModeId;
+  final List<ModeItem> modes;
+
+  factory ModesPayload.fromJson(Map<String, dynamic> json) => ModesPayload(
+    activeModeId: (json['activeModeId'] as num?)?.toInt() ?? 0,
+    modes: ((json['modes'] as List?) ?? const [])
+        .map((e) => ModeItem.fromJson(e))
+        .toList(),
+  );
+}
+
+class PhoneContact {
+  const PhoneContact({
+    required this.name,
+    required this.e164,
+    required this.pretty,
+  });
+
+  final String name;
+  final String e164;
+  final String pretty;
+
+  factory PhoneContact.fromJson(Map<String, dynamic> json) => PhoneContact(
+    name: json['name'] as String? ?? '',
+    e164: json['e164'] as String? ?? '',
+    pretty: json['pretty'] as String? ?? '',
+  );
+}
+
+class ContactsPayload {
+  const ContactsPayload({required this.granted, required this.contacts});
+
+  final bool granted;
+  final List<PhoneContact> contacts;
+
+  factory ContactsPayload.fromJson(Map<String, dynamic> json) =>
+      ContactsPayload(
+        granted: json['granted'] as bool? ?? false,
+        contacts: ((json['contacts'] as List?) ?? const [])
+            .map((e) => PhoneContact.fromJson(e))
+            .toList(),
+      );
+}
+
+class FavoriteMessage {
+  const FavoriteMessage({
+    required this.id,
+    required this.favoriteId,
+    required this.body,
+    this.modeId,
+    this.modeName,
+    this.isSelected = false,
+  });
+
+  final int id;
+  final int favoriteId;
+  final String body;
+  final int? modeId;
+  final String? modeName;
+  final bool isSelected;
+
+  factory FavoriteMessage.fromJson(Map<String, dynamic> json) =>
+      FavoriteMessage(
+        id: (json['id'] as num).toInt(),
+        favoriteId: (json['favoriteId'] as num).toInt(),
+        body: json['body'] as String? ?? '',
+        modeId: (json['modeId'] as num?)?.toInt(),
+        modeName: json['modeName'] as String?,
+        isSelected: json['isSelected'] as bool? ?? false,
+      );
+}
+
+class FavoritePerson {
+  const FavoritePerson({
+    required this.id,
+    required this.e164,
+    required this.pretty,
+    required this.displayName,
+    this.messages = const [],
+  });
+
+  final int id;
+  final String e164;
+  final String pretty;
+  final String displayName;
+  final List<FavoriteMessage> messages;
+
+  factory FavoritePerson.fromJson(Map<String, dynamic> json) => FavoritePerson(
+    id: (json['id'] as num).toInt(),
+    e164: json['e164'] as String? ?? '',
+    pretty: json['pretty'] as String? ?? '',
+    displayName: json['displayName'] as String? ?? '',
+    messages: ((json['messages'] as List?) ?? const [])
+        .map((e) => FavoriteMessage.fromJson(e))
+        .toList(),
+  );
 }
 
 class LogEntry {

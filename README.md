@@ -11,9 +11,9 @@ Built by **Arunaw Rishe M**, **Srishanth PM**, and **Qiyas CC**. Distributed und
 ## Architecture Overview
 
 ```text
-┌─ Android App (cc.ubermensch.ctm / "ReplyX", minSdk 26) ──────────────┐
+┌─ Android App (arm.sri.cbe / "ReplyX", minSdk 26) ──────────────────┐
 │  Flutter UI (Cupertino, Inter font, Dark/Light/System)                │
-│      ↕ MethodChannel ("cc.ubermensch.ctm/native", JSON)               │
+│      ↕ MethodChannel ("arm.sri.cbe/native", JSON)                   │
 │  Kotlin Background Engine (owns autoreply.db v4, runs without UI)     │
 │    · PhoneStateReceiver   RINGING/OFFHOOK/IDLE + CallLog correlation  │
 │    · AlarmScheduler       Exact alarms (SCHEDULE_EXACT_ALARM) + expiry│

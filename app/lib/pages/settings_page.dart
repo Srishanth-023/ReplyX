@@ -8,8 +8,12 @@ import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'configuration_page.dart';
+import 'favorites_page.dart';
+import 'modes_page.dart';
 import 'numbers_page.dart';
 import 'setup_page.dart';
+import 'templates_page.dart';
+import 'whatsapp_link_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -43,25 +47,34 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
-      child: CustomScrollView(
-        slivers: [
-          const CupertinoSliverNavigationBar(largeTitle: Text('Settings')),
-          CupertinoSliverRefreshControl(onRefresh: app.refresh),
-          SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _automationAndRules(app, status, colors),
-                _schedulesAndMessages(app, status),
-                _callsAndFiltering(app, status, colors),
-                _safeguardsAndPrivacy(app, status),
-                _backupAndDiagnostics(colors),
-                _systemAndAppearance(app, status, colors),
-                const SizedBox(height: AppSpace.lg),
-              ],
+      child: GlassPageBackdrop(
+        child: CustomScrollView(
+          slivers: [
+            CupertinoSliverNavigationBar(
+              largeTitle: const Text('Settings'),
+              backgroundColor: colors.background.withValues(alpha: 0.78),
+              border: Border(
+                bottom: BorderSide(color: colors.glassSeparator, width: 0.6),
+              ),
             ),
-          ),
-        ],
+            CupertinoSliverRefreshControl(onRefresh: app.refresh),
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _automationAndRules(app, status, colors),
+                  _messagesAndChannels(app, status),
+                  _quietHoursAndSummary(app, status),
+                  _callsAndFiltering(app, status, colors),
+                  _safeguardsAndPrivacy(app, status),
+                  _backupAndDiagnostics(colors),
+                  _systemAndAppearance(app, status, colors),
+                  SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -91,6 +104,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       InsetTile(
         title: 'Wait before replying',
+        leading: const GlyphBadge(icon: CupertinoIcons.clock),
         value: When.duration(status.delaySeconds),
         showChevron: true,
         onTap: () => _pickAndSave<int>(
@@ -110,6 +124,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       InsetTile(
         title: 'Ignore repeats within',
+        leading: const GlyphBadge(icon: CupertinoIcons.repeat),
         value: status.dedupeMinutes == 0
             ? 'Off'
             : '${status.dedupeMinutes} min',
@@ -130,6 +145,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       InsetTile(
         title: 'Count attempts since',
+        leading: const GlyphBadge(icon: CupertinoIcons.arrow_counterclockwise),
         value: switch (status.counterResetMode) {
           '6h' => '6 hours',
           '12h' => '12 hours',
@@ -156,6 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       InsetTile(
         title: 'Rule priority',
+        leading: const GlyphBadge(icon: CupertinoIcons.list_number),
         value: status.rulePriorityMode == 'manual_order'
             ? 'Manual order'
             : 'Timed rules first',
@@ -169,8 +186,19 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
       InsetTile(
+        title: 'Auto-cut scheduled calls',
+        subtitle:
+            'Ends ringing calls after 6s during a schedule and sends reply',
+        leading: const GlyphBadge(icon: CupertinoIcons.phone_down),
+        trailing: BrandSwitch(
+          value: status.autoCutOnSchedule,
+          onChanged: (v) => app.set('auto_cut_on_schedule', v ? '1' : '0'),
+        ),
+      ),
+      InsetTile(
         title: 'Reply to rejected calls',
         subtitle: 'Declined calls stay silent when off',
+        leading: const GlyphBadge(icon: CupertinoIcons.phone_badge_plus),
         trailing: BrandSwitch(
           value: status.replyOnRejected,
           onChanged: (v) => app.set('reply_on_rejected', v ? '1' : '0'),
@@ -178,6 +206,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       InsetTile(
         title: 'Expire pending replies after',
+        leading: const GlyphBadge(icon: CupertinoIcons.hourglass),
         value: status.replyExpiryMinutes == 0
             ? 'Never'
             : '${status.replyExpiryMinutes} min',
@@ -199,17 +228,122 @@ class _SettingsPageState extends State<SettingsPage> {
     ],
   );
 
-  Widget _schedulesAndMessages(
+  Widget _messagesAndChannels(AppController app, AppStatus status) =>
+      InsetSection(
+        header: 'Messages & Channels',
+        children: [
+          InsetTile(
+            title: 'Reply modes',
+            subtitle: 'Create modes and switch active reply profile',
+            leading: const GlyphBadge(icon: CupertinoIcons.sparkles),
+            value: status.activeModeName ?? 'Off',
+            showChevron: true,
+            onTap: () => Navigator.of(
+              context,
+            ).push(CupertinoPageRoute<void>(builder: (_) => const ModesPage())),
+          ),
+          InsetTile(
+            title: 'Templates',
+            subtitle: 'Manage reusable templates and mode mappings',
+            leading: const GlyphBadge(icon: CupertinoIcons.doc_text_fill),
+            value: '${status.templatesCount}',
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(builder: (_) => const TemplatesPage()),
+            ),
+          ),
+          InsetTile(
+            title: 'Favorite contacts',
+            subtitle: 'Per-person custom messages and mode replies',
+            leading: const GlyphBadge(icon: CupertinoIcons.heart_fill),
+            value: '${status.favoritesCount}',
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(builder: (_) => const FavoritesPage()),
+            ),
+          ),
+          InsetTile(
+            title: 'WhatsApp delivery',
+            subtitle: switch (status.whatsappMode) {
+              'local' =>
+                status.localWaLinked
+                    ? 'On-device background link active (works when locked)'
+                    : 'Tap to pair on this phone for silent background sending',
+              'bridge' =>
+                status.bridgeLinked
+                    ? 'Server bridge active (works when locked)'
+                    : 'Tap to pair with bridge server',
+              _ =>
+                status.whatsappInstalled
+                    ? (status.accessibilityEnabled
+                          ? 'On-screen tap ready (needs phone unlocked)'
+                          : 'Tap to configure On-device link or Accessibility')
+                    : 'WhatsApp is not installed',
+            },
+            leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_2),
+            value: switch (status.whatsappMode) {
+              'local' => status.localWaLinked ? 'Linked' : 'Pair',
+              'bridge' => status.bridgeLinked ? 'Linked' : 'Pair',
+              _ => status.accessibilityEnabled ? 'Ready' : 'Setup',
+            },
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(
+                builder: (_) => const WhatsAppLinkPage(),
+              ),
+            ),
+          ),
+          InsetTile(
+            title: 'Availability reason',
+            subtitle: 'Substituted for {reason} placeholder',
+            leading: const GlyphBadge(icon: CupertinoIcons.text_quote),
+            value: status.availabilityReason,
+            showChevron: true,
+            onTap: () => _editReason(app, status.availabilityReason),
+          ),
+          InsetTile(
+            title: 'Default {name} value',
+            subtitle: 'Used for {name} when caller is not in Contacts',
+            leading: const GlyphBadge(icon: CupertinoIcons.person_fill),
+            value: status.fallbackName,
+            showChevron: true,
+            onTap: () => _editFallbackName(app, status.fallbackName),
+          ),
+          InsetTile(
+            title: 'Callback estimate',
+            subtitle: 'Substituted for {callback_time} placeholder',
+            leading: const GlyphBadge(icon: CupertinoIcons.timer),
+            value: '${status.callbackEtaMinutes} min',
+            showChevron: true,
+            onTap: () => _pickAndSave<int>(
+              title: 'Callback estimate',
+              options: const [5, 10, 15, 30, 60],
+              labels: const [
+                '5 minutes',
+                '10 minutes',
+                '15 minutes',
+                '30 minutes',
+                '1 hour',
+              ],
+              current: status.callbackEtaMinutes,
+              onPicked: (v) => app.set('callback_eta_minutes', '$v'),
+            ),
+          ),
+        ],
+      );
+
+  Widget _quietHoursAndSummary(
     AppController app,
     AppStatus status,
   ) => InsetSection(
-    header: 'Schedules & Messages',
+    header: 'Quiet Hours & Summary',
     footer: status.quietEnabled
         ? 'Regular replies stay silent between ${When.minuteOfDay(status.quietStart)} and ${When.minuteOfDay(status.quietEnd)}.'
         : null,
     children: [
       InsetTile(
         title: 'Stay silent overnight',
+        leading: const GlyphBadge(icon: CupertinoIcons.moon),
         trailing: BrandSwitch(
           value: status.quietEnabled,
           onChanged: (v) => app.set('quiet_enabled', v ? '1' : '0'),
@@ -244,36 +378,11 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
       InsetTile(
-        title: 'Availability reason',
-        subtitle: 'Substituted for {reason} placeholder',
-        value: status.availabilityReason,
-        showChevron: true,
-        onTap: () => _editReason(app, status.availabilityReason),
-      ),
-      InsetTile(
-        title: 'Callback estimate',
-        subtitle: 'Substituted for {callback_time} placeholder',
-        value: '${status.callbackEtaMinutes} min',
-        showChevron: true,
-        onTap: () => _pickAndSave<int>(
-          title: 'Callback estimate',
-          options: const [5, 10, 15, 30, 60],
-          labels: const [
-            '5 minutes',
-            '10 minutes',
-            '15 minutes',
-            '30 minutes',
-            '1 hour',
-          ],
-          current: status.callbackEtaMinutes,
-          onPicked: (v) => app.set('callback_eta_minutes', '$v'),
-        ),
-      ),
-      InsetTile(
         title: 'Daily activity summary',
         subtitle: status.dailySummaryEnabled
             ? 'Sent only on days with missed calls'
             : null,
+        leading: const GlyphBadge(icon: CupertinoIcons.chart_bar),
         trailing: BrandSwitch(
           value: status.dailySummaryEnabled,
           onChanged: (v) => app.set('daily_summary_enabled', v ? '1' : '0'),
@@ -328,6 +437,7 @@ class _SettingsPageState extends State<SettingsPage> {
       children: [
         InsetTile(
           title: 'Default country code',
+          leading: const GlyphBadge(icon: CupertinoIcons.globe),
           value: countryValue,
           showChevron: true,
           onTap: () => _pickCountry(app, status.countryCodeSetting),
@@ -335,6 +445,9 @@ class _SettingsPageState extends State<SettingsPage> {
         if (_sims.length > 1)
           InsetTile(
             title: 'Send SMS from',
+            leading: const GlyphBadge(
+              icon: CupertinoIcons.antenna_radiowaves_left_right,
+            ),
             value: currentSimLabel,
             showChevron: true,
             onTap: () => _pickAndSave<int>(
@@ -351,6 +464,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         InsetTile(
           title: 'Number filter list',
+          leading: const GlyphBadge(icon: CupertinoIcons.person_2),
           value: listLabel,
           showChevron: true,
           onTap: () => Navigator.of(
@@ -370,6 +484,9 @@ class _SettingsPageState extends State<SettingsPage> {
     children: [
       InsetTile(
         title: 'Max replies / caller / day',
+        leading: const GlyphBadge(
+          icon: CupertinoIcons.person_crop_circle_badge_checkmark,
+        ),
         value: status.maxRepliesPerNumberDay == 0
             ? 'Unlimited'
             : '${status.maxRepliesPerNumberDay}',
@@ -384,6 +501,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       InsetTile(
         title: 'Max total SMS / day',
+        leading: const GlyphBadge(icon: CupertinoIcons.shield_lefthalf_fill),
         value: status.maxSmsPerDay == 0
             ? 'Unlimited'
             : '${status.maxSmsPerDay}',
@@ -399,6 +517,7 @@ class _SettingsPageState extends State<SettingsPage> {
       InsetTile(
         title: 'Auto-retry no-service SMS',
         subtitle: 'Retries up to 2 times when cellular signal returns',
+        leading: const GlyphBadge(icon: CupertinoIcons.arrow_clockwise),
         trailing: BrandSwitch(
           value: status.autoRetrySms,
           onChanged: (v) => app.set('auto_retry_sms', v ? '1' : '0'),
@@ -406,6 +525,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       InsetTile(
         title: 'Hide details on lock screen',
+        leading: const GlyphBadge(icon: CupertinoIcons.lock_shield),
         trailing: BrandSwitch(
           value: status.notificationPrivacy == 'hide_details',
           onChanged: (v) =>
@@ -414,6 +534,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       InsetTile(
         title: 'Keep call history',
+        leading: const GlyphBadge(icon: CupertinoIcons.tray_full),
         value: status.historyRetentionDays == 0
             ? 'Forever'
             : '${status.historyRetentionDays} days',
@@ -436,17 +557,24 @@ class _SettingsPageState extends State<SettingsPage> {
     children: [
       InsetTile(
         title: 'Export configuration backup',
+        leading: const GlyphBadge(icon: CupertinoIcons.square_arrow_up),
         showChevron: true,
         onTap: _exportConfig,
       ),
       InsetTile(
         title: 'Restore configuration backup',
+        leading: const GlyphBadge(icon: CupertinoIcons.square_arrow_down),
         showChevron: true,
         onTap: () => _importConfig(AppScope.of(context)),
       ),
-      InsetTile(title: 'Copy redacted diagnostics', onTap: _exportDiagnostics),
       InsetTile(
-        title: 'Send a test SMS',
+        title: 'Copy redacted diagnostics',
+        leading: const GlyphBadge(icon: CupertinoIcons.doc_text_search),
+        onTap: _exportDiagnostics,
+      ),
+      InsetTile(
+        title: 'Send a test message',
+        leading: const GlyphBadge(icon: CupertinoIcons.paperplane),
         showChevron: true,
         onTap: _showTestSheet,
       ),
@@ -460,8 +588,25 @@ class _SettingsPageState extends State<SettingsPage> {
   ) => Column(
     children: [
       InsetSection(
-        header: 'System & Appearance',
+        header: 'Appearance & System',
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.page,
+              12,
+              AppSpace.page,
+              12,
+            ),
+            child: BrandSegmentedControl<String>(
+              groupValue: status.theme,
+              onValueChanged: (v) => v == null ? null : app.set('theme', v),
+              labels: const {
+                'dark': 'Dark',
+                'light': 'Light',
+                'system': 'System',
+              },
+            ),
+          ),
           InsetTile(
             title: 'Permissions & background access',
             subtitle: status.health.looksHealthy
@@ -479,23 +624,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 builder: (_) =>
                     SetupPage(reviewMode: true, onFinished: () async {}),
               ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.page,
-              12,
-              AppSpace.page,
-              12,
-            ),
-            child: BrandSegmentedControl<String>(
-              groupValue: status.theme,
-              onValueChanged: (v) => v == null ? null : app.set('theme', v),
-              labels: const {
-                'dark': 'Dark',
-                'light': 'Light',
-                'system': 'System',
-              },
             ),
           ),
           InsetTile(
@@ -570,116 +698,40 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _editReason(AppController app, String current) async {
-    final controller = TextEditingController(text: current);
-    final saved = await showAppDialog<bool>(
+    final saved = await showCupertinoDialog<String>(
       context: context,
-      title: 'Availability reason',
-      content: Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: CupertinoTextField(
-          controller: controller,
-          placeholder: 'e.g. in a meeting',
-          autofocus: true,
-          style: const TextStyle(fontFamily: 'Inter'),
-        ),
+      builder: (_) => _SingleInputDialog(
+        title: 'Availability reason',
+        initialText: current,
+        placeholder: 'e.g. in a meeting',
+        confirmLabel: 'Save',
       ),
-      actions: [
-        CupertinoDialogAction(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        CupertinoDialogAction(
-          isDefaultAction: true,
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Save'),
-        ),
-      ],
     );
-    if (saved == true && controller.text.trim().isNotEmpty) {
-      await app.set('availability_reason', controller.text.trim());
+    if (saved != null && saved.trim().isNotEmpty) {
+      await app.set('availability_reason', saved.trim());
     }
-    controller.dispose();
+  }
+
+  Future<void> _editFallbackName(AppController app, String current) async {
+    final saved = await showCupertinoDialog<String>(
+      context: context,
+      builder: (_) => _SingleInputDialog(
+        title: 'Default {name} value',
+        initialText: current,
+        placeholder: 'e.g. there, friend, Sir/Madam',
+        confirmLabel: 'Save',
+      ),
+    );
+    if (saved != null && saved.trim().isNotEmpty) {
+      await app.set('fallback_name', saved.trim());
+    }
   }
 
   Future<void> _exportConfig() async {
-    final pass1 = TextEditingController();
-    final pass2 = TextEditingController();
-    final errorNotifier = ValueNotifier<String?>(null);
-    final passphrase = await showAppDialog<String>(
+    final passphrase = await showCupertinoDialog<String>(
       context: context,
-      title: 'Encrypt backup',
-      content: Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Choose a passphrase (at least 6 characters). AES-256-GCM protects exported rules, numbers, and settings.',
-              style: TextStyle(fontFamily: 'Inter', fontSize: 13),
-            ),
-            const SizedBox(height: 10),
-            CupertinoTextField(
-              controller: pass1,
-              placeholder: 'Passphrase (min 6 chars)',
-              obscureText: true,
-              onChanged: (_) => errorNotifier.value = null,
-              style: const TextStyle(fontFamily: 'Inter'),
-            ),
-            const SizedBox(height: 8),
-            CupertinoTextField(
-              controller: pass2,
-              placeholder: 'Confirm passphrase',
-              obscureText: true,
-              onChanged: (_) => errorNotifier.value = null,
-              style: const TextStyle(fontFamily: 'Inter'),
-            ),
-            ValueListenableBuilder<String?>(
-              valueListenable: errorNotifier,
-              builder: (ctx, err, _) {
-                if (err == null) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    err,
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 12,
-                      color: AppColors.of(ctx).danger,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        CupertinoDialogAction(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        CupertinoDialogAction(
-          isDefaultAction: true,
-          onPressed: () {
-            final a = pass1.text;
-            final b = pass2.text;
-            if (a.trim().length < 6) {
-              errorNotifier.value = 'Passphrase must be at least 6 characters.';
-              return;
-            }
-            if (a != b) {
-              errorNotifier.value = 'Passphrases do not match.';
-              return;
-            }
-            Navigator.of(context).pop(a);
-          },
-          child: const Text('Encrypt & copy'),
-        ),
-      ],
+      builder: (_) => const _EncryptBackupDialog(),
     );
-    errorNotifier.dispose();
-    pass1.dispose();
-    pass2.dispose();
     if (passphrase == null) return;
 
     try {
@@ -695,10 +747,10 @@ class _SettingsPageState extends State<SettingsPage> {
               'Your AES-256-GCM encrypted backup envelope was copied to clipboard.',
             ),
           ),
-          actions: [
+          actionsBuilder: (dialogContext) => [
             CupertinoDialogAction(
               isDefaultAction: true,
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('OK'),
             ),
           ],
@@ -710,32 +762,17 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _importConfig(AppController app) async {
-    final payloadController = TextEditingController();
-    final raw = await showAppDialog<String>(
+    final raw = await showCupertinoDialog<String>(
       context: context,
-      title: 'Restore backup',
-      content: Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: CupertinoTextField(
-          controller: payloadController,
-          placeholder: 'Paste ReplyX JSON backup',
-          maxLines: 4,
-          style: const TextStyle(fontFamily: 'Inter'),
-        ),
+      builder: (_) => const _SingleInputDialog(
+        title: 'Restore backup',
+        initialText: '',
+        placeholder: 'Paste ReplyX JSON backup',
+        confirmLabel: 'Continue',
+        maxLines: 4,
+        destructive: true,
       ),
-      actions: [
-        CupertinoDialogAction(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        CupertinoDialogAction(
-          isDestructiveAction: true,
-          onPressed: () => Navigator.of(context).pop(payloadController.text),
-          child: const Text('Continue'),
-        ),
-      ],
     );
-    payloadController.dispose();
     if (!mounted || raw == null || raw.trim().isEmpty) return;
 
     final trimmed = raw.trim();
@@ -753,33 +790,16 @@ class _SettingsPageState extends State<SettingsPage> {
 
     if (isEncrypted) {
       if (!mounted) return;
-      final passController = TextEditingController();
-      passphrase = await showAppDialog<String>(
+      passphrase = await showCupertinoDialog<String>(
         context: context,
-        title: 'Enter backup passphrase',
-        content: Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: CupertinoTextField(
-            controller: passController,
-            placeholder: 'Passphrase',
-            obscureText: true,
-            autofocus: true,
-            style: const TextStyle(fontFamily: 'Inter'),
-          ),
+        builder: (_) => const _SingleInputDialog(
+          title: 'Enter backup passphrase',
+          initialText: '',
+          placeholder: 'Passphrase',
+          confirmLabel: 'Decrypt & restore',
+          obscureText: true,
         ),
-        actions: [
-          CupertinoDialogAction(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.of(context).pop(passController.text),
-            child: const Text('Decrypt & restore'),
-          ),
-        ],
       );
-      passController.dispose();
       if (passphrase == null || passphrase.isEmpty) return;
     } else {
       if (!mounted) return;
@@ -792,14 +812,14 @@ class _SettingsPageState extends State<SettingsPage> {
             'This backup is not encrypted (legacy v1 format). Restore it anyway?',
           ),
         ),
-        actions: [
+        actionsBuilder: (dialogContext) => [
           CupertinoDialogAction(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Cancel'),
           ),
           CupertinoDialogAction(
             isDestructiveAction: true,
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('Restore unencrypted'),
           ),
         ],
@@ -834,10 +854,10 @@ class _SettingsPageState extends State<SettingsPage> {
             padding: EdgeInsets.only(top: 8),
             child: Text('Redacted diagnostics snapshot copied to clipboard.'),
           ),
-          actions: [
+          actionsBuilder: (dialogContext) => [
             CupertinoDialogAction(
               isDefaultAction: true,
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('OK'),
             ),
           ],
@@ -849,139 +869,335 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _showTestSheet() async {
-    final numberController = TextEditingController();
-    final textController = TextEditingController(text: 'ReplyX test SMS.');
-    var sending = false;
-
-    await showCupertinoModalPopup<void>(
+    final sentChannel = await showCupertinoModalPopup<String>(
       context: context,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) {
-          final colors = AppColors.of(sheetContext);
-          return FormSheet(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.page,
-              14,
-              AppSpace.page,
-              16,
+      builder: (_) => const _TestMessageSheet(),
+    );
+    if (sentChannel != null && mounted) {
+      final isBridge = AppScope.of(context).status?.whatsappMode == 'bridge';
+      await showAppDialog<void>(
+        context: context,
+        title: sentChannel == 'whatsapp'
+            ? (isBridge ? 'Test WhatsApp sent' : 'WhatsApp test launched')
+            : 'Test SMS submitted',
+        content: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            sentChannel == 'whatsapp'
+                ? (isBridge
+                      ? 'Sent silently via your linked WhatsApp session.'
+                      : 'Opened WhatsApp on this phone to send the message.')
+                : 'SMS handed to your carrier. Delivery confirmation depends on your mobile network.',
+          ),
+        ),
+        actionsBuilder: (dialogContext) => [
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      );
+    }
+  }
+}
+
+class _SingleInputDialog extends StatefulWidget {
+  const _SingleInputDialog({
+    required this.title,
+    required this.initialText,
+    required this.placeholder,
+    required this.confirmLabel,
+    this.maxLines = 1,
+    this.obscureText = false,
+    this.destructive = false,
+  });
+
+  final String title;
+  final String initialText;
+  final String placeholder;
+  final String confirmLabel;
+  final int maxLines;
+  final bool obscureText;
+  final bool destructive;
+
+  @override
+  State<_SingleInputDialog> createState() => _SingleInputDialogState();
+}
+
+class _SingleInputDialogState extends State<_SingleInputDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CupertinoAlertDialog(
+      title: Text(widget.title, style: const TextStyle(fontFamily: 'Inter')),
+      content: Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: CupertinoTextField(
+          controller: _controller,
+          placeholder: widget.placeholder,
+          maxLines: widget.obscureText ? 1 : widget.maxLines,
+          obscureText: widget.obscureText,
+          autofocus: true,
+          style: const TextStyle(fontFamily: 'Inter'),
+        ),
+      ),
+      actions: [
+        CupertinoDialogAction(
+          textStyle: const TextStyle(fontFamily: 'Inter'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        CupertinoDialogAction(
+          isDefaultAction: !widget.destructive,
+          isDestructiveAction: widget.destructive,
+          textStyle: const TextStyle(fontFamily: 'Inter'),
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _EncryptBackupDialog extends StatefulWidget {
+  const _EncryptBackupDialog();
+
+  @override
+  State<_EncryptBackupDialog> createState() => _EncryptBackupDialogState();
+}
+
+class _EncryptBackupDialogState extends State<_EncryptBackupDialog> {
+  final TextEditingController _pass1 = TextEditingController();
+  final TextEditingController _pass2 = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _pass1.dispose();
+    _pass2.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return CupertinoAlertDialog(
+      title: const Text(
+        'Encrypt backup',
+        style: TextStyle(fontFamily: 'Inter'),
+      ),
+      content: Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Choose a passphrase (at least 6 characters). AES-256-GCM protects exported rules, numbers, and settings.',
+              style: TextStyle(fontFamily: 'Inter', fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            CupertinoTextField(
+              controller: _pass1,
+              placeholder: 'Passphrase (min 6 chars)',
+              obscureText: true,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              style: const TextStyle(fontFamily: 'Inter'),
+            ),
+            const SizedBox(height: 8),
+            CupertinoTextField(
+              controller: _pass2,
+              placeholder: 'Confirm passphrase',
+              obscureText: true,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              style: const TextStyle(fontFamily: 'Inter'),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _error!,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12,
+                    color: colors.danger,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        CupertinoDialogAction(
+          textStyle: const TextStyle(fontFamily: 'Inter'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        CupertinoDialogAction(
+          isDefaultAction: true,
+          textStyle: const TextStyle(fontFamily: 'Inter'),
+          onPressed: () {
+            final a = _pass1.text;
+            final b = _pass2.text;
+            if (a.trim().length < 6) {
+              setState(
+                () => _error = 'Passphrase must be at least 6 characters.',
+              );
+              return;
+            }
+            if (a != b) {
+              setState(() => _error = 'Passphrases do not match.');
+              return;
+            }
+            Navigator.of(context).pop(a);
+          },
+          child: const Text('Encrypt & copy'),
+        ),
+      ],
+    );
+  }
+}
+
+class _TestMessageSheet extends StatefulWidget {
+  const _TestMessageSheet();
+
+  @override
+  State<_TestMessageSheet> createState() => _TestMessageSheetState();
+}
+
+class _TestMessageSheetState extends State<_TestMessageSheet> {
+  final TextEditingController _numberController = TextEditingController();
+  final TextEditingController _textController = TextEditingController(
+    text: 'ReplyX test message.',
+  );
+  String _channel = 'sms';
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _numberController.dispose();
+    _textController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    setState(() => _sending = true);
+    try {
+      await Native.testSend(
+        channel: _channel,
+        to: _numberController.text,
+        text: _textController.text,
+      );
+      if (mounted) Navigator.of(context).pop(_channel);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _sending = false);
+        await showError(context, e, title: 'Could not send');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return FormSheet(
+      padding: const EdgeInsets.fromLTRB(AppSpace.page, 14, AppSpace.page, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Send a test message',
+                style: AppText.headline.copyWith(color: colors.label),
+              ),
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(48, 32),
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(
+                  'Cancel',
+                  style: AppText.subhead.copyWith(color: colors.secondaryLabel),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          BrandSegmentedControl<String>(
+            groupValue: _channel,
+            onValueChanged: (value) {
+              if (value != null) setState(() => _channel = value);
+            },
+            labels: const {'sms': 'SMS', 'whatsapp': 'WhatsApp'},
+          ),
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              border: Border.all(color: colors.border, width: 0.8),
             ),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Send a test SMS',
-                      style: AppText.headline.copyWith(color: colors.label),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: CupertinoTextField.borderless(
+                    controller: _numberController,
+                    placeholder: 'Recipient phone number',
+                    placeholderStyle: AppText.body.copyWith(
+                      color: colors.tertiaryLabel,
                     ),
-                    CupertinoButton(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(48, 32),
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                      child: Text(
-                        'Cancel',
-                        style: AppText.subhead.copyWith(
-                          color: colors.secondaryLabel,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  decoration: BoxDecoration(
-                    color: colors.card,
-                    borderRadius: BorderRadius.circular(AppRadius.card),
-                    border: Border.all(color: colors.border, width: 0.8),
-                  ),
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: CupertinoTextField.borderless(
-                          controller: numberController,
-                          placeholder: 'Recipient phone number',
-                          placeholderStyle: AppText.body.copyWith(
-                            color: colors.tertiaryLabel,
-                          ),
-                          style: AppText.body.copyWith(color: colors.label),
-                          keyboardType: TextInputType.phone,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                      Container(height: 0.8, color: colors.separator),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: CupertinoTextField.borderless(
-                          controller: textController,
-                          placeholder: 'Message',
-                          placeholderStyle: AppText.body.copyWith(
-                            color: colors.tertiaryLabel,
-                          ),
-                          style: AppText.body.copyWith(color: colors.label),
-                          maxLines: 3,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                    ],
+                    style: AppText.body.copyWith(color: colors.label),
+                    keyboardType: TextInputType.phone,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                 ),
-                const SizedBox(height: 14),
-                PrimaryButton(
-                  label: 'Send test SMS',
-                  busy: sending,
-                  onPressed: () async {
-                    setSheetState(() => sending = true);
-                    try {
-                      await Native.testSend(
-                        channel: 'sms',
-                        to: numberController.text,
-                        text: textController.text,
-                      );
-                      if (sheetContext.mounted) {
-                        Navigator.of(sheetContext).pop();
-                      }
-                      if (mounted) {
-                        await showAppDialog<void>(
-                          context: context,
-                          title: 'Test SMS submitted',
-                          content: const Padding(
-                            padding: EdgeInsets.only(top: 8),
-                            child: Text(
-                              'SMS handed to your carrier. Delivery confirmation depends on your mobile network.',
-                            ),
-                          ),
-                          actions: [
-                            CupertinoDialogAction(
-                              isDefaultAction: true,
-                              onPressed: () => Navigator.of(context).pop(),
-                              child: const Text('OK'),
-                            ),
-                          ],
-                        );
-                      }
-                    } catch (e) {
-                      setSheetState(() => sending = false);
-                      if (sheetContext.mounted) {
-                        await showError(
-                          sheetContext,
-                          e,
-                          title: 'Could not send',
-                        );
-                      }
-                    }
-                  },
+                Container(height: 0.8, color: colors.separator),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: CupertinoTextField.borderless(
+                    controller: _textController,
+                    placeholder: 'Message',
+                    placeholderStyle: AppText.body.copyWith(
+                      color: colors.tertiaryLabel,
+                    ),
+                    style: AppText.body.copyWith(color: colors.label),
+                    maxLines: 3,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
                 ),
               ],
             ),
-          );
-        },
+          ),
+          const SizedBox(height: 14),
+          PrimaryButton(
+            label: _channel == 'whatsapp'
+                ? 'Send test WhatsApp'
+                : 'Send test SMS',
+            busy: _sending,
+            onPressed: _send,
+          ),
+        ],
       ),
     );
-
-    numberController.dispose();
-    textController.dispose();
   }
 }
