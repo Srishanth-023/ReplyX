@@ -10,6 +10,7 @@ class MainActivity : FlutterActivity() {
 
     private var channel: MethodChannel? = null
     private var api: NativeApi? = null
+    private var tutorialChannel: TutorialChannel? = null
     private var pendingRoute: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,6 +50,10 @@ class MainActivity : FlutterActivity() {
                 else -> nativeApi.handle(call, result)
             }
         }
+
+        val tutorial = TutorialChannel(applicationContext)
+        tutorial.register(flutterEngine.dartExecutor.binaryMessenger)
+        tutorialChannel = tutorial
     }
 
     override fun onRequestPermissionsResult(
@@ -62,6 +67,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        tutorialChannel?.unregister()
+        tutorialChannel = null
         channel?.setMethodCallHandler(null)
         channel = null
         api?.shutdown()
