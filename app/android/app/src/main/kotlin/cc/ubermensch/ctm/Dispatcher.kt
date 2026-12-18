@@ -2,6 +2,8 @@ package cc.ubermensch.ctm
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.Settings as AndroidSettings
 import java.util.Calendar
 import java.util.UUID
 
@@ -50,16 +52,25 @@ object Dispatcher {
 
         // Reconcile CallLog if initial outcome at IDLE was still pending OS write.
         if (call.callOutcome == null || call.callOutcome == Db.OUTCOME_UNKNOWN) {
-            if (now - call.occurredAt < CALL_LOG_SETTLE_MS) {
-                try {
-                    Thread.sleep(CALL_LOG_SETTLE_MS)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                }
-            }
-            val refined = CallLogReader.classifyOutcome(
+            var refined = CallLogReader.classifyOutcome(
                 context, e164, call.occurredAt - 10_000L, call.occurredAt,
             )
+            if (refined == Db.OUTCOME_UNKNOWN &&
+                context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                val remainingMs = CALL_LOG_SETTLE_MS - (now - call.occurredAt)
+                if (remainingMs > 15L) {
+                    try {
+                        Thread.sleep(remainingMs)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                    refined = CallLogReader.classifyOutcome(
+                        context, e164, call.occurredAt - 10_000L, call.occurredAt,
+                    )
+                }
+            }
             if (refined != Db.OUTCOME_UNKNOWN) {
                 db.writableDatabase.update(
                     "missed_calls",
@@ -97,6 +108,7 @@ object Dispatcher {
             e164 = e164,
             attemptIndex = attempt,
             at = now,
+            knownOverride = if (call.contactName != null) true else null,
             inQuietHoursNow = inQuiet,
         ) ?: return if (inQuiet) {
             cancel(context, callId, "quiet hours")
@@ -341,6 +353,12 @@ object Dispatcher {
     fun retryIfSafe(context: Context, outboxId: Long) {
         if (!Settings.bool(context, Settings.AUTO_RETRY_SMS, true)) return
         if (Settings.isEffectivelyPaused(context)) return
+        val airplaneOn = AndroidSettings.Global.getInt(
+            context.contentResolver,
+            AndroidSettings.Global.AIRPLANE_MODE_ON,
+            0,
+        ) != 0
+        if (airplaneOn) return
 
         val db = Db.get(context).readableDatabase
         val info = db.rawQuery(

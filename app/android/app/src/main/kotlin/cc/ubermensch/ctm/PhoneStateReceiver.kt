@@ -4,9 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteDatabase
 import android.telephony.TelephonyManager
-import java.util.concurrent.Executors
 
 /**
  * Statically registered in the manifest so it keeps firing after the app is swiped away.
@@ -28,7 +28,6 @@ class PhoneStateReceiver : BroadcastReceiver() {
         when (state) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
                 CallState.onRinging(context, number)
-                WatchdogService.ensureRunning(context)
                 val pending = goAsync()
                 worker.execute {
                     try {
@@ -75,7 +74,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
             since = windowSince,
             expectedNumber = missed.number,
         )
-        if (missed.number == null && callLogEntry == null) {
+        if (missed.number == null &&
+            callLogEntry == null &&
+            context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
             try {
                 Thread.sleep(300L)
             } catch (_: InterruptedException) {
@@ -153,7 +156,13 @@ class PhoneStateReceiver : BroadcastReceiver() {
         db.logHealth("missed_recorded", AppLog.redactNumber(e164))
 
         val attempt = RuleEngine.attemptIndex(context, e164, missed.endedAt)
-        val previewRule = RuleEngine.match(context, e164, attempt, missed.endedAt)
+        val previewRule = RuleEngine.match(
+            context = context,
+            e164 = e164,
+            attemptIndex = attempt,
+            at = missed.endedAt,
+            knownOverride = if (contactName != null) true else null,
+        )
         val effectiveDelaySeconds = (previewRule?.delaySeconds ?: defaultDelay).coerceAtLeast(0)
         val dispatchDueAt = missed.endedAt + effectiveDelaySeconds * 1000L
         val expiresAt: Long? = if (expiryMinutes > 0) {
@@ -183,6 +192,6 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "PhoneStateReceiver"
-        private val worker = Executors.newSingleThreadExecutor()
+        private val worker = AppExecutors.newSerialExecutor()
     }
 }

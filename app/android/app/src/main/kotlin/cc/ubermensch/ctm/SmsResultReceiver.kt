@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
-import java.util.concurrent.Executors
 
 /**
  * Reconciles per-part SMS transmission and delivery reports into durable [outbox] states on a
@@ -222,7 +221,7 @@ class SmsResultReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "SmsResultReceiver"
         private const val MAX_AUTO_RETRIES = 2
-        private val worker = Executors.newSingleThreadExecutor()
+        private val worker = AppExecutors.newSerialExecutor()
         const val ACTION_SENT = "cc.ubermensch.ctm.SMS_SENT"
         const val ACTION_DELIVERED = "cc.ubermensch.ctm.SMS_DELIVERED"
         const val EXTRA_OUTBOX_ID = "outbox_id"

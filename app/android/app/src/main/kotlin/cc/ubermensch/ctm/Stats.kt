@@ -30,40 +30,59 @@ object Stats {
     fun counts(context: Context, from: Long, to: Long): DayCounts {
         val db = Db.get(context).readableDatabase
 
-        fun callCount(vararg states: String): Int {
-            val placeholders = states.joinToString(",") { "?" }
-            val args = arrayOf(from.toString(), to.toString(), *states)
-            return db.rawQuery(
-                "SELECT COUNT(*) FROM missed_calls WHERE occurred_at >= ? AND occurred_at < ? AND state IN ($placeholders)",
-                args,
-            ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        var missed = 0
+        var cancelled = 0
+        var skipped = 0
+        db.rawQuery(
+            """
+            SELECT
+              COUNT(*),
+              COALESCE(SUM(CASE WHEN state = ? THEN 1 ELSE 0 END), 0),
+              COALESCE(SUM(CASE WHEN state = ? THEN 1 ELSE 0 END), 0)
+            FROM missed_calls
+            WHERE occurred_at >= ? AND occurred_at < ?
+            """.trimIndent(),
+            arrayOf(Db.STATE_CANCELLED, Db.STATE_SKIPPED, from.toString(), to.toString()),
+        ).use { c ->
+            if (c.moveToFirst()) {
+                missed = c.getInt(0)
+                cancelled = c.getInt(1)
+                skipped = c.getInt(2)
+            }
         }
 
-        val missed = db.rawQuery(
-            "SELECT COUNT(*) FROM missed_calls WHERE occurred_at >= ? AND occurred_at < ?",
-            arrayOf(from.toString(), to.toString()),
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-
-        fun outboxCount(vararg statuses: String): Int {
-            val placeholders = statuses.joinToString(",") { "?" }
-            val args = arrayOf(from.toString(), to.toString(), *statuses)
-            return db.rawQuery(
-                "SELECT COUNT(*) FROM outbox WHERE scheduled_at >= ? AND scheduled_at < ? AND status IN ($placeholders)",
-                args,
-            ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-        }
-
-        return DayCounts(
-            missed = missed,
-            sent = outboxCount(
+        var sent = 0
+        var failed = 0
+        db.rawQuery(
+            """
+            SELECT
+              COALESCE(SUM(CASE WHEN status IN (?, ?, ?, ?) THEN 1 ELSE 0 END), 0),
+              COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0)
+            FROM outbox
+            WHERE scheduled_at >= ? AND scheduled_at < ?
+            """.trimIndent(),
+            arrayOf(
                 Db.STATUS_SENT,
                 Db.STATUS_DELIVERED,
                 Db.STATUS_PARTIALLY_SENT,
                 Db.STATUS_PARTIALLY_DELIVERED,
+                Db.STATUS_FAILED,
+                from.toString(),
+                to.toString(),
             ),
-            failed = outboxCount(Db.STATUS_FAILED),
-            cancelled = callCount(Db.STATE_CANCELLED),
-            skipped = callCount(Db.STATE_SKIPPED),
+        ).use { c ->
+            if (c.moveToFirst()) {
+                sent = c.getInt(0)
+                failed = c.getInt(1)
+            }
+        }
+
+        return DayCounts(
+            missed = missed,
+            sent = sent,
+            failed = failed,
+            cancelled = cancelled,
+            skipped = skipped,
         )
     }
 
@@ -85,10 +104,15 @@ object Stats {
         val since = now - 24 * 60 * 60 * 1000L
         val weekSince = now - 7 * 24 * 60 * 60 * 1000L
 
-        fun countKind(kind: String): Int = db.rawQuery(
-            "SELECT COUNT(*) FROM health_events WHERE kind = ? AND created_at >= ?",
-            arrayOf(kind, since.toString()),
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        val kindCounts = HashMap<String, Int>()
+        db.rawQuery(
+            "SELECT kind, COUNT(*) FROM health_events WHERE created_at >= ? GROUP BY kind",
+            arrayOf(since.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                kindCounts[c.getString(0)] = c.getInt(1)
+            }
+        }
 
         val lastEvent = db.rawQuery(
             "SELECT kind, created_at FROM health_events ORDER BY created_at DESC LIMIT 1",
@@ -116,11 +140,11 @@ object Stats {
         val exactAlarmsOk = DeviceSetup.canScheduleExactAlarms(context)
 
         return JSONObject()
-            .put("ringsSeen24h", countKind("ringing"))
-            .put("alarmsFired24h", countKind("alarm_fired"))
-            .put("watchdogRestarts24h", countKind("watchdog_started"))
-            .put("startRefusals24h", countKind("watchdog_start_refused"))
-            .put("inexactAlarms24h", countKind("inexact_alarm"))
+            .put("ringsSeen24h", kindCounts["ringing"] ?: 0)
+            .put("alarmsFired24h", kindCounts["alarm_fired"] ?: 0)
+            .put("watchdogRestarts24h", kindCounts["watchdog_started"] ?: 0)
+            .put("startRefusals24h", kindCounts["watchdog_start_refused"] ?: 0)
+            .put("inexactAlarms24h", kindCounts["inexact_alarm"] ?: 0)
             .put("lastEventKind", lastEvent?.first ?: JSONObject.NULL)
             .put("lastEventAt", lastEvent?.second ?: JSONObject.NULL)
             .put("lastDispatchAt", lastDispatchAt ?: JSONObject.NULL)

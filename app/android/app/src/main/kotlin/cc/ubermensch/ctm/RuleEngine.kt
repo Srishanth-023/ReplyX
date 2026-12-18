@@ -127,7 +127,11 @@ object RuleEngine {
         knownOverride: Boolean? = null,
         inQuietHoursNow: Boolean = false,
     ): MatchedRule? {
-        val known = knownOverride ?: Contacts.isKnown(context, e164)
+        var resolvedKnown: Boolean? = knownOverride
+        fun isCallerKnown(): Boolean {
+            resolvedKnown?.let { return it }
+            return Contacts.isKnown(context, e164).also { resolvedKnown = it }
+        }
         val cc = Settings.countryCode(context)
         val cal = Calendar.getInstance().apply { timeInMillis = at }
         val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
@@ -147,8 +151,8 @@ object RuleEngine {
             ) continue
 
             when (rule.contactFilter) {
-                "known" -> if (!known) continue
-                "unknown" -> if (known) continue
+                "known" -> if (!isCallerKnown()) continue
+                "unknown" -> if (isCallerKnown()) continue
             }
 
             if (rule.messages.isEmpty()) continue
@@ -191,19 +195,29 @@ object RuleEngine {
         val mode = Settings.str(context, Settings.LIST_MODE, Settings.LIST_OFF)
         if (mode == Settings.LIST_OFF) return null
 
-        val cc = Settings.countryCode(context)
-        val listed = Db.get(context).readableDatabase.rawQuery(
-            "SELECT e164 FROM number_list",
-            null,
-        ).use { c ->
-            var match = false
-            while (c.moveToNext()) {
-                if (PhoneNumbers.sameNumber(c.getString(0), e164, cc)) {
-                    match = true
-                    break
+        val db = Db.get(context).readableDatabase
+        val exactMatch = db.rawQuery(
+            "SELECT 1 FROM number_list WHERE e164 = ? LIMIT 1",
+            arrayOf(e164),
+        ).use { c -> c.moveToFirst() }
+
+        val listed = if (exactMatch) {
+            true
+        } else {
+            val cc = Settings.countryCode(context)
+            db.rawQuery("SELECT e164 FROM number_list", null).use { c ->
+                var match = false
+                while (c.moveToNext()) {
+                    val candidate = c.getString(0)
+                    if (CallLogReader.mayShareSuffix(candidate, e164) &&
+                        PhoneNumbers.sameNumber(candidate, e164, cc)
+                    ) {
+                        match = true
+                        break
+                    }
                 }
+                match
             }
-            match
         }
 
         return when (mode) {

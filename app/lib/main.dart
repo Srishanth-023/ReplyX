@@ -30,8 +30,28 @@ class AppController extends ChangeNotifier {
   List<MessageTemplate> get templates => _templates;
   Object? get error => _error;
   bool get loading => _loading;
+  Future<void>? _inFlightRefresh;
+  DateTime? _lastRefreshAt;
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool force = false}) {
+    final existing = _inFlightRefresh;
+    if (existing != null) return existing;
+    final last = _lastRefreshAt;
+    if (!force &&
+        last != null &&
+        _status != null &&
+        DateTime.now().difference(last).inMilliseconds < 250) {
+      return Future.value();
+    }
+    _lastRefreshAt = DateTime.now();
+    final future = _performRefresh().whenComplete(() {
+      _inFlightRefresh = null;
+    });
+    _inFlightRefresh = future;
+    return future;
+  }
+
+  Future<void> _performRefresh() async {
     try {
       final results = await Future.wait([
         Native.status(),
@@ -127,7 +147,7 @@ class _ReplyXAppState extends State<ReplyXApp> with WidgetsBindingObserver {
       onPermissionsChanged: () => _controller.refresh(),
     );
 
-    _controller.refresh().then((_) async {
+    _controller.refresh(force: true).then((_) async {
       final route = await Native.takeInitialRoute();
       if (route != null) _handleRoute(route);
     });

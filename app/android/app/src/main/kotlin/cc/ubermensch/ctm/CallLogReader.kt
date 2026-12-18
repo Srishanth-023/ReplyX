@@ -56,7 +56,9 @@ object CallLogReader {
                 ),
                 "${CallLog.Calls.DATE} DESC",
             )?.use { c ->
-                while (c.moveToNext()) {
+                var scanned = 0
+                while (c.moveToNext() && scanned < 50) {
+                    scanned++
                     val presentation = c.getInt(5)
                     val restricted = presentation == CallLog.Calls.PRESENTATION_RESTRICTED ||
                         presentation == CallLog.Calls.PRESENTATION_UNKNOWN ||
@@ -64,7 +66,10 @@ object CallLogReader {
                     val rawNumber = if (restricted) null else c.getString(0)
 
                     if (!expectedNumber.isNullOrBlank()) {
-                        if (rawNumber == null || !PhoneNumbers.sameNumber(rawNumber, expectedNumber, cc)) {
+                        if (rawNumber == null ||
+                            !mayShareSuffix(rawNumber, expectedNumber) ||
+                            !PhoneNumbers.sameNumber(rawNumber, expectedNumber, cc)
+                        ) {
                             continue
                         }
                     }
@@ -112,7 +117,9 @@ object CallLogReader {
             )?.use { c ->
                 val cc = Settings.countryCode(context)
                 while (c.moveToNext()) {
-                    val logged = PhoneNumbers.toE164(c.getString(0), cc, context) ?: continue
+                    val raw = c.getString(0)
+                    if (!mayShareSuffix(raw, e164)) continue
+                    val logged = PhoneNumbers.toE164(raw, cc, context) ?: continue
                     if (!PhoneNumbers.sameNumber(logged, e164, cc)) continue
                     return@use when (c.getInt(2)) {
                         CallLog.Calls.MISSED_TYPE -> Db.OUTCOME_MISSED
@@ -145,7 +152,9 @@ object CallLogReader {
             )?.use { c ->
                 val countryCode = Settings.countryCode(context)
                 while (c.moveToNext()) {
-                    val logged = PhoneNumbers.toE164(c.getString(0), countryCode, context) ?: continue
+                    val raw = c.getString(0)
+                    if (!mayShareSuffix(raw, e164)) continue
+                    val logged = PhoneNumbers.toE164(raw, countryCode, context) ?: continue
                     if (!PhoneNumbers.sameNumber(logged, e164, countryCode)) continue
                     when (c.getInt(2)) {
                         CallLog.Calls.OUTGOING_TYPE -> return@use "you called them back"
@@ -180,7 +189,9 @@ object CallLogReader {
                 var scanned = 0
                 while (c.moveToNext() && scanned < 1000) {
                     scanned++
-                    val logged = PhoneNumbers.toE164(c.getString(0), countryCode, context) ?: continue
+                    val raw = c.getString(0)
+                    if (!mayShareSuffix(raw, e164)) continue
+                    val logged = PhoneNumbers.toE164(raw, countryCode, context) ?: continue
                     if (!PhoneNumbers.sameNumber(logged, e164, countryCode)) continue
                     if (c.getLong(3) <= 0L && c.getInt(2) == CallLog.Calls.OUTGOING_TYPE) continue
                     return@use c.getLong(1)
@@ -191,6 +202,28 @@ object CallLogReader {
             AppLog.w(TAG, "conversation lookup failed", e)
             null
         }
+    }
+
+    /**
+     * Zero-allocation trailing-digits pre-filter: two phone numbers cannot be canonically
+     * equal unless their trailing 4 digits match. Eliminates libphonenumber parsing overhead
+     * across unrelated CallLog rows.
+     */
+    internal fun mayShareSuffix(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        var ia = a.length - 1
+        var ib = b.length - 1
+        var compared = 0
+        while (compared < 4) {
+            while (ia >= 0 && !a[ia].isDigit()) ia--
+            while (ib >= 0 && !b[ib].isDigit()) ib--
+            if (ia < 0 || ib < 0) return compared > 0
+            if (a[ia] != b[ib]) return false
+            ia--
+            ib--
+            compared++
+        }
+        return true
     }
 
     private fun parseSubscriptionId(context: Context, phoneAccountId: String?): Int? {

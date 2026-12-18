@@ -23,10 +23,11 @@ class ReplyXTileService : TileService() {
         if (paused) {
             db.setSetting(Settings.MASTER_ENABLED, "1")
             db.setSetting(Settings.PAUSE_UNTIL, "0")
-            WatchdogService.ensureRunning(this)
+            AlarmScheduler.rescheduleAll(this)
         } else {
             db.setSetting(Settings.MASTER_ENABLED, "0")
             db.setSetting(Settings.PAUSE_UNTIL, "0")
+            AlarmScheduler.cancelPendingWork(this)
             WatchdogService.stop(this)
         }
         syncTile()

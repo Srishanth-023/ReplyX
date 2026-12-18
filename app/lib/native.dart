@@ -45,7 +45,10 @@ class Native {
       AppStatus.fromJson(await _call('getStatus'));
 
   static Future<AppStatus> setSetting(String key, String value) async {
-    await _call('setSetting', {'key': key, 'value': value});
+    final json = await _call('setSetting', {'key': key, 'value': value});
+    if (json.containsKey('appVersion')) {
+      return AppStatus.fromJson(json);
+    }
     return status();
   }
 

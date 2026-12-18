@@ -11,14 +11,15 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var api: NativeApi? = null
     private var pendingRoute: String? = null
+    private var skipInitialResume = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        CallState.syncFromTelephony(this)
-        Notifications.ensureChannels(this)
-        AlarmScheduler.rescheduleAll(this)
-        if (Settings.bool(this, Settings.MASTER_ENABLED, true)) {
-            WatchdogService.ensureRunning(this)
+        val appContext = applicationContext
+        AppExecutors.io.execute {
+            CallState.syncFromTelephony(appContext)
+            Notifications.ensureChannels(appContext)
+            AlarmScheduler.rescheduleAll(appContext)
         }
         pendingRoute = sanitizeRoute(intent?.getStringExtra(EXTRA_ROUTE))
     }
@@ -63,6 +64,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (skipInitialResume) {
+            skipInitialResume = false
+            return
+        }
         channel?.invokeMethod("permissionsChanged", null)
     }
 

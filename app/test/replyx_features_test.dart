@@ -703,4 +703,74 @@ void main() {
       expect(find.text('{name}'), findsOneWidget);
     },
   );
+
+  test(
+    'Native.setSetting uses inline AppStatus and AppController coalesces burst refreshes',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      var statusCalls = 0;
+      var rulesCalls = 0;
+      var setSettingCalls = 0;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        switch (call.method) {
+          case 'setSetting':
+            setSettingCalls++;
+            return jsonEncode({
+              'appVersion': '1.0.2',
+              'settings': {'theme': 'light'},
+              'today': {
+                'missed': 0,
+                'sent': 0,
+                'failed': 0,
+                'cancelled': 0,
+                'skipped': 0,
+              },
+              'health': {},
+              'setupComplete': true,
+            });
+          case 'getStatus':
+            statusCalls++;
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            return jsonEncode({
+              'appVersion': '1.0.2',
+              'settings': {'theme': 'dark'},
+              'today': {
+                'missed': 0,
+                'sent': 0,
+                'failed': 0,
+                'cancelled': 0,
+                'skipped': 0,
+              },
+              'health': {},
+              'setupComplete': true,
+            });
+          case 'getRules':
+            rulesCalls++;
+            return '{"rules": [], "conflicts": []}';
+          case 'getTemplates':
+            return '{"templates": []}';
+          default:
+            return '{}';
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      final status = await Native.setSetting('theme', 'light');
+      expect(status.theme, 'light');
+      expect(setSettingCalls, 1);
+      expect(statusCalls, 0);
+
+      final controller = AppController();
+      await Future.wait([
+        controller.refresh(force: true),
+        controller.refresh(),
+        controller.refresh(),
+      ]);
+      expect(statusCalls, 1);
+      expect(rulesCalls, 1);
+      controller.dispose();
+    },
+  );
 }

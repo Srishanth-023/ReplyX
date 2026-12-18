@@ -10,7 +10,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * MethodChannel surface between Flutter and the native Kotlin engine.
@@ -18,56 +18,63 @@ import java.util.concurrent.Executors
  */
 class NativeApi(private val context: Context, private val activity: () -> Activity?) {
 
-    private val io = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
+    private val disposed = AtomicBoolean(false)
 
     fun shutdown() {
-        io.shutdown()
+        disposed.set(true)
+        main.removeCallbacksAndMessages(null)
     }
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             // ---- state & pause ----------------------------------------------------
-            "getStatus" -> reply(result) { status() }
-            "getSettings" -> reply(result) { Db.get(context).allSettings() }
-            "setSetting" -> reply(result) {
+            "getStatus" -> replyAsync(result) { status() }
+            "getSettings" -> replyAsync(result) { Db.get(context).allSettings() }
+            "setSetting" -> replyAsync(result) {
                 val key = call.argument<String>("key")!!
                 val value = call.argument<String>("value")!!
                 applySetting(key, value)
-                Db.get(context).allSettings()
+                status()
             }
-            "setPause" -> reply(result) {
+            "setPause" -> replyAsync(result) {
                 val untilMs = call.argument<Number>("untilMs")?.toLong() ?: 0L
                 val masterEnabled = call.argument<Boolean>("masterEnabled")
                 val db = Db.get(context)
                 if (masterEnabled != null) {
                     db.setSetting(Settings.MASTER_ENABLED, if (masterEnabled) "1" else "0")
                 }
-                db.setSetting(Settings.PAUSE_UNTIL, untilMs.coerceAtLeast(0L).toString())
-                if (Settings.bool(context, Settings.MASTER_ENABLED, true)) {
-                    WatchdogService.ensureRunning(context)
-                } else {
+                val clampedUntil = untilMs.coerceAtLeast(0L)
+                db.setSetting(Settings.PAUSE_UNTIL, clampedUntil.toString())
+                if (!Settings.bool(context, Settings.MASTER_ENABLED, true)) {
+                    AlarmScheduler.cancelPendingWork(context)
                     WatchdogService.stop(context)
+                } else if (clampedUntil > System.currentTimeMillis()) {
+                    AlarmScheduler.cancelPendingDispatches(context)
+                    WatchdogService.requestTileRefresh(context)
+                    ReplyXWidgetProvider.refreshAll(context)
+                } else {
+                    AlarmScheduler.rescheduleAll(context)
+                    WatchdogService.requestTileRefresh(context)
+                    ReplyXWidgetProvider.refreshAll(context)
                 }
-                WatchdogService.requestTileRefresh(context)
-                ReplyXWidgetProvider.refreshAll(context)
                 status()
             }
 
             // ---- rules & simulator ------------------------------------------------
-            "getRules" -> reply(result) {
+            "getRules" -> replyAsync(result) {
                 JSONObject()
                     .put("rules", rulesJson())
                     .put("conflicts", conflictsJson())
             }
-            "saveRule" -> reply(result) {
+            "saveRule" -> replyAsync(result) {
                 val id = saveRule(JSONObject(call.argument<String>("rule")!!))
                 JSONObject()
                     .put("id", id)
                     .put("rules", rulesJson())
                     .put("conflicts", conflictsJson())
             }
-            "deleteRule" -> reply(result) {
+            "deleteRule" -> replyAsync(result) {
                 Db.get(context).writableDatabase.delete(
                     "rules", "id = ?", arrayOf(call.argument<Int>("id")!!.toString())
                 )
@@ -75,7 +82,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("rules", rulesJson())
                     .put("conflicts", conflictsJson())
             }
-            "toggleRule" -> reply(result) {
+            "toggleRule" -> replyAsync(result) {
                 val id = call.argument<Int>("id")!!.toLong()
                 val enabled = if (call.argument<Boolean>("enabled") == true) 1 else 0
                 Db.get(context).writableDatabase.update(
@@ -88,7 +95,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("rules", rulesJson())
                     .put("conflicts", conflictsJson())
             }
-            "reorderRules" -> reply(result) {
+            "reorderRules" -> replyAsync(result) {
                 val ids = call.argument<List<Int>>("ids")!!
                 val db = Db.get(context).writableDatabase
                 db.beginTransaction()
@@ -104,7 +111,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("rules", rulesJson())
                     .put("conflicts", conflictsJson())
             }
-            "simulateRule" -> reply(result) {
+            "simulateRule" -> replyAsync(result) {
                 RuleEngine.simulate(
                     context = context,
                     rawNumber = call.argument<String>("number") ?: "",
@@ -115,15 +122,15 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
 
             // ---- templates --------------------------------------------------------
-            "getTemplates" -> reply(result) { JSONObject().put("templates", templates()) }
-            "saveTemplate" -> reply(result) {
+            "getTemplates" -> replyAsync(result) { JSONObject().put("templates", templates()) }
+            "saveTemplate" -> replyAsync(result) {
                 val id = saveTemplate(
                     id = call.argument<Int>("id")?.toLong(),
                     body = call.argument<String>("body")!!,
                 )
                 JSONObject().put("id", id).put("templates", templates())
             }
-            "deleteTemplate" -> reply(result) {
+            "deleteTemplate" -> replyAsync(result) {
                 Db.get(context).writableDatabase.delete(
                     "message_templates", "id = ?", arrayOf(call.argument<Int>("id")!!.toString())
                 )
@@ -131,7 +138,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
 
             // ---- history & callbacks ----------------------------------------------
-            "getLog" -> reply(result) {
+            "getLog" -> replyAsync(result) {
                 JSONObject().put(
                     "entries",
                     logEntries(
@@ -147,8 +154,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     )
                 )
             }
-            "getLogEntry" -> reply(result) { logEntry(call.argument<Int>("id")!!.toLong()) }
-            "findEntryForOutbox" -> reply(result) {
+            "getLogEntry" -> replyAsync(result) { logEntry(call.argument<Int>("id")!!.toLong()) }
+            "findEntryForOutbox" -> replyAsync(result) {
                 val outboxId = call.argument<Int>("outboxId")!!.toLong()
                 val callId = Db.get(context).readableDatabase.rawQuery(
                     "SELECT missed_call_id FROM outbox WHERE id = ?",
@@ -156,7 +163,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L }
                 if (callId < 0) JSONObject() else logEntry(callId)
             }
-            "markCallbackDone" -> reply(result) {
+            "markCallbackDone" -> replyAsync(result) {
                 val callId = call.argument<Int>("id")!!.toLong()
                 val done = if (call.argument<Boolean>("done") == true) 1 else 0
                 Db.get(context).writableDatabase.update(
@@ -172,7 +179,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 Dispatcher.retry(context, call.argument<Int>("outboxId")!!.toLong())
                 JSONObject().put("ok", true)
             }
-            "clearHistory" -> reply(result) {
+            "clearHistory" -> replyAsync(result) {
                 Db.get(context).writableDatabase.apply {
                     execSQL("DELETE FROM outbox")
                     execSQL("DELETE FROM missed_calls")
@@ -181,8 +188,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
 
             // ---- number list ------------------------------------------------------
-            "getNumberList" -> reply(result) { JSONObject().put("numbers", numberList()) }
-            "addNumber" -> reply(result) {
+            "getNumberList" -> replyAsync(result) { JSONObject().put("numbers", numberList()) }
+            "addNumber" -> replyAsync(result) {
                 val parsed = PhoneNumbers.classify(
                     call.argument<String>("number"), Settings.countryCode(context), context
                 )
@@ -200,7 +207,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 )
                 JSONObject().put("numbers", numberList())
             }
-            "removeNumber" -> reply(result) {
+            "removeNumber" -> replyAsync(result) {
                 Db.get(context).writableDatabase.delete(
                     "number_list", "id = ?", arrayOf(call.argument<Int>("id")!!.toString())
                 )
@@ -220,10 +227,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 importBackupPayload(raw, passphrase, allowPlaintext)
                 status()
             }
-            "exportDiagnostics" -> reply(result) { exportDiagnostics() }
+            "exportDiagnostics" -> replyAsync(result) { exportDiagnostics() }
 
             // ---- device setup -----------------------------------------------------
-            "getSetupStatus" -> reply(result) {
+            "getSetupStatus" -> replyAsync(result) {
                 DeviceSetup.status(context).put("vendorSteps", DeviceSetup.vendorSteps(context))
             }
             "requestPermissions" -> {
@@ -247,9 +254,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 openSystemPage(call.argument<String>("key")!!)
                 JSONObject().put("ok", true)
             }
-            "completeSetup" -> reply(result) {
+            "completeSetup" -> replyAsync(result) {
                 Db.get(context).setSetting(Settings.SETUP_COMPLETE, "1")
-                WatchdogService.ensureRunning(context)
                 AlarmScheduler.scheduleDailySummary(context)
                 WatchdogService.requestTileRefresh(context)
                 ReplyXWidgetProvider.refreshAll(context)
@@ -257,14 +263,14 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
 
             // ---- SIM / message / country helpers ----------------------------------
-            "getSims" -> reply(result) {
+            "getSims" -> replyAsync(result) {
                 val sims = JSONArray()
                 SmsSender.subscriptions(context).forEach { (id, label) ->
                     sims.put(JSONObject().put("id", id).put("label", label))
                 }
                 JSONObject().put("sims", sims)
             }
-            "getCountries" -> reply(result) {
+            "getCountries" -> replyAsync(result) {
                 val list = JSONArray()
                 PhoneNumbers.supportedCountries().forEach { c ->
                     list.put(
@@ -278,7 +284,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("detected", PhoneNumbers.detectDeviceCountryCode(context))
                     .put("countries", list)
             }
-            "describeMessage" -> reply(result) {
+            "describeMessage" -> replyAsync(result) {
                 val raw = call.argument<String>("body") ?: ""
                 val substitute = call.argument<Boolean>("substitute") == true
                 val effective = if (substitute) {
@@ -374,8 +380,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             Settings.MASTER_ENABLED -> {
                 if (value == "1") {
                     db.setSetting(Settings.PAUSE_UNTIL, "0")
-                    WatchdogService.ensureRunning(context)
+                    AlarmScheduler.rescheduleAll(context)
                 } else {
+                    AlarmScheduler.cancelPendingWork(context)
                     WatchdogService.stop(context)
                 }
                 WatchdogService.requestTileRefresh(context)
@@ -383,7 +390,12 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
 
             Settings.PAUSE_UNTIL -> {
-                WatchdogService.ensureRunning(context)
+                val until = value.toLongOrNull() ?: 0L
+                if (until > System.currentTimeMillis()) {
+                    AlarmScheduler.cancelPendingDispatches(context)
+                } else {
+                    AlarmScheduler.rescheduleAll(context)
+                }
                 WatchdogService.requestTileRefresh(context)
                 ReplyXWidgetProvider.refreshAll(context)
             }
@@ -869,8 +881,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             db.endTransaction()
         }
 
+        Db.get(context).invalidateSettingsCache()
         AlarmScheduler.rescheduleAll(context)
-        WatchdogService.ensureRunning(context)
         ReplyXWidgetProvider.refreshAll(context)
     }
 
@@ -960,13 +972,22 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
     }
 
     private fun replyAsync(result: MethodChannel.Result, block: () -> JSONObject) {
-        io.execute {
+        AppExecutors.io.execute {
+            if (disposed.get()) return@execute
             try {
                 val value = block().toString()
-                main.post { result.success(value) }
+                if (!disposed.get()) {
+                    main.post {
+                        if (!disposed.get()) result.success(value)
+                    }
+                }
             } catch (e: Exception) {
                 AppLog.w(TAG, "async channel call failed", e)
-                main.post { result.error(errorCode(e), e.message ?: e.javaClass.simpleName, null) }
+                if (!disposed.get()) {
+                    main.post {
+                        if (!disposed.get()) result.error(errorCode(e), e.message ?: e.javaClass.simpleName, null)
+                    }
+                }
             }
         }
     }

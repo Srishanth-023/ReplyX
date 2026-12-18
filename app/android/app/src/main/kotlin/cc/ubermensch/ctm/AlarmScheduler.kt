@@ -9,8 +9,8 @@ import android.os.Build
 import java.util.Calendar
 
 /**
- * Schedules alarms for delayed missed-call replies, bounded SMS retries, and daily summaries,
- * using deterministic namespace-partitioned request codes and durable expiry recovery.
+ * Schedules alarms for delayed missed-call replies, inexact transient SMS retries, and
+ * non-wakeup daily summaries, using namespace-partitioned PendingIntents and durable cleanup.
  */
 object AlarmScheduler {
 
@@ -32,7 +32,7 @@ object AlarmScheduler {
     }
 
     fun scheduleDispatch(context: Context, missedCallId: Long, delayMs: Long) {
-        val am = context.getSystemService(AlarmManager::class.java)
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
         val triggerAt = System.currentTimeMillis() + delayMs.coerceAtLeast(0L)
         val pending = dispatchIntent(context, missedCallId)
 
@@ -50,63 +50,121 @@ object AlarmScheduler {
     }
 
     fun cancelDispatch(context: Context, missedCallId: Long) {
-        val am = context.getSystemService(AlarmManager::class.java)
-        am.cancel(dispatchIntent(context, missedCallId))
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val existing = PendingIntent.getBroadcast(
+            context,
+            dispatchRequestCode(missedCallId),
+            dispatchRawIntent(context, missedCallId),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        am.cancel(existing)
+        existing.cancel()
     }
 
     fun scheduleOutboxRetry(context: Context, outboxId: Long, delayMs: Long) {
-        val am = context.getSystemService(AlarmManager::class.java)
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
         val triggerAt = System.currentTimeMillis() + delayMs.coerceAtLeast(5_000L)
         val pending = retryIntent(context, outboxId)
-        try {
-            if (canScheduleExact(context)) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
-            } else {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        // Transient carrier/radio retries use Doze-friendly inexact wakeup alarms to avoid unnecessary radio wakes.
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+    }
+
+    fun cancelOutboxRetry(context: Context, outboxId: Long) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val existing = PendingIntent.getBroadcast(
+            context,
+            retryRequestCode(outboxId),
+            retryRawIntent(context, outboxId),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        am.cancel(existing)
+        existing.cancel()
+    }
+
+    /** Cancels pending scheduled missed-call dispatch alarms (e.g. when pausing). */
+    fun cancelPendingDispatches(context: Context) {
+        val db = Db.get(context).readableDatabase
+        db.rawQuery(
+            "SELECT id FROM missed_calls WHERE state = ?",
+            arrayOf(Db.STATE_SCHEDULED),
+        ).use { c ->
+            while (c.moveToNext()) {
+                cancelDispatch(context, c.getLong(0))
             }
-        } catch (_: SecurityException) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         }
     }
 
-    private fun dispatchIntent(context: Context, missedCallId: Long): PendingIntent {
-        val intent = Intent(context, MissedCallAlarmReceiver::class.java).apply {
+    /** Cancels both pending dispatches and pending retry alarms when ReplyX is switched off. */
+    fun cancelPendingWork(context: Context) {
+        cancelPendingDispatches(context)
+        val db = Db.get(context).readableDatabase
+        db.rawQuery(
+            "SELECT id FROM outbox WHERE status = ? AND next_retry_at IS NOT NULL",
+            arrayOf(Db.STATUS_FAILED),
+        ).use { c ->
+            while (c.moveToNext()) {
+                cancelOutboxRetry(context, c.getLong(0))
+            }
+        }
+    }
+
+    private fun dispatchRawIntent(context: Context, missedCallId: Long): Intent =
+        Intent(context, MissedCallAlarmReceiver::class.java).apply {
             action = MissedCallAlarmReceiver.ACTION_DISPATCH
             putExtra(MissedCallAlarmReceiver.EXTRA_CALL_ID, missedCallId)
             data = android.net.Uri.parse("replyx://dispatch/$missedCallId")
         }
-        return PendingIntent.getBroadcast(
+
+    private fun dispatchIntent(context: Context, missedCallId: Long): PendingIntent =
+        PendingIntent.getBroadcast(
             context,
             dispatchRequestCode(missedCallId),
-            intent,
+            dispatchRawIntent(context, missedCallId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
 
-    private fun retryIntent(context: Context, outboxId: Long): PendingIntent {
-        val intent = Intent(context, MissedCallAlarmReceiver::class.java).apply {
+    private fun retryRawIntent(context: Context, outboxId: Long): Intent =
+        Intent(context, MissedCallAlarmReceiver::class.java).apply {
             action = MissedCallAlarmReceiver.ACTION_RETRY_OUTBOX
             putExtra(MissedCallAlarmReceiver.EXTRA_OUTBOX_ID, outboxId)
             data = android.net.Uri.parse("replyx://retry/$outboxId")
         }
-        return PendingIntent.getBroadcast(
+
+    private fun retryIntent(context: Context, outboxId: Long): PendingIntent =
+        PendingIntent.getBroadcast(
             context,
             retryRequestCode(outboxId),
-            intent,
+            retryRawIntent(context, outboxId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
 
     // ---- daily summary ------------------------------------------------------------
 
     fun scheduleDailySummary(context: Context) {
-        val am = context.getSystemService(AlarmManager::class.java)
-        val pending = dailySummaryIntent(context)
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val raw = Intent(context, DailySummaryReceiver::class.java)
+            .setAction("cc.ubermensch.ctm.DAILY_SUMMARY")
 
         if (!Settings.bool(context, Settings.DAILY_SUMMARY_ENABLED, true)) {
-            am.cancel(pending)
+            val existing = PendingIntent.getBroadcast(
+                context,
+                DAILY_SUMMARY_REQUEST,
+                raw,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (existing != null) {
+                am.cancel(existing)
+                existing.cancel()
+            }
             return
         }
+
+        val pending = PendingIntent.getBroadcast(
+            context,
+            DAILY_SUMMARY_REQUEST,
+            raw,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         val minuteOfDay = Settings.int(context, Settings.DAILY_SUMMARY_MINUTE, 1260).coerceIn(0, 1439)
         val next = Calendar.getInstance().apply {
@@ -117,33 +175,15 @@ object AlarmScheduler {
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
 
-        try {
-            if (canScheduleExact(context)) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
-            } else {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
-            }
-        } catch (_: SecurityException) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
-        }
-        AppLog.i(TAG, "daily summary scheduled for ${next.time}")
-    }
-
-    private fun dailySummaryIntent(context: Context): PendingIntent {
-        val intent = Intent(context, DailySummaryReceiver::class.java)
-            .setAction("cc.ubermensch.ctm.DAILY_SUMMARY")
-        return PendingIntent.getBroadcast(
-            context,
-            DAILY_SUMMARY_REQUEST,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        // Daily summary is non-urgent: use non-wakeup RTC so Doze is not broken overnight.
+        am.setAndAllowWhileIdle(AlarmManager.RTC, next.timeInMillis, pending)
+        AppLog.d(TAG, "daily summary scheduled (RTC inexact) for ${next.time}", context)
     }
 
     /**
      * Re-arms alarms after reboot, app update, or clock/timezone changes.
      * Preserves per-rule [dispatch_due_at], expires stale scheduled calls, marks
-     * interrupted dispatching outbox rows safely, and re-arms pending outbox retries.
+     * interrupted dispatching outbox rows safely, and avoids re-arming dispatches when off.
      */
     fun rescheduleAll(context: Context, now: Long = System.currentTimeMillis()) {
         scheduleDailySummary(context)
@@ -186,6 +226,11 @@ object AlarmScheduler {
             "state = ? AND expires_at IS NOT NULL AND expires_at < ?",
             arrayOf(Db.STATE_SCHEDULED, now.toString()),
         )
+
+        if (!Settings.bool(context, Settings.MASTER_ENABLED, true)) {
+            cancelPendingWork(context)
+            return
+        }
 
         val defaultDelayMs = Settings.int(context, Settings.DEFAULT_DELAY_SECONDS, 0) * 1000L
         db.readableDatabase.rawQuery(

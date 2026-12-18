@@ -7,10 +7,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Native notifications for ongoing service status, delivery failures, and daily summaries.
- * Respects lock-screen privacy configuration and supports quick pause/resume actions.
+ * Native notifications for ongoing dispatch status, delivery failures, and daily summaries.
+ * Caches channel initialization and deduplicates unchanged ongoing status updates to avoid
+ * redundant NotificationManager binder IPCs.
  */
 object Notifications {
 
@@ -24,8 +26,14 @@ object Notifications {
     private const val REQUEST_TOGGLE_PAUSE = 0x5000_0001
     private const val NS_NAV_REQUEST = 0x5100_0000
 
+    private val channelsInitialized = AtomicBoolean(false)
+
+    @Volatile
+    private var lastWatchdogSignature: String? = null
+
     fun ensureChannels(context: Context) {
-        val nm = context.getSystemService(NotificationManager::class.java)
+        if (!channelsInitialized.compareAndSet(false, true)) return
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
 
         nm.createNotificationChannel(
             NotificationChannel(
@@ -33,7 +41,7 @@ object Notifications {
                 "Watch status",
                 NotificationManager.IMPORTANCE_MIN,
             ).apply {
-                description = "The quiet, permanent notice that call watching is active."
+                description = "Shown briefly when ReplyX is sending an auto-reply."
                 setShowBadge(false)
             }
         )
@@ -57,6 +65,15 @@ object Notifications {
                 description = "One notification at the end of the day with the day's activity."
             }
         )
+    }
+
+    internal fun clearWatchdogCache() {
+        lastWatchdogSignature = null
+    }
+
+    internal fun resetForTest() {
+        channelsInitialized.set(false)
+        lastWatchdogSignature = null
     }
 
     private fun canPost(context: Context): Boolean =
@@ -110,7 +127,7 @@ object Notifications {
 
         return Notification.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_stat_autoreply)
-            .setContentTitle(if (paused) "ReplyX is paused" else "ReplyX is watching for calls")
+            .setContentTitle(if (paused) "ReplyX is paused" else "ReplyX")
             .setContentText(summary)
             .setOngoing(true)
             .setShowWhen(false)
@@ -122,12 +139,17 @@ object Notifications {
 
     fun updateWatchdog(context: Context, summary: String) {
         if (!canPost(context)) return
+        val paused = Settings.isEffectivelyPaused(context)
+        val signature = "$paused|$summary"
+        if (signature == lastWatchdogSignature) return
+        lastWatchdogSignature = signature
         context.getSystemService(NotificationManager::class.java)
-            .notify(ID_WATCHDOG, watchdog(context, summary))
+            ?.notify(ID_WATCHDOG, watchdog(context, summary))
     }
 
     fun replyFailed(context: Context, outboxId: Long, message: String) {
         if (!canPost(context)) return
+        ensureChannels(context)
         val private = hideDetails(context)
         val publicStub = Notification.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_autoreply)
@@ -147,11 +169,12 @@ object Notifications {
             .setContentIntent(openApp(context, "/log/outbox/$outboxId"))
 
         context.getSystemService(NotificationManager::class.java)
-            .notify(ID_FAILURE_BASE + outboxId.toInt(), builder.build())
+            ?.notify(ID_FAILURE_BASE + outboxId.toInt(), builder.build())
     }
 
     fun dailySummary(context: Context, title: String, body: String, dayStart: Long) {
         if (!canPost(context)) return
+        ensureChannels(context)
         val private = hideDetails(context)
         val publicStub = Notification.Builder(context, CHANNEL_SUMMARY)
             .setSmallIcon(R.drawable.ic_stat_autoreply)
@@ -169,6 +192,6 @@ object Notifications {
             .setPublicVersion(publicStub)
             .setContentIntent(openApp(context, "/log?day=$dayStart"))
             .build()
-        context.getSystemService(NotificationManager::class.java).notify(ID_SUMMARY, notification)
+        context.getSystemService(NotificationManager::class.java)?.notify(ID_SUMMARY, notification)
     }
 }

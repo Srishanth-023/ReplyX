@@ -7,6 +7,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The single store for rules, call history and the outbox.
@@ -32,6 +34,7 @@ class Db private constructor(context: Context) :
 
         internal fun resetForTest() {
             synchronized(this) {
+                instance?.invalidateSettingsCache()
                 instance?.close()
                 instance = null
             }
@@ -61,6 +64,39 @@ class Db private constructor(context: Context) :
         const val OUTCOME_MISSED = "missed"
         const val OUTCOME_REJECTED = "rejected"
         const val OUTCOME_UNKNOWN = "unknown"
+    }
+
+    private val settingsCache = ConcurrentHashMap<String, String>()
+
+    @Volatile
+    private var settingsCacheLoaded = false
+
+    private val healthWriteCount = AtomicInteger(0)
+
+    internal fun invalidateSettingsCache() {
+        settingsCacheLoaded = false
+        settingsCache.clear()
+    }
+
+    private fun ensureSettingsCacheLocked(): ConcurrentHashMap<String, String> {
+        if (!settingsCacheLoaded) {
+            synchronized(settingsCache) {
+                if (!settingsCacheLoaded) {
+                    val fresh = HashMap<String, String>()
+                    readableDatabase.rawQuery("SELECT key, value FROM settings", null).use { c ->
+                        while (c.moveToNext()) {
+                            val k = c.getString(0) ?: continue
+                            val v = c.getString(1) ?: ""
+                            fresh[k] = v
+                        }
+                    }
+                    settingsCache.clear()
+                    settingsCache.putAll(fresh)
+                    settingsCacheLoaded = true
+                }
+            }
+        }
+        return settingsCache
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -194,6 +230,7 @@ class Db private constructor(context: Context) :
 
         createTemplatesTable(db)
         seedDefaults(db)
+        invalidateSettingsCache()
     }
 
     private fun createTemplatesTable(db: SQLiteDatabase) {
@@ -314,6 +351,7 @@ class Db private constructor(context: Context) :
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_dedupe ON outbox(to_e164, status, sent_at DESC)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_outbox_retry ON outbox(status, next_retry_at) WHERE next_retry_at IS NOT NULL")
         }
+        invalidateSettingsCache()
     }
 
     private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, definition: String) {
@@ -404,6 +442,8 @@ class Db private constructor(context: Context) :
     // ---- small helpers used across the native layer -------------------------------
 
     fun setSetting(key: String, value: String) {
+        val cache = ensureSettingsCacheLocked()
+        if (cache[key] == value) return
         writableDatabase.insertWithOnConflict(
             "settings", null,
             ContentValues().apply {
@@ -412,19 +452,15 @@ class Db private constructor(context: Context) :
             },
             SQLiteDatabase.CONFLICT_REPLACE,
         )
+        cache[key] = value
     }
 
-    fun getSetting(key: String, fallback: String): String {
-        readableDatabase.rawQuery("SELECT value FROM settings WHERE key = ?", arrayOf(key))
-            .use { c -> if (c.moveToFirst()) return c.getString(0) ?: fallback }
-        return fallback
-    }
+    fun getSetting(key: String, fallback: String): String =
+        ensureSettingsCacheLocked()[key] ?: fallback
 
     fun allSettings(): JSONObject {
         val out = JSONObject()
-        readableDatabase.rawQuery("SELECT key, value FROM settings", null).use { c ->
-            while (c.moveToNext()) out.put(c.getString(0), c.getString(1))
-        }
+        ensureSettingsCacheLocked().forEach { (k, v) -> out.put(k, v) }
         return out
     }
 
@@ -435,13 +471,15 @@ class Db private constructor(context: Context) :
             put("detail", detail)
             put("created_at", System.currentTimeMillis())
         })
-        // Bounded prune keeping at most 500 recent diagnostics events (indexed scan with OFFSET 500).
-        db.execSQL(
-            """
-            DELETE FROM health_events
-            WHERE id <= (SELECT id FROM health_events ORDER BY id DESC LIMIT 1 OFFSET 500)
-            """.trimIndent()
-        )
+        // Amortize bounded pruning (every 25 inserts) instead of scanning OFFSET 500 on every write.
+        if (healthWriteCount.incrementAndGet() % 25 == 0) {
+            db.execSQL(
+                """
+                DELETE FROM health_events
+                WHERE id <= (SELECT id FROM health_events ORDER BY id DESC LIMIT 1 OFFSET 500)
+                """.trimIndent()
+            )
+        }
     }
 
     /** Removes call/outbox rows older than [retentionDays] when retention is enabled (> 0). */

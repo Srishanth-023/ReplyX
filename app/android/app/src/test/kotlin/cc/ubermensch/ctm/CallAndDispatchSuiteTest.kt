@@ -1,10 +1,18 @@
 package cc.ubermensch.ctm
 
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.app.Service
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.telephony.SmsManager
+import android.telephony.TelephonyManager
+import org.robolectric.Robolectric
+import org.robolectric.Shadows
+import org.robolectric.shadows.ShadowAlarmManager
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -296,5 +304,139 @@ class CallAndDispatchSuiteTest {
         assertNull(MainActivity.sanitizeRoute("/log/outbox/42?extra=bad"))
         assertNull(MainActivity.sanitizeRoute("/settings"))
         assertNull(MainActivity.sanitizeRoute(null))
+    }
+
+    @Test
+    fun `WatchdogService runs START_NOT_STICKY stops when idle and releases WakeLocks on failure`() {
+        Notifications.resetForTest()
+        val controller = Robolectric.buildService(WatchdogService::class.java).create()
+        val service = controller.get()
+        val startMode = service.onStartCommand(
+            Intent(context, WatchdogService::class.java).setAction(WatchdogService.ACTION_REFRESH),
+            0,
+            1,
+        )
+        assertEquals(Service.START_NOT_STICKY, startMode)
+        assertTrue(Shadows.shadowOf(service).isStoppedBySelf)
+
+        val pm = context.getSystemService(PowerManager::class.java)!!
+        try {
+            WatchdogService.runWithWakeLock(context, "test-fail", timeoutMs = 10_000L) {
+                throw RuntimeException("simulated failure")
+            }
+        } catch (_: RuntimeException) {
+            fail("runWithWakeLock should contain exceptions after logging health")
+        }
+        val lastLock = org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock()
+        if (lastLock != null) {
+            assertFalse(lastLock.isHeld)
+        }
+        assertNotNull(pm)
+    }
+
+    @Test
+    fun `PhoneStateReceiver does not launch WatchdogService on RINGING`() {
+        val rx = PhoneStateReceiver()
+        val ringIntent = Intent(TelephonyManager.ACTION_PHONE_STATE_CHANGED).apply {
+            putExtra(TelephonyManager.EXTRA_STATE, TelephonyManager.EXTRA_STATE_RINGING)
+            putExtra(TelephonyManager.EXTRA_INCOMING_NUMBER, "+919876543210")
+        }
+        rx.onReceive(context, ringIntent)
+        val started = Shadows.shadowOf(context as android.app.Application).nextStartedService
+        assertNull("RINGING must remain event-driven without cold-starting WatchdogService", started)
+    }
+
+    @Test
+    fun `AlarmScheduler uses non-wakeup RTC for DailySummary and cancels pending work when disabled`() {
+        val am = context.getSystemService(AlarmManager::class.java)!!
+        val shadowAm = Shadows.shadowOf(am)
+        val db = Db.get(context)
+        db.setSetting(Settings.DAILY_SUMMARY_ENABLED, "1")
+        AlarmScheduler.scheduleDailySummary(context)
+        val summaryAlarm: ShadowAlarmManager.ScheduledAlarm? = shadowAm.peekNextScheduledAlarm()
+        assertNotNull(summaryAlarm)
+        assertEquals(AlarmManager.RTC, summaryAlarm!!.type)
+
+        // Schedule a pending missed call & retry alarm, then verify disabling cancels them cleanly
+        val now = System.currentTimeMillis()
+        val callId = db.writableDatabase.insert("missed_calls", null, ContentValues().apply {
+            put("e164", "919876543210")
+            put("occurred_at", now)
+            put("state", Db.STATE_SCHEDULED)
+            put("dispatch_due_at", now + 120_000L)
+        })
+        val outId = db.writableDatabase.insert("outbox", null, ContentValues().apply {
+            put("missed_call_id", callId)
+            put("channel", Db.CHANNEL_SMS)
+            put("to_e164", "919876543210")
+            put("body", "Hi")
+            put("status", Db.STATUS_FAILED)
+            put("scheduled_at", now)
+            put("next_retry_at", now + 60_000L)
+        })
+
+        AlarmScheduler.scheduleDispatch(context, callId, 120_000L)
+        AlarmScheduler.scheduleOutboxRetry(context, outId, 60_000L)
+        assertTrue(shadowAm.scheduledAlarms.size >= 3)
+
+        db.setSetting(Settings.MASTER_ENABLED, "0")
+        AlarmScheduler.rescheduleAll(context, now = now)
+        assertEquals(1, shadowAm.scheduledAlarms.size) // Only RTC DailySummary remains
+        assertEquals(AlarmManager.RTC, shadowAm.scheduledAlarms[0].type)
+    }
+
+    @Test
+    fun `Settings cache Stats aggregation and CallLogReader suffix filter stay accurate`() {
+        val db = Db.get(context)
+        db.setSetting(Settings.MAX_REPLIES_PER_NUMBER_DAY, "2")
+        assertEquals("2", db.getSetting(Settings.MAX_REPLIES_PER_NUMBER_DAY, "5"))
+        // Idempotent repeat write preserves cached value cleanly
+        db.setSetting(Settings.MAX_REPLIES_PER_NUMBER_DAY, "2")
+        assertEquals("2", db.allSettings().getString(Settings.MAX_REPLIES_PER_NUMBER_DAY))
+
+        val now = System.currentTimeMillis()
+        val wdb = db.writableDatabase
+        wdb.insert("missed_calls", null, ContentValues().apply {
+            put("e164", "919876543210")
+            put("occurred_at", now)
+            put("state", Db.STATE_CANCELLED)
+        })
+        wdb.insert("outbox", null, ContentValues().apply {
+            put("channel", Db.CHANNEL_SMS)
+            put("to_e164", "919876543210")
+            put("body", "One")
+            put("status", Db.STATUS_SENT)
+            put("scheduled_at", now)
+        })
+        wdb.insert("outbox", null, ContentValues().apply {
+            put("channel", Db.CHANNEL_SMS)
+            put("to_e164", "919876543210")
+            put("body", "Two")
+            put("status", Db.STATUS_FAILED)
+            put("scheduled_at", now)
+        })
+
+        val counts = Stats.today(context)
+        assertEquals(1, counts.missed)
+        assertEquals(1, counts.sent)
+        assertEquals(1, counts.failed)
+        assertEquals(1, counts.cancelled)
+
+        assertTrue(CallLogReader.mayShareSuffix("+91 98765-43210", "919876543210"))
+        assertTrue(CallLogReader.mayShareSuffix("07700 900123", "447700900123"))
+        assertFalse(CallLogReader.mayShareSuffix("+91 98765 99999", "919876543210"))
+
+        Notifications.resetForTest()
+        Shadows.shadowOf(context as android.app.Application).grantPermissions(
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        )
+        val mgr = context.getSystemService(NotificationManager::class.java)!!
+        Notifications.updateWatchdog(context, "Sending 1 reply…")
+        val nm = Shadows.shadowOf(mgr)
+        assertEquals(1, nm.allNotifications.size)
+        // Repeat identical update should be deduplicated without posting a duplicate notification update.
+        mgr.cancelAll()
+        Notifications.updateWatchdog(context, "Sending 1 reply…")
+        assertEquals(0, nm.allNotifications.size)
     }
 }

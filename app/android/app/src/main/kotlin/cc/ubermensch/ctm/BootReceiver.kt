@@ -6,8 +6,8 @@ import android.content.Intent
 import android.os.UserManager
 
 /**
- * Restores the background machinery after a reboot, user unlock, or app update.
- * Direct-boot safe: avoids touching credential-encrypted SQLite storage before unlock.
+ * Restores scheduled alarms after reboot, user unlock, or app update without starting
+ * an idle foreground service. Direct-boot safe: avoids credential-encrypted storage pre-unlock.
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -29,13 +29,20 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        AppLog.i(TAG, "boot/unlock signal: ${intent.action}")
-        Db.get(context).logHealth("boot", intent.action)
-
-        Notifications.ensureChannels(context)
-        AlarmScheduler.rescheduleAll(context)
-        WatchdogService.ensureRunning(context)
-        ReplyXWidgetProvider.refreshAll(context)
+        val appContext = context.applicationContext
+        val actionName = intent.action
+        val pending = goAsync()
+        AppExecutors.io.execute {
+            try {
+                AppLog.i(TAG, "boot/unlock signal: $actionName")
+                Db.get(appContext).logHealth("boot", actionName)
+                Notifications.ensureChannels(appContext)
+                AlarmScheduler.rescheduleAll(appContext)
+                ReplyXWidgetProvider.refreshAll(appContext)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 
     companion object {

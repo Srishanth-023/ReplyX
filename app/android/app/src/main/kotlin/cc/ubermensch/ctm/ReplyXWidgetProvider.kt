@@ -21,10 +21,10 @@ class ReplyXWidgetProvider : AppWidgetProvider() {
             if (Settings.isEffectivelyPaused(context, now)) {
                 db.setSetting(Settings.MASTER_ENABLED, "1")
                 db.setSetting(Settings.PAUSE_UNTIL, "0")
-                WatchdogService.ensureRunning(context)
+                AlarmScheduler.rescheduleAll(context)
             } else {
                 db.setSetting(Settings.PAUSE_UNTIL, (now + 60 * 60 * 1000L).toString())
-                WatchdogService.ensureRunning(context)
+                AlarmScheduler.cancelPendingDispatches(context)
             }
             WatchdogService.requestTileRefresh(context)
             refreshAll(context)
