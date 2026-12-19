@@ -48,8 +48,16 @@ android {
     }
 
     signingConfigs {
+        named("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
         if (hasReleaseKey) {
             create("release") {
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
                 if (keystorePropertiesFile.exists()) {
                     keyAlias = keystoreProperties["keyAlias"] as String
                     keyPassword = keystoreProperties["keyPassword"] as String

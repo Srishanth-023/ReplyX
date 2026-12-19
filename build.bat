@@ -188,16 +188,24 @@ if exist "%APP_DIR%\android\key.properties" (
     set "REPLYX_ALLOW_DEBUG_SIGNING=1"
 )
 
-echo [1/5] Building ReplyX release APKs (v%BUILD_FULL%)...
+echo [1/6] Building universal ReplyX release APK (v%BUILD_FULL%)...
 pushd "%APP_DIR%"
-call "%FLUTTER_BIN%" build apk --release --split-per-abi --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
+call "%FLUTTER_BIN%" build apk --release --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
 if errorlevel 1 (
     popd
-    echo APK build failed.
+    echo Universal APK build failed.
     exit /b 1
 )
 
-echo [2/5] Building ReplyX release App Bundle (.aab) (v%BUILD_FULL%)...
+echo [2/6] Building split-ABI ReplyX release APKs (v%BUILD_FULL%)...
+call "%FLUTTER_BIN%" build apk --release --split-per-abi --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
+if errorlevel 1 (
+    popd
+    echo Split APK build failed.
+    exit /b 1
+)
+
+echo [3/6] Building ReplyX release App Bundle (.aab) (v%BUILD_FULL%)...
 call "%FLUTTER_BIN%" build appbundle --release --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
 if errorlevel 1 (
     popd
@@ -206,7 +214,7 @@ if errorlevel 1 (
 )
 popd
 
-echo [3/5] Checking connected Android device and staging release folder...
+echo [4/6] Checking connected Android device and staging release folder...
 set "DEVICE_ID="
 for /f "usebackq skip=1 tokens=1,2" %%A in (`"%ADB_BIN%" devices 2^>nul`) do (
     if "%%B"=="device" (
@@ -215,14 +223,14 @@ for /f "usebackq skip=1 tokens=1,2" %%A in (`"%ADB_BIN%" devices 2^>nul`) do (
     )
 )
 
-set "TARGET_ABI=arm64-v8a"
+set "TARGET_ABI=universal"
 if defined DEVICE_ID (
     for /f "usebackq delims=" %%A in (`"%ADB_BIN%" -s %DEVICE_ID% shell getprop ro.product.cpu.abi 2^>nul`) do (
         if not "%%A"=="" set "TARGET_ABI=%%A"
     )
 )
 
-set "APK_SRC=%OUT_DIR%\app-%TARGET_ABI%-release.apk"
+set "APK_SRC=%OUT_DIR%\app-release.apk"
 if not exist "%APK_SRC%" set "APK_SRC=%OUT_DIR%\app-arm64-v8a-release.apk"
 set "APK_OUT=%OUT_DIR%\ReplyX.apk"
 set "SHA_OUT=%OUT_DIR%\ReplyX.apk.sha256"
@@ -242,7 +250,16 @@ if defined APKSIGNER_BIN (
         echo Signature verification failed for %APK_OUT%.
         exit /b 1
     )
-    echo Signature verified.
+    for %%A in (arm64-v8a armeabi-v7a x86_64) do (
+        if exist "%OUT_DIR%\app-%%A-release.apk" (
+            call "%APKSIGNER_BIN%" verify "%OUT_DIR%\app-%%A-release.apk" >nul 2>&1
+            if errorlevel 1 (
+                echo Signature verification failed for app-%%A-release.apk.
+                exit /b 1
+            )
+        )
+    )
+    echo Signature verified ^(universal + split ABIs^).
 )
 
 set "RELEASE_DIR=%ROOT_DIR%\releases\build-v%BUILD_NAME%"
@@ -251,12 +268,12 @@ set "RELEASE_AAB_DIR=%RELEASE_DIR%\aab"
 if not exist "%RELEASE_APK_DIR%" mkdir "%RELEASE_APK_DIR%"
 if not exist "%RELEASE_AAB_DIR%" mkdir "%RELEASE_AAB_DIR%"
 
+copy /y "%APK_SRC%" "%RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%.apk" >nul
 for %%A in (arm64-v8a armeabi-v7a x86_64) do (
     if exist "%OUT_DIR%\app-%%A-release.apk" (
         copy /y "%OUT_DIR%\app-%%A-release.apk" "%RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%-%%A.apk" >nul
     )
 )
-copy /y "%APK_SRC%" "%RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%.apk" >nul
 
 if exist "%BUNDLE_OUT%" (
     copy /y "%BUNDLE_OUT%" "%RELEASE_AAB_DIR%\ReplyX-v%BUILD_NAME%.aab" >nul
@@ -288,7 +305,8 @@ if errorlevel 1 (
 
 echo.
 echo Staged release artifacts in: %RELEASE_DIR%
-echo   - %RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%.apk ^(%TARGET_ABI% + split ABIs^)
+echo   - %RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%.apk ^(universal: arm64-v8a, armeabi-v7a, x86_64^)
+echo   - %RELEASE_APK_DIR%\ReplyX-v%BUILD_NAME%-^<abi^>.apk ^(split ABIs^)
 echo   - %RELEASE_AAB_DIR%\ReplyX-v%BUILD_NAME%.aab
 echo   - %RELEASE_DIR%\RELEASE.md
 echo   - %RELEASE_DIR%\SHA256SUMS.txt
@@ -306,7 +324,7 @@ for /f "usebackq delims=" %%V in (`"%ADB_BIN%" -s %DEVICE_ID% shell "dumpsys pac
     echo Installed on %DEVICE_ID%: %%V
 )
 
-echo [4/5] Installing ReplyX.apk on %DEVICE_ID%...
+echo [5/6] Installing ReplyX.apk on %DEVICE_ID%...
 set "INSTALL_LOG=%TEMP%\replyx_adb_install_%RANDOM%_%RANDOM%.log"
 "%ADB_BIN%" -s %DEVICE_ID% install -r "%APK_OUT%" > "%INSTALL_LOG%" 2>&1
 set "INSTALL_RC=%ERRORLEVEL%"
@@ -338,7 +356,7 @@ del /f /q "%INSTALL_LOG%" >nul 2>&1
 
 "%ADB_BIN%" -s %DEVICE_ID% push "%APK_OUT%" /sdcard/Download/ReplyX.apk >nul
 
-echo [5/5] Launching ReplyX...
+echo [6/6] Launching ReplyX...
 "%ADB_BIN%" -s %DEVICE_ID% shell am start -W -n arm.sri.cbe/.MainActivity
 if errorlevel 1 (
     echo Launch failed.

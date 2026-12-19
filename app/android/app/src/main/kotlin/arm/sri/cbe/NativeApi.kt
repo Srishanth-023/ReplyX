@@ -341,8 +341,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     } else {
                         DeviceSetup.RUNTIME_PERMISSIONS
                     }
-                    val missing = targets.filterNot {
-                        DeviceSetup.isGranted(context, it)
+                    val missing = targets.filterNot { perm ->
+                        (perm == android.Manifest.permission.POST_NOTIFICATIONS &&
+                            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) ||
+                            DeviceSetup.isGranted(context, perm)
                     }
                     if (missing.isNotEmpty()) {
                         activity.requestPermissions(

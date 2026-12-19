@@ -8,6 +8,7 @@
 -keep class arm.sri.cbe.SmsResultReceiver { *; }
 -keep class arm.sri.cbe.WatchdogService { *; }
 -keep class arm.sri.cbe.ReplyXTileService { *; }
+-keep class arm.sri.cbe.AccessibilityTileService { *; }
 -keep class arm.sri.cbe.ReplyXWidgetProvider { *; }
 -keep class arm.sri.cbe.WhatsAppAutomationService { *; }
 -keep class go.** { *; }
