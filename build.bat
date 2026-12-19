@@ -302,6 +302,9 @@ if not defined DEVICE_ID (
 )
 
 echo Using device: %DEVICE_ID%
+for /f "usebackq delims=" %%V in (`"%ADB_BIN%" -s %DEVICE_ID% shell "dumpsys package arm.sri.cbe | grep -m1 versionCode" 2^>nul`) do (
+    echo Installed on %DEVICE_ID%: %%V
+)
 
 echo [4/5] Installing ReplyX.apk on %DEVICE_ID%...
 set "INSTALL_LOG=%TEMP%\replyx_adb_install_%RANDOM%_%RANDOM%.log"
@@ -319,6 +322,12 @@ if not "%INSTALL_RC%"=="0" (
             echo.
             echo Install blocked: existing arm.sri.cbe on %DEVICE_ID% uses a different signing key.
             echo Preserving existing app data; back up your rules/settings and uninstall manually before installing this build.
+        )
+        findstr /C:"INSTALL_FAILED_VERSION_DOWNGRADE" "%INSTALL_LOG%" >nul 2>&1
+        if not errorlevel 1 (
+            echo.
+            echo Install blocked: existing arm.sri.cbe on %DEVICE_ID% has a higher versionCode than v%BUILD_FULL%.
+            echo Either uninstall the existing ReplyX app first, or rebuild with a higher +buildNumber ^(e.g. %BUILD_NAME%+4^).
         )
     )
     del /f /q "%INSTALL_LOG%" >nul 2>&1
