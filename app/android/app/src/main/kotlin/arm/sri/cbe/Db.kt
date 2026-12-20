@@ -508,7 +508,7 @@ class Db private constructor(context: Context) :
         insertSettingIfAbsent(db, Settings.MAX_SMS_PER_DAY, "50")
         insertSettingIfAbsent(db, Settings.AUTO_RETRY_SMS, "1")
         insertSettingIfAbsent(db, Settings.NOTIFICATION_PRIVACY, Settings.PRIVACY_FULL)
-        insertSettingIfAbsent(db, Settings.HISTORY_RETENTION_DAYS, "0")
+        insertSettingIfAbsent(db, Settings.HISTORY_RETENTION_DAYS, "90")
     }
 
     /** A working configuration out of the box, so the app does something useful on day one. */
@@ -546,7 +546,7 @@ class Db private constructor(context: Context) :
             Settings.MAX_SMS_PER_DAY to "50",
             Settings.AUTO_RETRY_SMS to "1",
             Settings.NOTIFICATION_PRIVACY to Settings.PRIVACY_FULL,
-            Settings.HISTORY_RETENTION_DAYS to "0",
+            Settings.HISTORY_RETENTION_DAYS to "90",
             Settings.ACTIVE_MODE_ID to "0",
             Settings.VOICEMAIL_ENABLED to "0",
             Settings.VOICEMAIL_ANSWER_DELAY_SECONDS to "20",
@@ -634,7 +634,17 @@ class Db private constructor(context: Context) :
         } finally {
             db.endTransaction()
         }
+        if (deleted > 0) compact(db)
         return deleted
+    }
+
+    /** Shrinks the WAL file and refreshes query stats after a large delete; failures are harmless. */
+    private fun compact(db: SQLiteDatabase) {
+        try {
+            db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).close()
+            db.rawQuery("PRAGMA optimize", null).close()
+        } catch (_: Exception) {
+        }
     }
 }
 

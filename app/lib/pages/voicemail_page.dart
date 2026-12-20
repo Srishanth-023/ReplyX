@@ -68,7 +68,7 @@ class _VoiceGreetingRecorderControlState
 
   void _startPolling() {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 250), (_) async {
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 400), (_) async {
       if (!mounted) return;
       if (_recording) {
         try {
@@ -488,7 +488,7 @@ class _VoicemailPageState extends State<VoicemailPage> {
         _load().then((_) => app.refresh()).catchError((Object _) {}),
       );
       _playTimer?.cancel();
-      _playTimer = Timer.periodic(const Duration(milliseconds: 250), (_) async {
+      _playTimer = Timer.periodic(const Duration(milliseconds: 400), (_) async {
         if (!mounted) return;
         try {
           final cur = await Native.voicemailPlaybackStatus();

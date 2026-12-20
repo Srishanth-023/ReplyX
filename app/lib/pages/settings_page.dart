@@ -577,8 +577,8 @@ class _SettingsPageState extends State<SettingsPage> {
         showChevron: true,
         onTap: () => _pickAndSave<int>(
           title: 'History retention',
-          options: const [0, 7, 30, 90, 365],
-          labels: const ['Forever', '7 days', '30 days', '90 days', '1 year'],
+          options: const [7, 30, 90, 365, 0],
+          labels: const ['7 days', '30 days', '90 days', '1 year', 'Forever'],
           current: status.historyRetentionDays,
           onPicked: (v) => app.set('history_retention_days', '$v'),
         ),

@@ -120,6 +120,8 @@ class CallAndDispatchSuiteTest {
             put("scheduled_at", now - 400_000L)
         })
 
+        // Fixed 2023 timestamps would fall outside the 90-day default retention.
+        Db.get(context).setSetting(Settings.HISTORY_RETENTION_DAYS, "0")
         AlarmScheduler.rescheduleAll(context, now = now)
 
         db.rawQuery("SELECT state FROM missed_calls WHERE id = ?", arrayOf(dueId.toString())).use { c ->
