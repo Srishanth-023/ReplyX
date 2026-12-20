@@ -409,20 +409,18 @@ class VoicemailService : Service() {
         try {
             initLatch.await(5, TimeUnit.SECONDS)
             if (!ok || callEndedSignal.get()) return
-            val langRes = tts.setLanguage(Locale.getDefault())
-            if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts.setLanguage(Locale.US)
-            }
             val rate = Settings.str(this, Settings.VOICEMAIL_TTS_RATE, "1.0")
                 .toFloatOrNull()?.coerceIn(0.6f, 1.8f) ?: 1.0f
-            tts.setSpeechRate(rate)
+            TtsVoice.configure(tts, rate)
 
             val doneLatch = CountDownLatch(1)
-            val utteranceId = "vm_${UUID.randomUUID()}"
+            val baseId = "vm_${UUID.randomUUID()}"
+            // Sentences are queued separately; only the last one (or any error) ends the wait.
+            val lastId = java.util.concurrent.atomic.AtomicReference<String?>(null)
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) = Unit
                 override fun onDone(id: String?) {
-                    doneLatch.countDown()
+                    if (id == lastId.get()) doneLatch.countDown()
                 }
 
                 @Deprecated("Deprecated in Java")
@@ -434,8 +432,8 @@ class VoicemailService : Service() {
             val params = android.os.Bundle().apply {
                 putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_VOICE_CALL)
             }
-            val speakRes = tts.speak(trimmed, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-            if (speakRes == TextToSpeech.SUCCESS) {
+            lastId.set(TtsVoice.speak(tts, trimmed, baseId, params))
+            if (lastId.get() != null) {
                 awaitOrAbort(doneLatch, 45_000L)
             }
         } catch (_: InterruptedException) {

@@ -339,11 +339,13 @@ object VoicemailAudio {
             throw IllegalStateException("Text-to-speech engine is not available on this phone")
         }
 
-        val utteranceId = "preview_${UUID.randomUUID()}"
-        tts.setSpeechRate(rate)
+        val baseId = "preview_${UUID.randomUUID()}"
+        TtsVoice.configure(tts, rate)
+        val lastId = java.util.concurrent.atomic.AtomicReference<String?>(null)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) = Unit
             override fun onDone(id: String?) {
+                if (id != lastId.get()) return
                 if (withBeep) playBeep(streamType = AudioManager.STREAM_MUSIC)
                 synchronized(lock) {
                     if (playbackMode == "tts") {
@@ -361,8 +363,8 @@ object VoicemailAudio {
             }
         })
 
-        val res = tts.speak(rendered, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-        if (res != TextToSpeech.SUCCESS) {
+        lastId.set(TtsVoice.speak(tts, rendered, baseId, null))
+        if (lastId.get() == null) {
             synchronized(lock) { playbackMode = "idle" }
             throw IllegalStateException("Could not play text-to-speech preview")
         }
