@@ -245,6 +245,7 @@ class VoicemailTest {
         }
         val orphanFile = File(VoicemailAudio.greetingsDir(context), "orphan.m4a").apply {
             writeBytes(byteArrayOf(9, 9))
+            setLastModified(System.currentTimeMillis() - 60L * 60 * 1000L) // past the settle grace
         }
 
         db.insert("voicemails", null, ContentValues().apply {

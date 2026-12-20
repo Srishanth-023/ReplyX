@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:ctm/main.dart';
@@ -128,10 +129,13 @@ void main() {
 
     // Template body is NOT directly listed on Home; clicking Templates opens TemplatesPage.
     expect(find.text('Driving now, call you soon'), findsNothing);
-    final templatesTile = find.text('Templates');
-    await tester.scrollUntilVisible(templatesTile, 200);
+    // Templates now lives in Settings; open it directly.
+    unawaited(
+      Navigator.of(tester.element(find.byType(HomePage))).push(
+        CupertinoPageRoute<void>(builder: (_) => const TemplatesPage()),
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(templatesTile);
     await tester.pumpAndSettle();
 
     expect(find.byType(TemplatesPage), findsOneWidget);
@@ -148,7 +152,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(FavoritesPage), findsOneWidget);
-    await tester.tap(find.text('Select from Contacts'));
+    await tester.tap(find.text('Add a favorite'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('From Contacts'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Alex'));

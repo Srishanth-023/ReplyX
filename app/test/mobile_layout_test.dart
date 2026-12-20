@@ -59,7 +59,7 @@ void main() {
       expect(theme.textTheme.textStyle.fontFamily, 'Inter');
       expect(MediaQuery.textScalerOf(context).scale(16), 32);
       expect(find.text('Waits 1 minute before replying'), findsOneWidget);
-      expect(find.text('9:00 AM–5:00 PM'), findsOneWidget);
+      expect(find.text('Schedules'), findsWidgets);
 
       await tester.tap(find.text('Log'));
       await tester.pumpAndSettle();
@@ -80,6 +80,8 @@ void main() {
 
     await tester.pumpWidget(const ReplyXApp());
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
     final templatesNav = find.text('Templates');
     await tester.ensureVisible(templatesNav);
     await tester.pumpAndSettle();
@@ -95,7 +97,7 @@ void main() {
 
     tester.view.viewInsets = const FakeViewPadding(bottom: 160);
     await tester.pumpAndSettle();
-    final save = find.text('Save template only');
+    final save = find.text('Just save');
     await tester.ensureVisible(save);
     await tester.pumpAndSettle();
     expect(save.hitTestable(), findsOneWidget);

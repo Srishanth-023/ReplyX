@@ -74,7 +74,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('On-device'), findsOneWidget);
-      expect(find.text('Link this phone directly'), findsOneWidget);
+      expect(find.text('Connect WhatsApp'), findsOneWidget);
       expect(find.text('Invite code (XXXX-XXXX-XXXX)'), findsNothing);
 
       await tester.enterText(find.byType(CupertinoTextField), '+919876543210');

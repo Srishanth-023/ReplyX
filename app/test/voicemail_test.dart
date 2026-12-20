@@ -134,6 +134,10 @@ void main() {
 
     expect(find.byType(VoicemailPage), findsOneWidget);
     expect(find.text('Auto-answer voicemail'), findsOneWidget);
+    await tester.dragUntilVisible(find.text('More options'), find.byType(ListView).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
     expect(find.text('Custom, schedule & favorite voicemail'), findsOneWidget);
     expect(find.text("Favorite callers' voicemail"), findsOneWidget);
     expect(find.text('Voicemail schedules'), findsOneWidget);
@@ -214,7 +218,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Driving'), findsOneWidget);
-    expect(find.textContaining('VM: Custom text voice'), findsOneWidget);
+    expect(find.textContaining('Custom voicemail'), findsOneWidget);
     expect(find.text('Add Mode widget to home screen'), findsOneWidget);
 
     await tester.pumpWidget(
@@ -225,7 +229,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Guide & Help'), findsOneWidget);
-    expect(find.text('1. Quick start (3 steps)'), findsOneWidget);
+    expect(find.text('Get started'), findsOneWidget);
 
     await tester.pumpWidget(
       AppScope(
@@ -236,8 +240,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Required for Auto-Reply'), findsOneWidget);
-    expect(find.text('Optional — Voicemail'), findsOneWidget);
+    expect(find.text('Required'), findsOneWidget);
+    expect(find.text('Only for voicemail'), findsOneWidget);
     expect(find.text('Grant'), findsOneWidget);
   });
 }
