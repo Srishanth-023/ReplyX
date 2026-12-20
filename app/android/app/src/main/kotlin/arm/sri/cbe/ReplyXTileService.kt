@@ -36,10 +36,15 @@ class ReplyXTileService : TileService() {
     private fun syncTile() {
         val tile = qsTile ?: return
         val active = !Settings.isEffectivelyPaused(this)
+        val mode = ModeSwitcher.activeMode(this)
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = "ReplyX"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = if (active) "Active" else "Paused"
+            tile.subtitle = when {
+                !active -> "Paused"
+                mode != null -> mode.name
+                else -> "Active"
+            }
         }
         tile.updateTile()
     }

@@ -153,6 +153,11 @@ object AlarmScheduler {
         if (retentionDays > 0) {
             db.pruneExpiredHistory(retentionDays)
         }
+        val vmRetentionDays = Settings.int(context, Settings.VOICEMAIL_RETENTION_DAYS, 30)
+        if (vmRetentionDays > 0) {
+            VoicemailAudio.pruneExpiredVoicemails(context, vmRetentionDays)
+        }
+        VoicemailAudio.pruneOrphanFiles(context)
 
         // Recover interrupted missed_calls dispatching rows (> 5m old) before expiry checks.
         db.writableDatabase.update(

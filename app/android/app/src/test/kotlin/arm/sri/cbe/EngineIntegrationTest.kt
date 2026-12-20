@@ -214,7 +214,7 @@ class EngineIntegrationTest {
         assertTrue(health.getBoolean("permissionsGranted"))
 
         val setup = DeviceSetup.status(context)
-        assertEquals(6, setup.getJSONArray("permissions").length())
+        assertEquals(7, setup.getJSONArray("permissions").length())
 
         Notifications.ensureChannels(context)
         val n = Notifications.watchdog(context, "Ready")

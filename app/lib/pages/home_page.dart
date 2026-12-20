@@ -6,10 +6,12 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'configuration_page.dart';
 import 'favorites_page.dart';
+import 'guide_page.dart';
 import 'modes_page.dart';
 import 'numbers_page.dart';
 import 'schedules_page.dart';
 import 'templates_page.dart';
+import 'voicemail_page.dart';
 import 'whatsapp_link_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -56,6 +58,17 @@ class _HomePageState extends State<HomePage> {
               backgroundColor: colors.background.withValues(alpha: 0.78),
               border: Border(
                 bottom: BorderSide(color: colors.glassSeparator, width: 0.6),
+              ),
+              trailing: CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(32, 32),
+                onPressed: () => Navigator.of(context).push(
+                  CupertinoPageRoute<void>(builder: (_) => const GuidePage()),
+                ),
+                child: Icon(
+                  CupertinoIcons.question_circle,
+                  color: colors.tint,
+                ),
               ),
             ),
             CupertinoSliverRefreshControl(onRefresh: app.refresh),
@@ -659,6 +672,26 @@ class _HomePageState extends State<HomePage> {
             CupertinoPageRoute<void>(builder: (_) => const FavoritesPage()),
           ),
         ),
+        InsetTile(
+          title: 'Voicemail',
+          subtitle: status.voicemailSettingEnabled
+              ? 'Answers after ${status.voicemailAnswerDelaySeconds}s · Speaks & records reply'
+              : 'Auto-answer, speak greeting & save replies',
+          leading: GlyphBadge(
+            icon: CupertinoIcons.recordingtape,
+            color: status.unreadVoicemailsCount > 0 ||
+                    status.voicemailSettingEnabled
+                ? colors.tint
+                : null,
+          ),
+          value: status.unreadVoicemailsCount > 0
+              ? '${status.unreadVoicemailsCount} new'
+              : (status.voicemailSettingEnabled ? 'On' : 'Off'),
+          showChevron: true,
+          onTap: () => Navigator.of(context).push(
+            CupertinoPageRoute<void>(builder: (_) => const VoicemailPage()),
+          ),
+        ),
       ],
     );
   }
@@ -707,6 +740,15 @@ class _HomePageState extends State<HomePage> {
           showChevron: true,
           onTap: () => Navigator.of(context).push(
             CupertinoPageRoute<void>(builder: (_) => const WhatsAppLinkPage()),
+          ),
+        ),
+        InsetTile(
+          title: 'Guide & Help',
+          subtitle: 'Widgets, Quick Settings, voicemail & setup tips',
+          leading: const GlyphBadge(icon: CupertinoIcons.book_fill),
+          showChevron: true,
+          onTap: () => Navigator.of(context).push(
+            CupertinoPageRoute<void>(builder: (_) => const GuidePage()),
           ),
         ),
       ],

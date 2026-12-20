@@ -111,7 +111,10 @@ object Stats {
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
         val smsAvailable = SmsSender.canSend(context)
-        val permsGranted = DeviceSetup.RUNTIME_PERMISSIONS.all { DeviceSetup.isGranted(context, it) }
+        val voicemailOn = Settings.bool(context, Settings.VOICEMAIL_ENABLED, false)
+        val permsGranted = DeviceSetup.RUNTIME_PERMISSIONS
+            .filter { voicemailOn || it != android.Manifest.permission.RECORD_AUDIO }
+            .all { DeviceSetup.isGranted(context, it) }
         val batteryOk = DeviceSetup.ignoringBatteryOptimizations(context)
         val exactAlarmsOk = DeviceSetup.canScheduleExactAlarms(context)
 

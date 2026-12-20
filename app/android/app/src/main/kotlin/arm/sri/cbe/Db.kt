@@ -20,7 +20,7 @@ class Db private constructor(context: Context) :
 
     companion object {
         private const val NAME = "autoreply.db"
-        const val VERSION = 7
+        const val VERSION = 9
 
         @Volatile
         private var instance: Db? = null
@@ -66,6 +66,11 @@ class Db private constructor(context: Context) :
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
+        // WAL + NORMAL gives crash-safe durability with much faster writes and lower flash wear.
+        db.rawQuery("PRAGMA synchronous = NORMAL", null).close()
+        db.rawQuery("PRAGMA temp_store = MEMORY", null).close()
+        // Cap SQLite page cache at ~4 MiB for low RAM & steady performance.
+        db.rawQuery("PRAGMA cache_size = -4000", null).close()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -194,6 +199,7 @@ class Db private constructor(context: Context) :
 
         createTemplatesTable(db)
         createModesAndFavoritesTables(db)
+        createVoicemailsTable(db)
         seedDefaults(db)
     }
 
@@ -201,10 +207,11 @@ class Db private constructor(context: Context) :
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS message_templates (
-              id         INTEGER PRIMARY KEY AUTOINCREMENT,
-              body       TEXT NOT NULL,
-              mode_id    INTEGER REFERENCES modes(id) ON DELETE SET NULL,
-              created_at INTEGER NOT NULL
+              id              INTEGER PRIMARY KEY AUTOINCREMENT,
+              body            TEXT NOT NULL,
+              mode_id         INTEGER REFERENCES modes(id) ON DELETE SET NULL,
+              voice_file_path TEXT,
+              created_at      INTEGER NOT NULL
             )
             """.trimIndent()
         )
@@ -217,9 +224,13 @@ class Db private constructor(context: Context) :
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS modes (
-              id         INTEGER PRIMARY KEY AUTOINCREMENT,
-              name       TEXT NOT NULL UNIQUE,
-              created_at INTEGER NOT NULL
+              id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+              name                    TEXT NOT NULL UNIQUE,
+              voicemail_enabled       INTEGER NOT NULL DEFAULT 1,
+              voicemail_greeting_mode TEXT NOT NULL DEFAULT 'inherit',
+              voicemail_text          TEXT,
+              voicemail_file_path     TEXT,
+              created_at              INTEGER NOT NULL
             )
             """.trimIndent()
         )
@@ -236,17 +247,46 @@ class Db private constructor(context: Context) :
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS favorite_messages (
-              id          INTEGER PRIMARY KEY AUTOINCREMENT,
-              favorite_id INTEGER NOT NULL REFERENCES favorites(id) ON DELETE CASCADE,
-              body        TEXT NOT NULL,
-              mode_id     INTEGER REFERENCES modes(id) ON DELETE SET NULL,
-              is_selected INTEGER NOT NULL DEFAULT 0,
-              created_at  INTEGER NOT NULL
+              id              INTEGER PRIMARY KEY AUTOINCREMENT,
+              favorite_id     INTEGER NOT NULL REFERENCES favorites(id) ON DELETE CASCADE,
+              body            TEXT NOT NULL,
+              mode_id         INTEGER REFERENCES modes(id) ON DELETE SET NULL,
+              is_selected     INTEGER NOT NULL DEFAULT 0,
+              voice_file_path TEXT,
+              voicemail_text  TEXT,
+              created_at      INTEGER NOT NULL
             )
             """.trimIndent()
         )
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_fav_msg_fav ON favorite_messages(favorite_id, is_selected DESC, id DESC)"
+        )
+    }
+
+    private fun createVoicemailsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS voicemails (
+              id              INTEGER PRIMARY KEY AUTOINCREMENT,
+              missed_call_id  INTEGER REFERENCES missed_calls(id) ON DELETE SET NULL,
+              number          TEXT,
+              e164            TEXT,
+              contact_name    TEXT,
+              file_path       TEXT NOT NULL,
+              duration_ms     INTEGER NOT NULL DEFAULT 0,
+              greeting_source TEXT NOT NULL DEFAULT 'tts',
+              greeting_label  TEXT,
+              greeting_text   TEXT,
+              created_at      INTEGER NOT NULL,
+              is_read         INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_voicemails_time ON voicemails(created_at DESC, id DESC)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_voicemails_unread ON voicemails(is_read, created_at DESC)"
         )
     }
 
@@ -388,6 +428,33 @@ class Db private constructor(context: Context) :
             insertSettingIfAbsent(db, Settings.ACTIVE_MODE_ID, "0")
             insertSettingIfAbsent(db, Settings.FALLBACK_NAME, "there")
         }
+        if (oldVersion < 8) {
+            createVoicemailsTable(db)
+            addColumnIfMissing(db, "favorite_messages", "voice_file_path", "TEXT")
+            addColumnIfMissing(db, "favorite_messages", "voicemail_text", "TEXT")
+            addColumnIfMissing(db, "message_templates", "voice_file_path", "TEXT")
+            seedVoicemailSettings(db)
+        }
+        if (oldVersion < 9) {
+            addColumnIfMissing(db, "modes", "voicemail_enabled", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "modes", "voicemail_greeting_mode", "TEXT NOT NULL DEFAULT 'inherit'")
+            addColumnIfMissing(db, "modes", "voicemail_text", "TEXT")
+            addColumnIfMissing(db, "modes", "voicemail_file_path", "TEXT")
+            insertSettingIfAbsent(db, Settings.VOICEMAIL_RETENTION_DAYS, "30")
+        }
+    }
+
+    private fun seedVoicemailSettings(db: SQLiteDatabase) {
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_ENABLED, "0")
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_ANSWER_DELAY_SECONDS, "20")
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_MAX_DURATION_SECONDS, "60")
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_GREETING_MODE, Settings.VM_MODE_TTS)
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_GREETING_TEXT, Settings.DEFAULT_VOICEMAIL_GREETING)
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_GREETING_FILE, "")
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_TTS_RATE, "1.0")
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_BEEP_ENABLED, "1")
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_AUDIENCE, Settings.VM_AUDIENCE_ALL)
+        insertSettingIfAbsent(db, Settings.VOICEMAIL_RETENTION_DAYS, "30")
     }
 
     private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, definition: String) {
@@ -471,6 +538,16 @@ class Db private constructor(context: Context) :
             Settings.NOTIFICATION_PRIVACY to Settings.PRIVACY_FULL,
             Settings.HISTORY_RETENTION_DAYS to "0",
             Settings.ACTIVE_MODE_ID to "0",
+            Settings.VOICEMAIL_ENABLED to "0",
+            Settings.VOICEMAIL_ANSWER_DELAY_SECONDS to "20",
+            Settings.VOICEMAIL_MAX_DURATION_SECONDS to "60",
+            Settings.VOICEMAIL_GREETING_MODE to Settings.VM_MODE_TTS,
+            Settings.VOICEMAIL_GREETING_TEXT to Settings.DEFAULT_VOICEMAIL_GREETING,
+            Settings.VOICEMAIL_GREETING_FILE to "",
+            Settings.VOICEMAIL_TTS_RATE to "1.0",
+            Settings.VOICEMAIL_BEEP_ENABLED to "1",
+            Settings.VOICEMAIL_AUDIENCE to Settings.VM_AUDIENCE_ALL,
+            Settings.VOICEMAIL_RETENTION_DAYS to "30",
         )
         defaults.forEach { (key, value) ->
             db.insert("settings", null, ContentValues().apply {

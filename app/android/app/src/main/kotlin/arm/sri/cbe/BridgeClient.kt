@@ -25,11 +25,26 @@ object BridgeClient {
     data class Registration(val deviceId: String, val token: String)
     data class SessionHandle(val sessionId: String, val linkUrl: String, val expiresAt: Long)
 
-    private fun baseUrl(context: Context): String =
-        Settings.str(context, Settings.BRIDGE_URL, "https://ctm.ubermensch.cc").trimEnd('/')
+    /** The bearer token only ever travels over HTTPS. */
+    private fun baseUrl(context: Context): String {
+        val url = Settings.str(context, Settings.BRIDGE_URL, "https://ctm.ubermensch.cc").trimEnd('/')
+        if (!url.startsWith("https://", ignoreCase = true)) {
+            throw BridgeError("The bridge URL must start with https://", "insecure_url", false)
+        }
+        return url
+    }
 
-    private fun token(context: Context): String? =
-        Settings.str(context, Settings.BRIDGE_TOKEN, "").takeIf { it.isNotBlank() }
+    private fun token(context: Context): String? {
+        val stored = Settings.str(context, Settings.BRIDGE_TOKEN, "").takeIf { it.isNotBlank() }
+            ?: return null
+        val plain = TokenVault.open(stored) ?: return null
+        if (!stored.startsWith(TokenVault.PREFIX)) {
+            // Legacy plaintext token: seal it in place on first use.
+            val sealed = TokenVault.seal(plain)
+            if (sealed != plain) Db.get(context).setSetting(Settings.BRIDGE_TOKEN, sealed)
+        }
+        return plain
+    }
 
     fun isLinked(context: Context): Boolean =
         token(context) != null &&
@@ -43,7 +58,7 @@ object BridgeClient {
         val registration = Registration(json.getString("deviceId"), json.getString("token"))
         Db.get(context).apply {
             setSetting(Settings.BRIDGE_DEVICE_ID, registration.deviceId)
-            setSetting(Settings.BRIDGE_TOKEN, registration.token)
+            setSetting(Settings.BRIDGE_TOKEN, TokenVault.seal(registration.token))
         }
         return registration
     }

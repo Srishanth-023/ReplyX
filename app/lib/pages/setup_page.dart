@@ -4,7 +4,11 @@ import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// First-run onboarding and re-openable permission/background checklist.
+/// First-run onboarding and enhanced re-openable permission/background checklist.
+///
+/// Features per-permission Grant buttons, core vs optional (voicemail) grouping,
+/// automatic "Open Settings" fallback when Android stops showing the system dialog,
+/// and live refresh whenever the user returns from system dialogs or settings.
 class SetupPage extends StatefulWidget {
   const SetupPage({
     super.key,
@@ -22,6 +26,9 @@ class SetupPage extends StatefulWidget {
 class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   SetupStatus? _status;
   bool _finishing = false;
+  bool _requestingAll = false;
+  String? _requestingOne;
+  final Set<String> _triedAndStillDenied = {};
 
   @override
   void initState() {
@@ -44,9 +51,57 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   Future<void> _load() async {
     try {
       final status = await Native.setupStatus();
-      if (mounted) setState(() => _status = status);
+      if (!mounted) return;
+      for (final p in status.permissions) {
+        if (p.granted) _triedAndStillDenied.remove(p.permission);
+      }
+      setState(() => _status = status);
     } catch (e) {
       if (mounted) await showError(context, e);
+    }
+  }
+
+  Future<void> _grantAll() async {
+    if (_requestingAll) return;
+    setState(() => _requestingAll = true);
+    try {
+      await Native.requestPermissions();
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await _load();
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    } finally {
+      if (mounted) setState(() => _requestingAll = false);
+    }
+  }
+
+  Future<void> _grantSingle(PermissionItem item) async {
+    if (_requestingOne != null) return;
+    if (_triedAndStillDenied.contains(item.permission)) {
+      await Native.openSystemPage('app_settings');
+      return;
+    }
+    setState(() => _requestingOne = item.permission);
+    try {
+      final res = await Native.requestSinglePermission(item.permission);
+      final shouldShow = res['shouldShowRationale'] as bool? ?? true;
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await _load();
+      final stillDenied =
+          _status?.permissions.any(
+            (p) => p.permission == item.permission && !p.granted,
+          ) ??
+          false;
+      if (stillDenied && !shouldShow && mounted) {
+        setState(() => _triedAndStillDenied.add(item.permission));
+      } else if (stillDenied && mounted) {
+        // Track attempt so if user taps again after Android blocks the dialog, we offer App Settings.
+        setState(() => _triedAndStillDenied.add(item.permission));
+      }
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    } finally {
+      if (mounted) setState(() => _requestingOne = null);
     }
   }
 
@@ -70,7 +125,9 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
               : ListView(
                   children: [
                     if (!widget.reviewMode) _welcome(colors),
-                    _permissionsSection(colors, status),
+                    _progressCard(colors, status),
+                    _corePermissionsSection(colors, status),
+                    _voicemailPermissionsSection(colors, status),
                     _backgroundSection(colors, status),
                     if (status.vendorSteps.isNotEmpty)
                       _vendorSection(colors, status),
@@ -84,88 +141,182 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   }
 
   Widget _welcome(AppColors colors) => Padding(
-    padding: const EdgeInsets.fromLTRB(28, 32, 28, 8),
+    padding: const EdgeInsets.fromLTRB(28, 28, 28, 4),
     child: Column(
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: Image.asset(
             'assets/brand/icon_256.png',
-            width: 68,
-            height: 68,
+            width: 64,
+            height: 64,
           ),
         ),
-        const SizedBox(height: AppSpace.page),
+        const SizedBox(height: 12),
         Text('ReplyX', style: AppText.largeTitle.copyWith(color: colors.label)),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Text(
-          'Automatic SMS replies for missed calls.',
+          'Auto-reply SMS & voicemail for missed calls.',
           textAlign: TextAlign.center,
           style: AppText.callout.copyWith(color: colors.secondaryLabel),
-        ),
-        const SizedBox(height: AppSpace.sm),
-        Text(
-          'Grant phone, call log, and SMS access to continue.',
-          textAlign: TextAlign.center,
-          style: AppText.footnote.copyWith(color: colors.tertiaryLabel),
         ),
       ],
     ),
   );
 
-  Widget _permissionsSection(AppColors colors, SetupStatus status) =>
-      InsetSection(
-        header: 'Permissions',
-        margin: const EdgeInsetsDirectional.fromSTEB(
-          AppSpace.page,
-          AppSpace.section,
-          AppSpace.page,
-          0,
+  Widget _progressCard(AppColors colors, SetupStatus status) {
+    final total = status.permissions.length + 2; // + battery + exact alarms
+    final done =
+        status.grantedCount +
+        (status.batteryUnrestricted ? 1 : 0) +
+        (status.exactAlarms ? 1 : 0);
+    final fraction = total == 0 ? 1.0 : (done / total).clamp(0.0, 1.0);
+    final readyLabel = status.ready
+        ? 'All required access granted — ready to run'
+        : '${status.coreGrantedCount} of ${status.coreTotalCount} core permissions granted';
+
+    return InsetSection(
+      margin: const EdgeInsetsDirectional.fromSTEB(
+        AppSpace.page,
+        AppSpace.section,
+        AppSpace.page,
+        0,
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      readyLabel,
+                      style: AppText.subhead.copyWith(
+                        color: status.ready ? colors.success : colors.label,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '$done/$total',
+                    style: AppText.caption.copyWith(
+                      color: colors.secondaryLabel,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Container(
+                  height: 6,
+                  width: double.infinity,
+                  color: colors.fill,
+                  child: FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: fraction,
+                    child: Container(
+                      color: status.ready ? colors.success : colors.tint,
+                    ),
+                  ),
+                ),
+              ),
+              if (!status.allPermissionsGranted) ...[
+                const SizedBox(height: 12),
+                PrimaryButton(
+                  label: 'Grant all missing permissions',
+                  busy: _requestingAll,
+                  onPressed: _grantAll,
+                ),
+              ],
+            ],
+          ),
         ),
-        footer: status.allPermissionsGranted
-            ? null
-            : 'Required to detect missed calls and send SMS automatically.',
-        children: [
-          ...status.permissions.map(
-            (p) => InsetTile(
-              title: p.label,
-              subtitle: p.why,
-              leading: GlyphBadge(
-                icon: p.granted
-                    ? CupertinoIcons.checkmark_alt
-                    : CupertinoIcons.circle,
-                color: p.granted ? colors.success : colors.secondaryLabel,
+      ],
+    );
+  }
+
+  Widget _corePermissionsSection(AppColors colors, SetupStatus status) {
+    final core = status.permissions.where((p) => !p.optional).toList();
+    return InsetSection(
+      header: 'Required for Auto-Reply',
+      footer:
+          'Tap Grant next to any permission. If Android hides the popup after previous denials, the button switches to Settings.',
+      children: [for (final p in core) _permissionTile(colors, p)],
+    );
+  }
+
+  Widget _voicemailPermissionsSection(AppColors colors, SetupStatus status) {
+    final optional = status.permissions.where((p) => p.optional).toList();
+    if (optional.isEmpty) return const SizedBox.shrink();
+    return InsetSection(
+      header: 'Optional — Voicemail',
+      footer:
+          'Only needed if you use Voicemail auto-answer or record your own custom voice greeting.',
+      children: [for (final p in optional) _permissionTile(colors, p)],
+    );
+  }
+
+  Widget _permissionTile(AppColors colors, PermissionItem p) {
+    final busy = _requestingOne == p.permission;
+    final useSettings = _triedAndStillDenied.contains(p.permission);
+
+    return InsetTile(
+      title: p.label,
+      subtitle: p.why,
+      leading: GlyphBadge(
+        icon: p.granted
+            ? CupertinoIcons.checkmark_circle_fill
+            : CupertinoIcons.circle,
+        color: p.granted ? colors.success : colors.warning,
+      ),
+      trailing: p.granted
+          ? Text(
+              'Granted',
+              style: AppText.caption.copyWith(
+                color: colors.success,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          : busy
+          ? const CupertinoActivityIndicator(radius: 8)
+          : CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              minimumSize: const Size(0, 30),
+              color: useSettings ? colors.warning : colors.tint,
+              borderRadius: BorderRadius.circular(AppRadius.chip),
+              onPressed: () => _grantSingle(p),
+              child: Text(
+                useSettings ? 'Settings' : 'Grant',
+                style: AppText.caption.copyWith(
+                  color: useSettings ? CupertinoColors.black : colors.onTint,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
-          if (!status.allPermissionsGranted)
-            InsetTile(
-              title: 'Grant missing permissions',
-              titleColor: colors.tint,
-              onTap: () async {
-                await Native.requestPermissions();
-                await _load();
-              },
-            ),
-        ],
-      );
+    );
+  }
 
   Widget _backgroundSection(
     AppColors colors,
     SetupStatus status,
   ) => InsetSection(
-    header: 'Background execution',
+    header: 'Background & battery reliability',
     footer:
-        'Needed so delayed replies and daily summaries run reliably while the device is locked.',
+        'Unrestricted battery keeps call detection fast while consuming minimal power (event-driven, zero polling).',
     children: [
       InsetTile(
         title: 'Unrestricted battery use',
         subtitle: status.batteryUnrestricted
-            ? 'Granted'
-            : 'Required — prevents Android from stopping the call watcher',
+            ? 'Granted — reliable background detection'
+            : 'Recommended — stops Android from pausing call watching',
         leading: GlyphBadge(
           icon: status.batteryUnrestricted
-              ? CupertinoIcons.checkmark_alt
+              ? CupertinoIcons.checkmark_circle_fill
               : CupertinoIcons.bolt_fill,
           color: status.batteryUnrestricted ? colors.success : colors.warning,
         ),
@@ -178,10 +329,10 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
         title: 'Exact alarms',
         subtitle: status.exactAlarms
             ? 'Granted'
-            : 'Recommended — avoids system delays on scheduled replies',
+            : 'Recommended — avoids delays on scheduled replies',
         leading: GlyphBadge(
           icon: status.exactAlarms
-              ? CupertinoIcons.checkmark_alt
+              ? CupertinoIcons.checkmark_circle_fill
               : CupertinoIcons.alarm_fill,
           color: status.exactAlarms ? colors.success : colors.warning,
         ),
@@ -227,6 +378,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
         children: [
           InsetTile(
             title: 'Open Android app info',
+            subtitle: 'Manually toggle any permission or battery option',
             titleColor: colors.tint,
             showChevron: true,
             onTap: () => Native.openSystemPage('app_settings'),
@@ -237,7 +389,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
 
     final ready = status.ready;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpace.page, 28, AppSpace.page, 0),
+      padding: const EdgeInsets.fromLTRB(AppSpace.page, 24, AppSpace.page, 0),
       child: PrimaryButton(
         label: ready ? 'Start watching for calls' : 'Complete required setup',
         busy: _finishing,

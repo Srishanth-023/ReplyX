@@ -5,6 +5,7 @@ import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'modes_page.dart';
+import 'voicemail_page.dart';
 
 /// Lists favorite contacts; pick contacts from phone Contacts and tap any favorite to set custom messages.
 class FavoritesPage extends StatefulWidget {
@@ -480,11 +481,17 @@ class _FavoriteDetailPageState extends State<FavoriteDetailPage> {
                         InsetTile(
                           title: msg.body,
                           maxTitleLines: 3,
-                          subtitle: msg.modeName != null
-                              ? 'Mode: ${msg.modeName}'
-                              : (msg.isSelected
-                                    ? 'Selected default'
-                                    : 'Tap to select'),
+                          subtitle: [
+                            if (msg.modeName != null)
+                              'Mode: ${msg.modeName}'
+                            else if (msg.isSelected)
+                              'Selected default'
+                            else
+                              'Tap to select',
+                            if (msg.voiceFilePath != null &&
+                                msg.voiceFilePath!.isNotEmpty)
+                              'Voice recording',
+                          ].join(' · '),
                           leading: msg.modeId != null
                               ? GlyphBadge(
                                   icon: CupertinoIcons.sparkles,
@@ -552,8 +559,10 @@ class _FavoriteMessageSheet extends StatefulWidget {
 
 class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
   late final TextEditingController _controller;
+  late final TextEditingController _voicemailTextCtrl;
   late List<ModeItem> _modes;
   int? _selectedModeId;
+  String? _voiceFilePath;
   bool _isSelected = true;
   MessageShape? _shape;
   bool _saving = false;
@@ -565,8 +574,12 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
     super.initState();
     _modes = widget.modes;
     _selectedModeId = widget.existing?.modeId;
+    _voiceFilePath = widget.existing?.voiceFilePath;
     _isSelected = widget.existing?.isSelected ?? true;
     _controller = TextEditingController(text: widget.existing?.body ?? '');
+    _voicemailTextCtrl = TextEditingController(
+      text: widget.existing?.voicemailText ?? '',
+    );
     _controller.addListener(_describe);
     _describe();
   }
@@ -589,6 +602,7 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
   @override
   void dispose() {
     _controller.dispose();
+    _voicemailTextCtrl.dispose();
     super.dispose();
   }
 
@@ -622,6 +636,12 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
         body: text,
         modeId: _selectedModeId,
         isSelected: _isSelected,
+        voiceFilePath: _voiceFilePath,
+        updateVoiceFile: true,
+        voicemailText: _voicemailTextCtrl.text.trim().isEmpty
+            ? null
+            : _voicemailTextCtrl.text.trim(),
+        updateVoicemailText: true,
       );
       await widget.onSaved();
       if (mounted) Navigator.of(context).pop();
@@ -717,6 +737,36 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'VOICEMAIL VOICE (OPTIONAL)',
+            style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
+          ),
+          const SizedBox(height: 6),
+          CupertinoTextField(
+            controller: _voicemailTextCtrl,
+            placeholder: 'Spoken greeting (defaults to message above)',
+            maxLines: 2,
+            minLines: 1,
+            style: AppText.subhead.copyWith(color: colors.label),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              border: Border.all(color: colors.border, width: 0.8),
+            ),
+          ),
+          const SizedBox(height: 8),
+          VoiceGreetingRecorderControl(
+            prefix: 'fav_${widget.favoriteId}',
+            filePath: _voiceFilePath,
+            ttsPreviewText: () {
+              final custom = _voicemailTextCtrl.text.trim();
+              return custom.isNotEmpty ? custom : _controller.text.trim();
+            },
+            onFileChanged: (newPath) =>
+                setState(() => _voiceFilePath = newPath),
           ),
           const SizedBox(height: 10),
           Row(

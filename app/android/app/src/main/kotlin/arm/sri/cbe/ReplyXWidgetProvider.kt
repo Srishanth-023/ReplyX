@@ -59,9 +59,15 @@ class ReplyXWidgetProvider : AppWidgetProvider() {
         private fun updateOne(context: Context, mgr: AppWidgetManager, widgetId: Int) {
             val paused = Settings.isEffectivelyPaused(context)
             val today = Stats.today(context)
+            val activeMode = ModeSwitcher.activeMode(context)
 
             val views = RemoteViews(context.packageName, R.layout.replyx_widget)
-            views.setTextViewText(R.id.widget_status, if (paused) "Paused" else "Active")
+            val statusText = when {
+                paused -> "Paused"
+                activeMode != null -> "Active · ${activeMode.name}"
+                else -> "Active"
+            }
+            views.setTextViewText(R.id.widget_status, statusText)
             views.setTextViewText(
                 R.id.widget_summary,
                 "${today.missed} missed · ${today.sent} sent today",
