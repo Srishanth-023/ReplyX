@@ -20,6 +20,7 @@ class MainActivity : FlutterActivity() {
         CallState.syncFromTelephony(this)
         Notifications.ensureChannels(this)
         AlarmScheduler.rescheduleAll(this)
+        AutoModes.sync(this)
         if (Settings.bool(this, Settings.MASTER_ENABLED, true)) {
             WatchdogService.ensureRunning(this)
         }

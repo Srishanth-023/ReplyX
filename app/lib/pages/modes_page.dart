@@ -4,6 +4,7 @@ import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'auto_modes_page.dart';
 
 /// Prompts the user to create or rename a reply Mode, returning the updated payload if saved.
 Future<ModesPayload?> showModeEditorDialog(
@@ -305,6 +306,25 @@ class _ModesPageState extends State<ModesPage> {
                         title: 'Create mode',
                         leading: const GlyphBadge(icon: CupertinoIcons.add),
                         onTap: () => _createOrEdit(),
+                      ),
+                    ],
+                  ),
+                  InsetSection(
+                    header: 'Automatic',
+                    children: [
+                      InsetTile(
+                        title: 'Switch modes automatically',
+                        subtitle: 'During calendar events or in the car',
+                        leading: GlyphBadge(
+                          icon: CupertinoIcons.wand_stars,
+                          color: colors.tint,
+                        ),
+                        showChevron: true,
+                        onTap: () => Navigator.of(context).push(
+                          CupertinoPageRoute<void>(
+                            builder: (_) => const AutoModesPage(),
+                          ),
+                        ),
                       ),
                     ],
                   ),

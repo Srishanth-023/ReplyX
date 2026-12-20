@@ -34,6 +34,7 @@ class BootReceiver : BroadcastReceiver() {
 
         Notifications.ensureChannels(context)
         AlarmScheduler.rescheduleAll(context)
+        AutoModes.sync(context)
         WatchdogService.ensureRunning(context)
         ReplyXWidgetProvider.refreshAll(context)
     }

@@ -627,7 +627,8 @@ class PlaceholderChipBar extends StatelessWidget {
     '{name}',
     '{time}',
     '{date}',
-    '{callback_time}',
+    '{return_time}',
+    '{day}',
     '{reason}',
     '{attempt}',
   ];

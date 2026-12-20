@@ -137,6 +137,27 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
 
             // ---- modes ------------------------------------------------------------
             "getModes" -> reply(result) { modesPayload() }
+            "getAutoModeStatus" -> reply(result) { autoModeStatus() }
+            "getBondedDevices" -> reply(result) { bondedDevices() }
+            "requestAutoPermission" -> {
+                val permission = call.argument<String>("permission")
+                val activity = activity()
+                val allowed = setOf(
+                    android.Manifest.permission.READ_CALENDAR,
+                    android.Manifest.permission.BLUETOOTH_CONNECT,
+                )
+                if (permission == null || permission !in allowed) {
+                    result.error("invalid_input", "Unsupported permission", null)
+                } else if (activity == null) {
+                    result.error("no_activity", "The app window is not available", null)
+                } else {
+                    if (context.checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        activity.requestPermissions(arrayOf(permission), MainActivity.PERMISSION_REQUEST_CODE)
+                    }
+                    result.success(JSONObject().put("ok", true).toString())
+                }
+            }
+            "getReplyStats" -> reply(result) { replyStats(call.argument<Int>("days") ?: 7) }
             "saveMode" -> reply(result) {
                 val id = saveMode(
                     id = call.argument<Number>("id")?.toLong(),
@@ -510,6 +531,64 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             .put("recent", logEntries(limit = 5, offset = 0, beforeOccurredAt = null, beforeId = null, dayStart = null, statusFilter = null, channelFilter = null, search = null, pendingCallbacksOnly = false))
     }
 
+    private fun autoModeStatus(): JSONObject = JSONObject()
+        .put("calendarGranted", AutoModes.calendarGranted(context))
+        .put("bluetoothGranted", AutoModes.bluetoothGranted(context))
+        .put("calendarBusy", AutoModes.calendarBusy(context))
+        .put("drivingConnected", Settings.bool(context, Settings.DRIVING_CONNECTED, false))
+        .put("appliedModeId", Settings.long(context, Settings.AUTO_MODE_APPLIED, 0L))
+
+    /** Paired Bluetooth devices, for picking the car. Empty without permission. */
+    @Suppress("MissingPermission")
+    private fun bondedDevices(): JSONObject {
+        val arr = JSONArray()
+        if (AutoModes.bluetoothGranted(context)) {
+            try {
+                context.getSystemService(android.bluetooth.BluetoothManager::class.java)
+                    ?.adapter?.bondedDevices?.sortedBy { it.name ?: it.address }?.forEach {
+                        arr.put(JSONObject().put("name", it.name ?: it.address).put("address", it.address))
+                    }
+            } catch (_: SecurityException) {
+            }
+        }
+        return JSONObject().put("devices", arr)
+    }
+
+    /** Replies sent and missed calls per day, plus the most frequent callers. */
+    private fun replyStats(daysIn: Int): JSONObject {
+        val days = daysIn.coerceIn(1, 90)
+        val dayMs = 24 * 60 * 60 * 1000L
+        val todayStart = Stats.startOfToday()
+        val from = todayStart - (days - 1) * dayMs
+        val db = Db.get(context).readableDatabase
+        val missed = IntArray(days)
+        val sent = IntArray(days)
+        fun bucket(ts: Long) = ((Stats.startOfDay(ts) - from) / dayMs).toInt().coerceIn(0, days - 1)
+        db.rawQuery("SELECT occurred_at FROM missed_calls WHERE occurred_at >= ?", arrayOf(from.toString()))
+            .use { c -> while (c.moveToNext()) missed[bucket(c.getLong(0))]++ }
+        db.rawQuery(
+            "SELECT scheduled_at FROM outbox WHERE scheduled_at >= ? AND status IN (?,?,?,?)",
+            arrayOf(from.toString(), Db.STATUS_SENT, Db.STATUS_DELIVERED, Db.STATUS_PARTIALLY_SENT, Db.STATUS_PARTIALLY_DELIVERED),
+        ).use { c -> while (c.moveToNext()) sent[bucket(c.getLong(0))]++ }
+        val perDay = JSONArray()
+        for (i in 0 until days) {
+            perDay.put(JSONObject().put("day", from + i * dayMs).put("missed", missed[i]).put("sent", sent[i]))
+        }
+        val top = JSONArray()
+        db.rawQuery(
+            "SELECT COALESCE(e164, number), MAX(contact_name), COUNT(*) AS n FROM missed_calls " +
+                "WHERE occurred_at >= ? AND COALESCE(e164, number) IS NOT NULL " +
+                "GROUP BY COALESCE(e164, number) ORDER BY n DESC LIMIT 5",
+            arrayOf(from.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                top.put(JSONObject().put("number", c.getString(0)).putOrNull("name", c.getString(1)).put("count", c.getInt(2)))
+            }
+        }
+        return JSONObject().put("days", perDay).put("topCallers", top)
+            .put("totalMissed", missed.sum()).put("totalSent", sent.sum())
+    }
+
     private fun applySetting(key: String, value: String) {
         val db = Db.get(context)
         db.setSetting(key, value)
@@ -540,6 +619,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
 
             Settings.DAILY_SUMMARY_ENABLED, Settings.DAILY_SUMMARY_MINUTE ->
                 AlarmScheduler.scheduleDailySummary(context)
+
+            Settings.CALENDAR_MODE_ENABLED, Settings.CALENDAR_MODE_ID,
+            Settings.DRIVING_MODE_ENABLED, Settings.DRIVING_MODE_ID, Settings.DRIVING_BT_ADDRESS ->
+                AutoModes.sync(context)
 
             Settings.HISTORY_RETENTION_DAYS -> {
                 val days = value.toIntOrNull() ?: 0

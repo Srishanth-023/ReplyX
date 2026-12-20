@@ -4,6 +4,7 @@ import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'stats_page.dart';
 import 'favorites_page.dart';
 import 'guide_page.dart';
 import 'modes_page.dart';
@@ -614,6 +615,13 @@ class _HomePageState extends State<HomePage> {
           value: '${status.favoritesCount}',
           showChevron: true,
           onTap: () => open(const FavoritesPage()),
+        ),
+        InsetTile(
+          title: 'Stats',
+          subtitle: 'Missed calls and replies over time',
+          leading: const GlyphBadge(icon: CupertinoIcons.chart_bar_fill),
+          showChevron: true,
+          onTap: () => open(const StatsPage()),
         ),
         InsetTile(
           title: 'More settings',

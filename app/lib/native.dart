@@ -349,6 +349,23 @@ class Native {
         .toList();
   }
 
+  // ---- automatic modes & stats ----------------------------------------------------
+
+  static Future<Map<String, dynamic>> autoModeStatus() => _call('getAutoModeStatus');
+
+  static Future<List<Map<String, dynamic>>> bondedDevices() async {
+    final json = await _call('getBondedDevices');
+    return ((json['devices'] as List?) ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  static Future<void> requestAutoPermission(String permission) =>
+      _call('requestAutoPermission', {'permission': permission});
+
+  static Future<Map<String, dynamic>> replyStats({int days = 7}) =>
+      _call('getReplyStats', {'days': days});
+
   // ---- backup & diagnostics -----------------------------------------------------
 
   static Future<Map<String, dynamic>> exportConfig({
