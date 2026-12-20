@@ -66,10 +66,10 @@ class _SchedulesPageState extends State<SchedulesPage> {
           children: [
             InsetSection(
               margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              header: 'Time schedules',
-              footer: (app.status?.autoCutOnSchedule ?? true)
-                  ? 'Incoming calls ring for 6 seconds during an active schedule, then cut and send your reply.'
-                  : 'Replies are sent for missed calls during enabled schedule windows.',
+              header: timeRules.isEmpty ? null : 'Your schedules',
+              footer: timeRules.isEmpty
+                  ? 'Pick a time window, like 22:00–07:00, and ReplyX sends your reply for calls you miss in it.'
+                  : 'Tap a schedule to edit it. Use the switch to turn it on or off.',
               children: [
                 for (final rule in timeRules)
                   InsetTile(
@@ -82,12 +82,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                           rule.daysOfWeek!.isNotEmpty)
                         rule.daysLabel,
                       if (rule.messages.isNotEmpty) rule.messages.first,
-                      if (!rule.voicemailEnabled)
-                        'VM: Off'
-                      else if (rule.voicemailFilePath?.isNotEmpty ?? false)
-                        'VM: Voice recording'
-                      else if (rule.voicemailText?.trim().isNotEmpty ?? false)
-                        'VM: Custom text voice',
+                      if (!rule.voicemailEnabled) 'Voicemail off',
                     ].join(' · '),
                     trailing: Semantics(
                       label: rule.name,

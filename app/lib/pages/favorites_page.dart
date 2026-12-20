@@ -165,38 +165,18 @@ class _FavoritesPageState extends State<FavoritesPage> {
             ? const Center(child: CupertinoActivityIndicator())
             : ListView(
                 children: [
-                  InsetSection(
-                    margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    header: 'Add favorite',
-                    footer:
-                        'Favorite people always receive their custom message instead of your common default or schedule reply.',
-                    children: [
-                      InsetTile(
-                        title: 'Select from Contacts',
-                        leading: GlyphBadge(
-                          icon: CupertinoIcons.person_crop_circle_badge_plus,
-                          color: colors.tint,
-                        ),
-                        showChevron: true,
-                        onTap: _pickFromContacts,
-                      ),
-                      InsetTile(
-                        title: 'Add phone number manually',
-                        leading: const GlyphBadge(icon: CupertinoIcons.add),
-                        onTap: _addManually,
-                      ),
-                    ],
-                  ),
                   if (_favorites.isEmpty)
                     const EmptyState(
                       icon: CupertinoIcons.heart_fill,
                       title: 'No favorites yet',
                       message:
-                          'Select someone from Contacts to set custom messages and per-mode replies just for them.',
+                          'Add the people who matter. They always get their own personal reply.',
                     )
                   else
                     InsetSection(
-                      header: 'Favorite contacts',
+                      margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      footer:
+                          'Favorites always get their own message instead of the default or schedule reply.',
                       children: [
                         for (final fav in _favorites)
                           InsetTile(
@@ -212,9 +192,51 @@ class _FavoritesPageState extends State<FavoritesPage> {
                           ),
                       ],
                     ),
+                  InsetSection(
+                    children: [
+                      InsetTile(
+                        title: 'Add a favorite',
+                        leading: GlyphBadge(
+                          icon: CupertinoIcons.person_crop_circle_badge_plus,
+                          color: colors.tint,
+                        ),
+                        showChevron: true,
+                        onTap: _chooseAddMethod,
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 24),
                 ],
               ),
+      ),
+    );
+  }
+
+  /// One entry point instead of two near-identical rows.
+  Future<void> _chooseAddMethod() async {
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _pickFromContacts();
+            },
+            child: const Text('From Contacts'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _addManually();
+            },
+            child: const Text('Type a phone number'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancel'),
+        ),
       ),
     );
   }

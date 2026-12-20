@@ -217,24 +217,51 @@ class _ModesPageState extends State<ModesPage> {
     }
   }
 
+  /// One short line: the reply, plus a note only when voicemail differs from the default.
   String _describeModeSubtitle(ModeItem mode) {
-    final smsPart = mode.templateBody?.isNotEmpty == true
+    final msg = mode.templateBody?.isNotEmpty == true
         ? mode.templateBody!
-        : 'No template mapped yet';
-    final vmPart = !mode.voicemailEnabled
-        ? 'VM: Off'
-        : switch (mode.voicemailGreetingMode) {
-            'recording' when (mode.voicemailFilePath?.isNotEmpty ?? false) =>
-              'VM: Custom voice',
-            'tts' when (mode.voicemailText?.trim().isNotEmpty ?? false) =>
-              'VM: Custom text voice',
-            _ when (mode.voicemailFilePath?.isNotEmpty ?? false) =>
-              'VM: Custom voice',
-            _ when (mode.voicemailText?.trim().isNotEmpty ?? false) =>
-              'VM: Custom text voice',
-            _ => 'VM: Inherit',
-          };
-    return '$smsPart\n$vmPart';
+        : 'No message yet';
+    if (!mode.voicemailEnabled) return '$msg · Voicemail off';
+    if (mode.hasCustomVoicemail) return '$msg · Custom voicemail';
+    return msg;
+  }
+
+  Future<void> _openModeActions(ModeItem mode) async {
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(mode.name),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _editModeVoicemail(mode);
+            },
+            child: const Text('Voicemail for this mode'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _createOrEdit(existing: mode);
+            },
+            child: const Text('Rename'),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _deleteMode(mode);
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
   }
 
   @override
@@ -263,7 +290,7 @@ class _ModesPageState extends State<ModesPage> {
                     margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                     header: 'Current mode',
                     footer:
-                        'When a mode is active, SMS and voicemail automatically switch to that mode\'s message or voice greeting. Tap the mic icon on any mode to set its voicemail.',
+                        'Tap a mode to use it. Replies and voicemail switch to that mode\'s message. Tap ⋯ to edit.',
                     children: [
                       InsetTile(
                         title: 'Normal (no mode)',
@@ -280,57 +307,23 @@ class _ModesPageState extends State<ModesPage> {
                         InsetTile(
                           title: mode.name,
                           subtitle: _describeModeSubtitle(mode),
-                          maxSubtitleLines: 3,
+                          maxSubtitleLines: 2,
                           leading: payload.activeModeId == mode.id
                               ? GlyphBadge(
                                   icon: CupertinoIcons.check_mark,
                                   color: colors.tint,
                                 )
                               : const SizedBox(width: 22),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CupertinoButton(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                ),
-                                minimumSize: Size.zero,
-                                onPressed: () => _editModeVoicemail(mode),
-                                child: Icon(
-                                  mode.voicemailEnabled
-                                      ? CupertinoIcons.recordingtape
-                                      : CupertinoIcons.mic_slash_fill,
-                                  size: 18,
-                                  color: mode.hasCustomVoicemail
-                                      ? colors.tint
-                                      : colors.secondaryLabel,
-                                ),
-                              ),
-                              CupertinoButton(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                ),
-                                minimumSize: Size.zero,
-                                onPressed: () => _createOrEdit(existing: mode),
-                                child: Icon(
-                                  CupertinoIcons.pencil,
-                                  size: 18,
-                                  color: colors.secondaryLabel,
-                                ),
-                              ),
-                              CupertinoButton(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                                minimumSize: Size.zero,
-                                onPressed: () => _deleteMode(mode),
-                                child: Icon(
-                                  CupertinoIcons.trash,
-                                  size: 17,
-                                  color: colors.danger,
-                                ),
-                              ),
-                            ],
+                          // One "more" button instead of three icons to decode.
+                          trailing: CupertinoButton(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(32, 32),
+                            onPressed: () => _openModeActions(mode),
+                            child: Icon(
+                              CupertinoIcons.ellipsis,
+                              size: 20,
+                              color: colors.secondaryLabel,
+                            ),
                           ),
                           onTap: () => _selectMode(mode.id),
                         ),
