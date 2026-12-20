@@ -26,6 +26,7 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   List<SimCard> _sims = const [];
+  bool _showAdvanced = false;
 
   @override
   void initState() {
@@ -64,12 +65,33 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _automationAndRules(app, status, colors),
+                  // Everyday options first; the long tail sits behind one tap.
+                  const SizedBox(height: AppSpace.sm),
                   _messagesAndChannels(app, status),
                   _quietHoursAndSummary(app, status),
-                  _callsAndFiltering(app, status, colors),
-                  _safeguardsAndPrivacy(app, status),
-                  _backupAndDiagnostics(colors),
+                  InsetSection(
+                    children: [
+                      InsetTile(
+                        title: _showAdvanced
+                            ? 'Hide advanced settings'
+                            : 'Advanced settings',
+                        subtitle:
+                            'Rules, filtering, limits, privacy, backup',
+                        leading: const GlyphBadge(
+                          icon: CupertinoIcons.slider_horizontal_3,
+                        ),
+                        showChevron: true,
+                        onTap: () =>
+                            setState(() => _showAdvanced = !_showAdvanced),
+                      ),
+                    ],
+                  ),
+                  if (_showAdvanced) ...[
+                    _automationAndRules(app, status, colors),
+                    _callsAndFiltering(app, status, colors),
+                    _safeguardsAndPrivacy(app, status),
+                    _backupAndDiagnostics(colors),
+                  ],
                   _systemAndAppearance(app, status, colors),
                   SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
                 ],

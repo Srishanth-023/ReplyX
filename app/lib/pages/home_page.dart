@@ -4,13 +4,10 @@ import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'configuration_page.dart';
 import 'favorites_page.dart';
 import 'guide_page.dart';
 import 'modes_page.dart';
-import 'numbers_page.dart';
 import 'schedules_page.dart';
-import 'templates_page.dart';
 import 'voicemail_page.dart';
 import 'whatsapp_link_page.dart';
 
@@ -91,9 +88,7 @@ class _HomePageState extends State<HomePage> {
                       status.health.pendingCallbacks,
                     ),
                   _defaultReply(context, app, status),
-                  _schedulesSummary(context, app, timeRules, activeTimeRule),
-                  _templatesAndPeople(context, app, status),
-                  _quickAccess(context, status, rules),
+                  _shortcuts(context, status, timeRules, activeTimeRule),
                   SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
                 ],
               ),
@@ -509,51 +504,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _schedulesSummary(
-    BuildContext context,
-    AppController app,
-    List<Rule> timeRules,
-    Rule? activeRule,
-  ) {
-    final colors = AppColors.of(context);
-    final String subtitle;
-    if (activeRule != null) {
-      subtitle =
-          'Active · ${When.minuteOfDay(activeRule.timeStart!)}–${When.minuteOfDay(activeRule.timeEnd!)}';
-    } else if (timeRules.isNotEmpty) {
-      final first = timeRules.first;
-      final range =
-          '${When.minuteOfDay(first.timeStart!)}–${When.minuteOfDay(first.timeEnd!)}';
-      subtitle = timeRules.length > 1
-          ? '$range (+${timeRules.length - 1} more)'
-          : range;
-    } else {
-      subtitle = 'Set time-based auto-replies';
-    }
-
-    return InsetSection(
-      header: 'Schedules',
-      footer: (app.status?.autoCutOnSchedule ?? true)
-          ? 'Incoming calls ring for 6 seconds during an active schedule, then cut and send your reply.'
-          : null,
-      children: [
-        InsetTile(
-          title: 'Schedules',
-          subtitle: subtitle,
-          leading: GlyphBadge(
-            icon: CupertinoIcons.clock_fill,
-            color: activeRule != null ? colors.tint : null,
-          ),
-          value: timeRules.isEmpty ? 'Off' : '${timeRules.length}',
-          showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const SchedulesPage()),
-          ),
-        ),
-      ],
-    );
-  }
-
   Future<void> _setReplyChannel(AppController app, String channel) async {
     try {
       await app.set('default_channel', channel);
@@ -616,140 +566,76 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _templatesAndPeople(
+  /// The few places people actually go next. Everything else lives under Settings.
+  Widget _shortcuts(
     BuildContext context,
-    AppController app,
     AppStatus status,
+    List<Rule> timeRules,
+    Rule? activeRule,
   ) {
     final colors = AppColors.of(context);
-    final tplCount = app.templates.isNotEmpty
-        ? app.templates.length
-        : status.templatesCount;
-    final activeModeLabel = status.activeModeName ?? 'Off';
-    final modeSubtitle = status.activeModeName != null
-        ? (status.activeModeTemplate?.isNotEmpty == true
-              ? status.activeModeTemplate!
-              : 'No template mapped to this mode yet')
-        : 'Switch all replies with one tap';
+    void open(Widget page) => Navigator.of(
+      context,
+    ).push(CupertinoPageRoute<void>(builder: (_) => page));
 
     return InsetSection(
-      header: 'Modes, templates & favorites',
+      header: 'Customize',
       children: [
         InsetTile(
-          title: 'Current mode',
-          subtitle: modeSubtitle,
-          maxSubtitleLines: 1,
+          title: 'Voicemail',
+          subtitle: status.voicemailSettingEnabled
+              ? 'Answers after ${status.voicemailAnswerDelaySeconds}s'
+              : 'Answer calls and take messages',
+          leading: GlyphBadge(
+            icon: CupertinoIcons.recordingtape,
+            color: status.voicemailSettingEnabled ? colors.tint : null,
+          ),
+          value: status.unreadVoicemailsCount > 0
+              ? '${status.unreadVoicemailsCount} new'
+              : (status.voicemailSettingEnabled ? 'On' : 'Off'),
+          showChevron: true,
+          onTap: () => open(const VoicemailPage()),
+        ),
+        InsetTile(
+          title: 'Modes',
+          subtitle: 'Switch every reply with one tap',
           leading: GlyphBadge(
             icon: CupertinoIcons.sparkles,
             color: status.activeModeId > 0 ? colors.tint : null,
           ),
-          value: activeModeLabel,
+          value: status.activeModeName ?? 'Off',
           showChevron: true,
-          onTap: () => Navigator.of(
-            context,
-          ).push(CupertinoPageRoute<void>(builder: (_) => const ModesPage())),
+          onTap: () => open(const ModesPage()),
         ),
         InsetTile(
-          title: 'Templates',
-          subtitle: 'Reusable messages and mode mappings',
-          leading: const GlyphBadge(icon: CupertinoIcons.doc_text_fill),
-          value: '$tplCount',
-          showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const TemplatesPage()),
+          title: 'Schedules',
+          subtitle: activeRule != null
+              ? 'Active now · ${When.minuteOfDay(activeRule.timeStart!)}–${When.minuteOfDay(activeRule.timeEnd!)}'
+              : 'Replies for set times of day',
+          leading: GlyphBadge(
+            icon: CupertinoIcons.clock_fill,
+            color: activeRule != null ? colors.tint : null,
           ),
+          value: timeRules.isEmpty ? 'Off' : '${timeRules.length}',
+          showChevron: true,
+          onTap: () => open(const SchedulesPage()),
         ),
         InsetTile(
           title: 'Favorites',
-          subtitle: 'Custom replies per contact (ignores schedules)',
+          subtitle: 'A personal reply for people who matter',
           leading: GlyphBadge(
             icon: CupertinoIcons.heart_fill,
             color: status.favoritesCount > 0 ? colors.tint : null,
           ),
           value: '${status.favoritesCount}',
           showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const FavoritesPage()),
-          ),
+          onTap: () => open(const FavoritesPage()),
         ),
         InsetTile(
-          title: 'Voicemail',
-          subtitle: status.voicemailSettingEnabled
-              ? 'Answers after ${status.voicemailAnswerDelaySeconds}s · Speaks & records reply'
-              : 'Auto-answer, speak greeting & save replies',
-          leading: GlyphBadge(
-            icon: CupertinoIcons.recordingtape,
-            color: status.unreadVoicemailsCount > 0 ||
-                    status.voicemailSettingEnabled
-                ? colors.tint
-                : null,
-          ),
-          value: status.unreadVoicemailsCount > 0
-              ? '${status.unreadVoicemailsCount} new'
-              : (status.voicemailSettingEnabled ? 'On' : 'Off'),
+          title: 'More settings',
+          leading: const GlyphBadge(icon: CupertinoIcons.gear_alt_fill),
           showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const VoicemailPage()),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _quickAccess(
-    BuildContext context,
-    AppStatus status,
-    List<Rule> rules,
-  ) {
-    final listLabel = switch (status.listMode) {
-      'blocklist' => 'Blocklist',
-      'allowlist' => 'Allowlist',
-      _ => 'Off',
-    };
-    final waValue = switch (status.whatsappMode) {
-      'local' => status.localWaLinked ? 'Linked' : 'Pair',
-      'bridge' => status.bridgeLinked ? 'Linked' : 'Pair',
-      _ => status.accessibilityEnabled ? 'Ready' : 'Setup',
-    };
-
-    return InsetSection(
-      header: 'Quick access',
-      children: [
-        InsetTile(
-          title: 'Advanced rules',
-          leading: const GlyphBadge(icon: CupertinoIcons.slider_horizontal_3),
-          value: rules.isEmpty ? 'None' : '${rules.length}',
-          showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const ConfigurationPage()),
-          ),
-        ),
-        InsetTile(
-          title: 'Number filter list',
-          leading: const GlyphBadge(icon: CupertinoIcons.person_2),
-          value: listLabel,
-          showChevron: true,
-          onTap: () => Navigator.of(
-            context,
-          ).push(CupertinoPageRoute<void>(builder: (_) => const NumbersPage())),
-        ),
-        InsetTile(
-          title: 'WhatsApp delivery',
-          leading: const GlyphBadge(icon: CupertinoIcons.chat_bubble_2),
-          value: waValue,
-          showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const WhatsAppLinkPage()),
-          ),
-        ),
-        InsetTile(
-          title: 'Guide & Help',
-          subtitle: 'Widgets, Quick Settings, voicemail & setup tips',
-          leading: const GlyphBadge(icon: CupertinoIcons.book_fill),
-          showChevron: true,
-          onTap: () => Navigator.of(context).push(
-            CupertinoPageRoute<void>(builder: (_) => const GuidePage()),
-          ),
+          onTap: () => widget.onOpenTab(2),
         ),
       ],
     );

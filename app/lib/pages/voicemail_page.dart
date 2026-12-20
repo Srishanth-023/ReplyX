@@ -398,6 +398,7 @@ class _VoicemailPageState extends State<VoicemailPage> {
   List<VoicemailItem> _voicemails = const [];
   VoicemailStorageStats? _storage;
   bool _cleaning = false;
+  bool _showMore = false;
   bool _loading = true;
   bool _micGranted = true;
   bool _answerGranted = true;
@@ -724,9 +725,24 @@ class _VoicemailPageState extends State<VoicemailPage> {
                   _summarySection(status, colors),
                   _inboxSection(colors),
                   _settingsSection(app, status, colors),
-                  _voicemailRulesSection(app, status, colors),
                   _greetingSection(app, status, colors, isRecordingMode),
-                  _storageSection(app, status, colors),
+                  InsetSection(
+                    children: [
+                      InsetTile(
+                        title: _showMore ? 'Hide more options' : 'More options',
+                        subtitle: 'Per-person and per-mode greetings, storage',
+                        leading: const GlyphBadge(
+                          icon: CupertinoIcons.slider_horizontal_3,
+                        ),
+                        showChevron: true,
+                        onTap: () => setState(() => _showMore = !_showMore),
+                      ),
+                    ],
+                  ),
+                  if (_showMore) ...[
+                    _voicemailRulesSection(app, status, colors),
+                    _storageSection(app, status, colors),
+                  ],
                   SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
                 ],
               ),
