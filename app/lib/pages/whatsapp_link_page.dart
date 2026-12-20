@@ -133,14 +133,14 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
                   children: [
                     InsetSection(
                       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      header: 'Delivery mode',
+                      header: 'How to send',
                       footer: switch (mode) {
                         'local' =>
-                          'Connects directly from this phone via WhatsApp Linked Devices (no server needed). Sends silently in the background even when WhatsApp is fingerprint-locked or your screen is off.',
+                          'Recommended. Sends quietly from this phone, even when it is locked. No server needed.',
                         'bridge' =>
-                          'Sends silently in the background via your configured bridge server — works even when your phone or WhatsApp is locked.',
+                          'Sends quietly through your own bridge server, even when this phone is locked.',
                         _ =>
-                          'Opens WhatsApp on screen and taps Send automatically. Cannot run while the screen or WhatsApp is locked.',
+                          'Opens WhatsApp and taps Send for you. Needs the screen unlocked.',
                       },
                       children: [
                         Padding(
@@ -192,13 +192,12 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       _hero(
         colors,
         icon: CupertinoIcons.lock_shield_fill,
-        title: 'Link this phone directly',
-        message:
-            'Pair once via WhatsApp › Linked devices. Replies then send silently in the background with no external server — even when WhatsApp has fingerprint lock or your screen is off.',
+        title: 'Connect WhatsApp',
+        message: 'Link once. After that, replies send by themselves.',
       ),
       InsetSection(
         footer:
-            'Enter this phone\'s WhatsApp number with country code (e.g. +${status.countryCode} …).',
+            'Your WhatsApp number, with country code (e.g. +${status.countryCode} …).',
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -361,27 +360,18 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       _hero(
         colors,
         icon: CupertinoIcons.checkmark_seal_fill,
-        title: 'WhatsApp is linked on-device',
-        message:
-            'Replies send silently in the background directly from this phone — even when WhatsApp is fingerprint-locked or your screen is off.',
+        title: 'WhatsApp is connected',
+        message: 'Replies send by themselves, even when your phone is locked.',
         iconColor: colors.success,
       ),
       InsetSection(
         children: [
           InsetTile(
-            title: 'Status',
-            value: _localConnected ? 'Connected' : 'Ready (connects on send)',
+            title: accountLabel,
+            subtitle: _localConnected ? 'Connected' : 'Ready',
             leading: StatusDot(
               color: _localConnected ? colors.success : colors.tint,
               size: 11,
-            ),
-          ),
-          InsetTile(
-            title: 'Account',
-            value: accountLabel,
-            leading: GlyphBadge(
-              icon: CupertinoIcons.device_phone_portrait,
-              color: colors.tint,
             ),
           ),
           if (!_localConnected)
@@ -397,7 +387,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       ),
       InsetSection(
         footer:
-            'Unlinking removes ReplyX from WhatsApp › Linked devices on this phone. You can pair again any time.',
+            'You can connect again any time.',
         children: [
           InsetTile(
             title: 'Unlink WhatsApp',
@@ -425,9 +415,8 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
   List<Widget> _deviceMode(AppStatus status, AppColors colors) => [
     InsetSection(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      header: 'Your WhatsApp on this phone',
-      footer:
-          'Opens your WhatsApp chat for the caller and taps Send automatically. Keep the screen unlocked and disable WhatsApp fingerprint lock.',
+      header: 'Setup needed',
+      footer: 'Keep the screen unlocked and turn off WhatsApp fingerprint lock.',
       children: [
         InsetTile(
           title: 'WhatsApp installed',
@@ -440,8 +429,8 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
         InsetTile(
           title: 'Accessibility service',
           subtitle: status.accessibilityEnabled
-              ? 'Enabled — ReplyX can tap Send in WhatsApp'
-              : 'Tap to enable ReplyX in Android Accessibility settings',
+              ? 'On'
+              : 'Tap to turn on ReplyX in Accessibility',
           leading: GlyphBadge(
             icon: CupertinoIcons.hand_draw_fill,
             color: status.accessibilityEnabled

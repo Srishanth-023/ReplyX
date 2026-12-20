@@ -95,7 +95,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       children: [
         if (_conflicts.isNotEmpty)
           InsetSection(
-            header: 'Rule conflicts detected',
+            header: 'Check these rules',
             children: [
               for (final warning in _conflicts)
                 InsetTile(
@@ -117,9 +117,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           )
         else
           InsetSection(
-            footer:
-                'Rules are checked from the top down and the first match wins. '
-                'Put your most specific conditions above the general ones.',
+            footer: 'Checked top to bottom. The first match is used.',
             children: [
               for (var i = 0; i < rules.length; i++)
                 _ruleTile(context, colors, rules, i),
@@ -134,8 +132,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
               onTap: () => _openEditor(context, null),
             ),
             InsetTile(
-              title: 'Test rules (Rule Simulator)',
-              subtitle: 'Dry-run a missed call without sending any message',
+              title: 'Try a test call',
+              subtitle: 'See which rule would reply. Nothing is sent.',
               leading: GlyphBadge(
                 icon: CupertinoIcons.lab_flask,
                 color: colors.tint,

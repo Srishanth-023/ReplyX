@@ -172,8 +172,8 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
         (status.exactAlarms ? 1 : 0);
     final fraction = total == 0 ? 1.0 : (done / total).clamp(0.0, 1.0);
     final readyLabel = status.ready
-        ? 'All required access granted — ready to run'
-        : '${status.coreGrantedCount} of ${status.coreTotalCount} core permissions granted';
+        ? 'All set'
+        : '${status.coreGrantedCount} of ${status.coreTotalCount} required permissions on';
 
     return InsetSection(
       margin: const EdgeInsetsDirectional.fromSTEB(
@@ -243,9 +243,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   Widget _corePermissionsSection(AppColors colors, SetupStatus status) {
     final core = status.permissions.where((p) => !p.optional).toList();
     return InsetSection(
-      header: 'Required for Auto-Reply',
-      footer:
-          'Tap Grant next to any permission. If Android hides the popup after previous denials, the button switches to Settings.',
+      header: 'Required',
       children: [for (final p in core) _permissionTile(colors, p)],
     );
   }
@@ -254,9 +252,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     final optional = status.permissions.where((p) => p.optional).toList();
     if (optional.isEmpty) return const SizedBox.shrink();
     return InsetSection(
-      header: 'Optional — Voicemail',
-      footer:
-          'Only needed if you use Voicemail auto-answer or record your own custom voice greeting.',
+      header: 'Only for voicemail',
       children: [for (final p in optional) _permissionTile(colors, p)],
     );
   }
@@ -305,15 +301,13 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     AppColors colors,
     SetupStatus status,
   ) => InsetSection(
-    header: 'Background & battery reliability',
-    footer:
-        'Unrestricted battery keeps call detection fast while consuming minimal power (event-driven, zero polling).',
+    header: 'Keep it running',
     children: [
       InsetTile(
         title: 'Unrestricted battery use',
         subtitle: status.batteryUnrestricted
-            ? 'Granted — reliable background detection'
-            : 'Recommended — stops Android from pausing call watching',
+            ? 'On'
+            : 'Stops Android from pausing ReplyX',
         leading: GlyphBadge(
           icon: status.batteryUnrestricted
               ? CupertinoIcons.checkmark_circle_fill
@@ -328,8 +322,8 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
       InsetTile(
         title: 'Exact alarms',
         subtitle: status.exactAlarms
-            ? 'Granted'
-            : 'Recommended — avoids delays on scheduled replies',
+            ? 'On'
+            : 'Keeps scheduled replies on time',
         leading: GlyphBadge(
           icon: status.exactAlarms
               ? CupertinoIcons.checkmark_circle_fill
@@ -345,10 +339,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   );
 
   Widget _vendorSection(AppColors colors, SetupStatus status) => InsetSection(
-    header: '${status.manufacturer} background settings',
-    footer:
-        'These OEM settings control whether background receivers stay active on '
-        '${status.model}.',
+    header: '${status.manufacturer} extra steps',
     children: status.vendorSteps
         .map(
           (step) => InsetTile(
@@ -377,8 +368,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
             '${status.androidVersion}.',
         children: [
           InsetTile(
-            title: 'Open Android app info',
-            subtitle: 'Manually toggle any permission or battery option',
+            title: 'Open Android app settings',
             titleColor: colors.tint,
             showChevron: true,
             onTap: () => Native.openSystemPage('app_settings'),
@@ -391,7 +381,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppSpace.page, 24, AppSpace.page, 0),
       child: PrimaryButton(
-        label: ready ? 'Start watching for calls' : 'Complete required setup',
+        label: ready ? 'Get started' : 'Turn on required permissions',
         busy: _finishing,
         onPressed: ready ? _finish : null,
       ),

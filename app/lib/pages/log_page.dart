@@ -150,22 +150,6 @@ class _LogPageState extends State<LogPage> {
                   ),
                 ),
               ),
-            if (_entries != null && _entries!.isNotEmpty)
-              SliverToBoxAdapter(
-                child: InsetSection(
-                  children: [
-                    InsetTile(
-                      title: 'Clear log history',
-                      titleColor: colors.danger,
-                      leading: GlyphBadge(
-                        icon: CupertinoIcons.trash,
-                        color: colors.danger,
-                      ),
-                      onTap: _confirmClear,
-                    ),
-                  ],
-                ),
-              ),
             SliverToBoxAdapter(
               child: SizedBox(
                 height: MediaQuery.paddingOf(context).bottom + 36,
@@ -226,8 +210,7 @@ class _LogPageState extends State<LogPage> {
   );
 
   Widget _controls(AppColors colors) => InsetSection(
-    header: 'Filter',
-    margin: const EdgeInsetsDirectional.fromSTEB(16, 20, 16, 0),
+    margin: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
     children: [
       Padding(
         padding: const EdgeInsets.all(12),
@@ -235,7 +218,7 @@ class _LogPageState extends State<LogPage> {
           children: [
             CupertinoSearchTextField(
               controller: _searchController,
-              placeholder: 'Search caller, number, or rule',
+              placeholder: 'Search',
               backgroundColor: colors.fill.withValues(alpha: 0.7),
               style: AppText.subhead.copyWith(color: colors.label),
               placeholderStyle: AppText.subhead.copyWith(

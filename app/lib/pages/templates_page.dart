@@ -85,9 +85,7 @@ class _TemplatesPageState extends State<TemplatesPage> {
           children: [
             InsetSection(
               margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              header: 'Saved templates',
-              footer:
-                  'Tap a template to use it as your default reply, or tap the pencil to edit and map it to a Mode (1 mode ↔ 1 template).',
+              footer: 'Tap a message to use it as your default reply.',
               children: [
                 for (final template in app.templates)
                   InsetTile(

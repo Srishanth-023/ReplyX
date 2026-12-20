@@ -78,13 +78,10 @@ class _NumbersPageState extends State<NumbersPage> {
                         16,
                         0,
                       ),
-                      header: 'Mode',
                       footer: switch (status.listMode) {
-                        'blocklist' =>
-                          'Everyone gets replies except the numbers below.',
-                        'allowlist' =>
-                          'Only the numbers below get replies. Everyone else is ignored.',
-                        _ => 'The list is ignored. Everyone gets replies.',
+                        'blocklist' => 'Everyone gets a reply except these numbers.',
+                        'allowlist' => 'Only these numbers get a reply.',
+                        _ => 'Everyone gets a reply.',
                       },
                       children: [
                         Padding(
@@ -139,7 +136,6 @@ class _NumbersPageState extends State<NumbersPage> {
                         )
                       else
                         InsetSection(
-                          header: 'Numbers',
                           children: filtered
                               .map(
                                 (n) => InsetTile(
@@ -165,7 +161,7 @@ class _NumbersPageState extends State<NumbersPage> {
                       InsetSection(
                         children: [
                           InsetTile(
-                            title: 'Select from Contacts',
+                            title: 'Add a number',
                             titleColor: colors.tint,
                             leading: GlyphBadge(
                               icon:
@@ -173,16 +169,7 @@ class _NumbersPageState extends State<NumbersPage> {
                               color: colors.tint,
                             ),
                             showChevron: true,
-                            onTap: _addFromContacts,
-                          ),
-                          InsetTile(
-                            title: 'Enter a number',
-                            titleColor: colors.tint,
-                            leading: GlyphBadge(
-                              icon: CupertinoIcons.add,
-                              color: colors.tint,
-                            ),
-                            onTap: _addNumber,
+                            onTap: _showAddOptions,
                           ),
                         ],
                       ),
