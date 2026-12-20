@@ -31,6 +31,10 @@ data class StoredRule(
     val channel: String,
     val delaySeconds: Int?,
     val messages: List<String>,
+    val voicemailEnabled: Boolean = true,
+    val voicemailGreetingMode: String = "inherit",
+    val voicemailText: String? = null,
+    val voicemailFilePath: String? = null,
 )
 
 /**
@@ -108,6 +112,10 @@ object RuleEngine {
                         channel = c.str("channel", Db.CHANNEL_SMS),
                         delaySeconds = c.intOrNull("delay_seconds"),
                         messages = messagesByRule[id] ?: emptyList(),
+                        voicemailEnabled = c.int("voicemail_enabled", 1) != 0,
+                        voicemailGreetingMode = c.str("voicemail_greeting_mode", "inherit"),
+                        voicemailText = c.strOrNull("voicemail_text"),
+                        voicemailFilePath = c.strOrNull("voicemail_file_path"),
                     )
                 )
             }

@@ -68,11 +68,13 @@ class VoicemailService : Service() {
             ACTION_SCHEDULE -> {
                 val sessionId = intent.getStringExtra(EXTRA_SESSION_ID)
                 val ringStartedAt = intent.getLongExtra(EXTRA_RING_STARTED_AT, 0L)
+                // startForegroundService() requires startForeground() within seconds, even if we
+                // then bail out; skipping it crashes the app (ForegroundServiceDidNotStart).
+                startVoicemailForeground("Waiting to answer call for voicemail…")
                 if (sessionId.isNullOrBlank()) {
-                    if (activeSessionId == null) stopSelf()
+                    finishIfIdle()
                     return START_NOT_STICKY
                 }
-                startVoicemailForeground("Waiting to answer call for voicemail…")
                 scheduleAnswer(sessionId, ringStartedAt)
             }
 
@@ -154,35 +156,35 @@ class VoicemailService : Service() {
         val activeRing = CallState.currentRingSession(this)
         if (activeRing == null || activeRing.sessionId != sessionId) {
             AppLog.i(TAG, "ring ended before voicemail timer fired for session=$sessionId")
-            stopSelf()
+            finishIfIdle()
             return
         }
         if (!VoicemailResolver.shouldAnswerForCall(this, activeRing.number)) {
             AppLog.i(TAG, "voicemail conditions no longer match for session=$sessionId")
-            stopSelf()
+            finishIfIdle()
             return
         }
         if (!DeviceSetup.isGranted(this, android.Manifest.permission.ANSWER_PHONE_CALLS)) {
             Db.get(this).logHealth("voicemail_denied", "ANSWER_PHONE_CALLS permission missing")
-            stopSelf()
+            finishIfIdle()
             return
         }
         if (!DeviceSetup.isGranted(this, android.Manifest.permission.RECORD_AUDIO)) {
             Db.get(this).logHealth("voicemail_denied", "RECORD_AUDIO permission missing")
-            stopSelf()
+            finishIfIdle()
             return
         }
 
         val pm = getSystemService(PowerManager::class.java)
         val wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autoreply:voicemail-$sessionId")
         val maxDurationSec = Settings.int(this, Settings.VOICEMAIL_MAX_DURATION_SECONDS, 60).coerceIn(10, 180)
-        wakeLock?.acquire((maxDurationSec + 30) * 1000L)
+        // Covers answer settle + greeting (<= 2 x 45s) + beep + the full recording window.
+        wakeLock?.acquire((maxDurationSec + 120) * 1000L)
 
+        // Not reset here: an IDLE that landed after the ring check above must still win.
         activeSessionId = sessionId
-        callEndedSignal.set(false)
 
         val audioManager = getSystemService(AudioManager::class.java)
-        val prevMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
         @Suppress("DEPRECATION")
         val prevSpeaker = audioManager?.isSpeakerphoneOn ?: false
 
@@ -269,7 +271,7 @@ class VoicemailService : Service() {
                 } catch (_: SecurityException) {}
             }
 
-            if (outputFile.exists() && outputFile.length() > 0L && recordedDurationMs >= 500L) {
+            if (outputFile.exists() && outputFile.length() > 0L && recordedDurationMs >= MIN_VOICEMAIL_MS) {
                 val vmId = persistVoicemail(
                     rawNumber = rawNumber,
                     e164 = e164,
@@ -291,7 +293,7 @@ class VoicemailService : Service() {
         } finally {
             stopAndReleaseRecorder()
             abortActivePlaybackAndRecording()
-            restoreSpeakerphone(audioManager, prevMode, prevSpeaker)
+            restoreSpeakerphone(audioManager, prevSpeaker)
             CallState.clearVoicemailActive(this)
             activeSessionId = null
             recordingStopLatch = null
@@ -300,21 +302,44 @@ class VoicemailService : Service() {
                     wakeLock.release()
                 } catch (_: RuntimeException) {}
             }
-            stopSelf()
+            finishIfIdle()
         }
     }
 
+    /** Stops the service unless another ring is already queued behind this session. */
+    private fun finishIfIdle() {
+        if (activeSessionId == null && scheduledSessionId == null) stopSelf()
+    }
+
+    /**
+     * Waits for [latch], but returns early the moment the caller hangs up or the user taps Stop.
+     * MediaPlayer.stop() and TextToSpeech.stop() never fire their completion callbacks, so a plain
+     * await would keep the session (and the next call's voicemail) blocked for up to 45s.
+     */
+    private fun awaitOrAbort(latch: CountDownLatch, timeoutMs: Long) {
+        val end = System.currentTimeMillis() + timeoutMs
+        try {
+            while (!callEndedSignal.get()) {
+                val left = end - System.currentTimeMillis()
+                if (left <= 0L || latch.await(minOf(left, 100L), TimeUnit.MILLISECONDS)) return
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    // Deliberately leaves AudioManager.mode alone: forcing MODE_IN_COMMUNICATION on top of a live
+    // cellular call (MODE_IN_CALL) can drop the uplink on several OEMs.
     private fun enableSpeakerphone(audioManager: AudioManager?) {
         if (audioManager == null) return
         try {
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            var routed = false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val speaker = audioManager.availableCommunicationDevices
                     .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                if (speaker != null) {
-                    audioManager.setCommunicationDevice(speaker)
-                }
-            } else {
+                routed = speaker != null && audioManager.setCommunicationDevice(speaker)
+            }
+            if (!routed) {
                 @Suppress("DEPRECATION")
                 audioManager.isSpeakerphoneOn = true
             }
@@ -323,16 +348,14 @@ class VoicemailService : Service() {
         }
     }
 
-    private fun restoreSpeakerphone(audioManager: AudioManager?, prevMode: Int, prevSpeaker: Boolean) {
+    private fun restoreSpeakerphone(audioManager: AudioManager?, prevSpeaker: Boolean) {
         if (audioManager == null) return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 audioManager.clearCommunicationDevice()
-            } else {
-                @Suppress("DEPRECATION")
-                audioManager.isSpeakerphoneOn = prevSpeaker
             }
-            audioManager.mode = prevMode
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = prevSpeaker
         } catch (_: Exception) {}
     }
 
@@ -363,9 +386,7 @@ class VoicemailService : Service() {
         }
         currentPlayer = player
         try {
-            done.await(45, TimeUnit.SECONDS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
+            awaitOrAbort(done, 45_000L)
         } finally {
             try {
                 if (player.isPlaying) player.stop()
@@ -415,7 +436,7 @@ class VoicemailService : Service() {
             }
             val speakRes = tts.speak(trimmed, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
             if (speakRes == TextToSpeech.SUCCESS) {
-                doneLatch.await(45, TimeUnit.SECONDS)
+                awaitOrAbort(doneLatch, 45_000L)
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -523,6 +544,8 @@ class VoicemailService : Service() {
         const val ACTION_SCHEDULE = "arm.sri.cbe.VOICEMAIL_SCHEDULE"
         const val ACTION_CALL_ENDED = "arm.sri.cbe.VOICEMAIL_CALL_ENDED"
         const val ACTION_STOP_NOW = "arm.sri.cbe.VOICEMAIL_STOP_NOW"
+        /** Shorter than this is a hang-up after the beep, not a message. */
+        private const val MIN_VOICEMAIL_MS = 1_500L
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_RING_STARTED_AT = "ring_started_at"
 

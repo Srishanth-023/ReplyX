@@ -4,6 +4,7 @@ import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'voicemail_page.dart';
 
 /// Dedicated Schedules page: view, toggle, add, edit, and delete time-based reply schedules.
 class SchedulesPage extends StatefulWidget {
@@ -81,6 +82,12 @@ class _SchedulesPageState extends State<SchedulesPage> {
                           rule.daysOfWeek!.isNotEmpty)
                         rule.daysLabel,
                       if (rule.messages.isNotEmpty) rule.messages.first,
+                      if (!rule.voicemailEnabled)
+                        'VM: Off'
+                      else if (rule.voicemailFilePath?.isNotEmpty ?? false)
+                        'VM: Voice recording'
+                      else if (rule.voicemailText?.trim().isNotEmpty ?? false)
+                        'VM: Custom text voice',
                     ].join(' · '),
                     trailing: Semantics(
                       label: rule.name,
@@ -122,6 +129,10 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
   late Set<int> _days;
   late String _channel;
   late final TextEditingController _messageController;
+  late final TextEditingController _vmTextController;
+  late bool _vmEnabled;
+  late String _vmMode;
+  String? _vmFilePath;
   MessageShape? _shape;
   bool _saving = false;
 
@@ -141,6 +152,12 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
       text: widget.rule?.messages.isNotEmpty == true
           ? widget.rule!.messages.first
           : '',
+    );
+    _vmEnabled = widget.rule?.voicemailEnabled ?? true;
+    _vmMode = widget.rule?.voicemailGreetingMode ?? 'inherit';
+    _vmFilePath = widget.rule?.voicemailFilePath;
+    _vmTextController = TextEditingController(
+      text: widget.rule?.voicemailText ?? '',
     );
     _messageController.addListener(_describe);
     _describe();
@@ -164,6 +181,7 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
   @override
   void dispose() {
     _messageController.dispose();
+    _vmTextController.dispose();
     super.dispose();
   }
 
@@ -204,6 +222,12 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
           daysOfWeek: _days.isEmpty ? null : (_days.toList()..sort()),
           channel: _channel,
           messages: [text],
+          voicemailEnabled: _vmEnabled,
+          voicemailGreetingMode: _vmMode,
+          voicemailText: _vmTextController.text.trim().isEmpty
+              ? null
+              : _vmTextController.text.trim(),
+          voicemailFilePath: _vmFilePath,
         ),
       );
       if (mounted) Navigator.of(context).pop(true);
@@ -369,6 +393,74 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
             minLines: 3,
             maxLines: 4,
           ),
+          const SizedBox(height: AppSpace.md),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Voicemail during this schedule',
+                  style: AppText.subhead.copyWith(color: colors.label),
+                ),
+              ),
+              BrandSwitch(
+                value: _vmEnabled,
+                onChanged: (v) => setState(() => _vmEnabled = v),
+              ),
+            ],
+          ),
+          if (_vmEnabled) ...[
+            const SizedBox(height: 8),
+            BrandSegmentedControl<String>(
+              groupValue: _vmMode,
+              onValueChanged: (v) {
+                if (v != null) setState(() => _vmMode = v);
+              },
+              labels: const {
+                'inherit': 'Auto',
+                'tts': 'Text voice',
+                'recording': 'Recording',
+              },
+            ),
+            if (_vmMode != 'recording') ...[
+              const SizedBox(height: 8),
+              CupertinoTextField(
+                controller: _vmTextController,
+                placeholder: 'Spoken voicemail greeting (blank uses default)',
+                maxLines: 2,
+                minLines: 1,
+                style: AppText.subhead.copyWith(color: colors.label),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.card,
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  border: Border.all(color: colors.border, width: 0.8),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            VoiceGreetingRecorderControl(
+              prefix: 'sched_${widget.rule?.id ?? 'new'}',
+              filePath: _vmFilePath,
+              ttsPreviewText: () {
+                final custom = _vmTextController.text.trim();
+                return custom.isNotEmpty
+                    ? custom
+                    : _messageController.text.trim();
+              },
+              onFileChanged: (newPath) => setState(() {
+                _vmFilePath = newPath;
+                if (newPath != null && newPath.isNotEmpty) {
+                  _vmMode = 'recording';
+                } else if (_vmMode == 'recording') {
+                  _vmMode = 'inherit';
+                }
+              }),
+            ),
+          ],
           const SizedBox(height: 14),
           PrimaryButton(
             label: _isNew ? 'Save schedule' : 'Update schedule',

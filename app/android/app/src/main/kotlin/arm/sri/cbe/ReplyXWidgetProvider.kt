@@ -16,17 +16,25 @@ class ReplyXWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_WIDGET_TOGGLE) {
-            val now = System.currentTimeMillis()
-            val db = Db.get(context)
-            if (Settings.isEffectivelyPaused(context, now)) {
-                db.setSetting(Settings.MASTER_ENABLED, "1")
-                db.setSetting(Settings.PAUSE_UNTIL, "0")
-                WatchdogService.ensureRunning(context)
-            } else {
-                db.setSetting(Settings.PAUSE_UNTIL, (now + 60 * 60 * 1000L).toString())
-                WatchdogService.ensureRunning(context)
+            if (!WidgetAuth.isTrusted(context, intent)) {
+                AppLog.w(TAG, "ignored widget toggle without our secret")
+                return
             }
-            WatchdogService.requestTileRefresh(context)
+            try {
+                val now = System.currentTimeMillis()
+                val db = Db.get(context)
+                if (Settings.isEffectivelyPaused(context, now)) {
+                    db.setSetting(Settings.MASTER_ENABLED, "1")
+                    db.setSetting(Settings.PAUSE_UNTIL, "0")
+                    WatchdogService.ensureRunning(context)
+                } else {
+                    db.setSetting(Settings.PAUSE_UNTIL, (now + 60 * 60 * 1000L).toString())
+                    WatchdogService.ensureRunning(context)
+                }
+                WatchdogService.requestTileRefresh(context)
+            } catch (e: Exception) {
+                AppLog.e(TAG, "widget toggle failed", e)
+            }
             refreshAll(context)
             return
         }
@@ -40,6 +48,7 @@ class ReplyXWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        private const val TAG = "ReplyXWidget"
         private const val ACTION_WIDGET_TOGGLE = "arm.sri.cbe.WIDGET_TOGGLE"
         private const val REQUEST_WIDGET_TOGGLE = 0x5200_0001
         private const val REQUEST_WIDGET_OPEN = 0x5200_0002
@@ -74,8 +83,10 @@ class ReplyXWidgetProvider : AppWidgetProvider() {
             )
             views.setTextViewText(R.id.widget_toggle, if (paused) "Resume" else "Pause 1h")
 
-            val toggleIntent = Intent(context, ReplyXWidgetProvider::class.java)
-                .setAction(ACTION_WIDGET_TOGGLE)
+            val toggleIntent = WidgetAuth.sign(
+                context,
+                Intent(context, ReplyXWidgetProvider::class.java).setAction(ACTION_WIDGET_TOGGLE),
+            )
             val togglePending = PendingIntent.getBroadcast(
                 context,
                 REQUEST_WIDGET_TOGGLE,

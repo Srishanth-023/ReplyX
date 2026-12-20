@@ -70,9 +70,15 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("conflicts", conflictsJson())
             }
             "deleteRule" -> reply(result) {
+                val id = call.argument<Int>("id")!!.toLong()
+                val oldVoice = Db.get(context).readableDatabase.rawQuery(
+                    "SELECT voicemail_file_path FROM rules WHERE id = ?",
+                    arrayOf(id.toString()),
+                ).use { c -> if (c.moveToFirst()) c.strOrNull("voicemail_file_path") else null }
                 Db.get(context).writableDatabase.delete(
-                    "rules", "id = ?", arrayOf(call.argument<Int>("id")!!.toString())
+                    "rules", "id = ?", arrayOf(id.toString())
                 )
+                VoicemailAudio.deleteGreetingIfUnreferenced(context, oldVoice)
                 JSONObject()
                     .put("rules", rulesJson())
                     .put("conflicts", conflictsJson())
@@ -715,6 +721,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("channel", r.channel)
                     .putOrNull("delaySeconds", r.delaySeconds)
                     .put("messages", messages)
+                    .put("voicemailEnabled", r.voicemailEnabled)
+                    .put("voicemailGreetingMode", r.voicemailGreetingMode)
+                    .putOrNull("voicemailText", r.voicemailText)
+                    .putOrNull("voicemailFilePath", r.voicemailFilePath)
             )
         }
         return out
@@ -764,12 +774,36 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             throw IllegalArgumentException("Delay must be between 0 and 86400 seconds")
         }
 
+        val vmEnabled = json.optBoolean("voicemailEnabled", true)
+        val rawVmMode = json.optString("voicemailGreetingMode", "inherit")
+        val vmMode = if (rawVmMode in setOf("inherit", Settings.VM_MODE_TTS, Settings.VM_MODE_RECORDING)) {
+            rawVmMode
+        } else {
+            "inherit"
+        }
+        val vmText = if (json.isNull("voicemailText")) null else json.optString("voicemailText").trim().takeIf { it.isNotEmpty() }
+        val updateVmFile = json.has("voicemailFilePath")
+        val vmFilePath = if (!updateVmFile || json.isNull("voicemailFilePath")) {
+            null
+        } else {
+            json.optString("voicemailFilePath").trim().takeIf { it.isNotEmpty() }
+        }
+        if (vmFilePath != null && !VoicemailAudio.isManagedGreetingPath(context, vmFilePath)) {
+            throw IllegalArgumentException("Voice recording must be stored inside ReplyX")
+        }
+
         val values = ContentValues().apply {
             put("name", json.optString("name", "Rule").trim().take(120).ifEmpty { "Rule" })
             put("enabled", if (json.optBoolean("enabled", true)) 1 else 0)
             put("contact_filter", contactFilter)
             put("channel", channel)
             put("allow_in_quiet_hours", if (json.optBoolean("allowInQuietHours", false)) 1 else 0)
+            put("voicemail_enabled", if (vmEnabled) 1 else 0)
+            put("voicemail_greeting_mode", vmMode)
+            if (vmText == null) putNull("voicemail_text") else put("voicemail_text", vmText)
+            if (updateVmFile) {
+                if (vmFilePath == null) putNull("voicemail_file_path") else put("voicemail_file_path", vmFilePath)
+            }
             if (daysStr == null) putNull("days_of_week") else put("days_of_week", daysStr)
             if (numbersStr == null) putNull("specific_numbers") else put("specific_numbers", numbersStr)
             if (json.isNull("pausedUntil")) putNull("paused_until") else put("paused_until", json.getLong("pausedUntil"))
@@ -784,6 +818,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         }
 
         val id: Long
+        var oldVmFile: String? = null
         db.beginTransaction()
         try {
             if (json.isNull("id") || json.optLong("id", -1L) <= 0L) {
@@ -793,6 +828,12 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 id = db.insert("rules", null, values)
             } else {
                 id = json.getLong("id")
+                if (updateVmFile) {
+                    oldVmFile = db.rawQuery(
+                        "SELECT voicemail_file_path FROM rules WHERE id = ?",
+                        arrayOf(id.toString()),
+                    ).use { c -> if (c.moveToFirst()) c.strOrNull("voicemail_file_path") else null }
+                }
                 db.update("rules", values, "id = ?", arrayOf(id.toString()))
                 db.delete("rule_messages", "rule_id = ?", arrayOf(id.toString()))
             }
@@ -810,6 +851,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+        if (updateVmFile && !oldVmFile.isNullOrBlank() && oldVmFile != vmFilePath) {
+            VoicemailAudio.deleteGreetingIfUnreferenced(context, oldVmFile)
         }
         return id
     }

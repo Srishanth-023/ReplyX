@@ -269,4 +269,60 @@ class VoicemailTest {
         assertTrue(freshFile.exists())
         assertFalse(orphanFile.exists())
     }
+
+    @Test
+    fun `schedule and rule voicemail works and yields to favorite and protects recordings`() {
+        val db = Db.get(context).writableDatabase
+        val schedVoice = File(VoicemailAudio.greetingsDir(context), "office_sched.m4a").apply {
+            writeBytes(byteArrayOf(3, 2, 1))
+        }
+        val ruleId = db.insert("rules", null, ContentValues().apply {
+            put("position", 0)
+            put("enabled", 1)
+            put("name", "Office hours")
+            put("time_start", 0)
+            put("time_end", 1439)
+            put("contact_filter", "any")
+            put("channel", Db.CHANNEL_SMS)
+            put("voicemail_enabled", 1)
+            put("voicemail_greeting_mode", Settings.VM_MODE_RECORDING)
+            put("voicemail_file_path", schedVoice.absolutePath)
+        })
+        db.insert("rule_messages", null, ContentValues().apply {
+            put("rule_id", ruleId)
+            put("position", 0)
+            put("body", "In office, will call back.")
+        })
+
+        // Non-favorite gets the schedule voicemail recording
+        val schedGreeting = VoicemailResolver.resolveGreeting(context, "12125550199", "Sam")
+        assertEquals(Settings.VM_MODE_RECORDING, schedGreeting.source)
+        assertEquals(schedVoice.absolutePath, schedGreeting.filePath)
+        assertEquals("Schedule · Office hours", schedGreeting.label)
+
+        // Schedule recording is NOT pruned as an orphan
+        assertEquals(0, VoicemailAudio.pruneOrphanFiles(context))
+        assertTrue(schedVoice.exists())
+
+        // Favorite caller overrides the schedule voicemail
+        val favId = db.insert("favorites", null, ContentValues().apply {
+            put("e164", "12125550155")
+            put("display_name", "Mom")
+            put("created_at", 1000L)
+        })
+        db.insert("favorite_messages", null, ContentValues().apply {
+            put("favorite_id", favId)
+            put("body", "Mom leave a quick message")
+            put("is_selected", 1)
+            put("created_at", 1000L)
+        })
+        val favGreeting = VoicemailResolver.resolveGreeting(context, "12125550155", "Mom")
+        assertEquals(Settings.VM_MODE_TTS, favGreeting.source)
+        assertEquals("Favorite · Mom", favGreeting.label)
+
+        // Disabling voicemail on the schedule stops voicemail for non-favorites
+        db.update("rules", ContentValues().apply { put("voicemail_enabled", 0) }, "id = ?", arrayOf(ruleId.toString()))
+        assertFalse(VoicemailResolver.shouldAnswerForCall(context, "+12125550199"))
+        assertTrue(VoicemailResolver.shouldAnswerForCall(context, "+12125550155"))
+    }
 }

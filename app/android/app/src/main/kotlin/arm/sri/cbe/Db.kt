@@ -20,7 +20,7 @@ class Db private constructor(context: Context) :
 
     companion object {
         private const val NAME = "autoreply.db"
-        const val VERSION = 9
+        const val VERSION = 10
 
         @Volatile
         private var instance: Db? = null
@@ -91,7 +91,11 @@ class Db private constructor(context: Context) :
               specific_numbers     TEXT,
               contact_filter       TEXT NOT NULL DEFAULT 'any',
               channel              TEXT NOT NULL,
-              delay_seconds        INTEGER
+              delay_seconds        INTEGER,
+              voicemail_enabled    INTEGER NOT NULL DEFAULT 1,
+              voicemail_greeting_mode TEXT NOT NULL DEFAULT 'inherit',
+              voicemail_text       TEXT,
+              voicemail_file_path  TEXT
             )
             """.trimIndent()
         )
@@ -441,6 +445,12 @@ class Db private constructor(context: Context) :
             addColumnIfMissing(db, "modes", "voicemail_text", "TEXT")
             addColumnIfMissing(db, "modes", "voicemail_file_path", "TEXT")
             insertSettingIfAbsent(db, Settings.VOICEMAIL_RETENTION_DAYS, "30")
+        }
+        if (oldVersion < 10) {
+            addColumnIfMissing(db, "rules", "voicemail_enabled", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "rules", "voicemail_greeting_mode", "TEXT NOT NULL DEFAULT 'inherit'")
+            addColumnIfMissing(db, "rules", "voicemail_text", "TEXT")
+            addColumnIfMissing(db, "rules", "voicemail_file_path", "TEXT")
         }
     }
 

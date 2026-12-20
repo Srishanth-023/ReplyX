@@ -15,19 +15,23 @@ import android.widget.RemoteViews
 class ReplyXModeWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            ACTION_MODE_NEXT -> {
-                ModeSwitcher.cycle(context, step = 1)
+        val action = intent.action
+        if (action == ACTION_MODE_NEXT || action == ACTION_MODE_PREV || action == ACTION_MODE_RESET) {
+            if (!WidgetAuth.isTrusted(context, intent)) {
+                AppLog.w("ReplyXModeWidget", "ignored mode action without our secret")
                 return
             }
-            ACTION_MODE_PREV -> {
-                ModeSwitcher.cycle(context, step = -1)
-                return
+            try {
+                when (action) {
+                    ACTION_MODE_NEXT -> ModeSwitcher.cycle(context, step = 1)
+                    ACTION_MODE_PREV -> ModeSwitcher.cycle(context, step = -1)
+                    else -> ModeSwitcher.setActiveMode(context, 0L)
+                }
+            } catch (e: Exception) {
+                AppLog.e("ReplyXModeWidget", "mode action failed", e)
             }
-            ACTION_MODE_RESET -> {
-                ModeSwitcher.setActiveMode(context, 0L)
-                return
-            }
+            refreshAll(context)
+            return
         }
         super.onReceive(context, intent)
     }
@@ -101,7 +105,10 @@ class ReplyXModeWidgetProvider : AppWidgetProvider() {
         }
 
         private fun actionPending(context: Context, action: String, code: Int): PendingIntent {
-            val intent = Intent(context, ReplyXModeWidgetProvider::class.java).setAction(action)
+            val intent = WidgetAuth.sign(
+                context,
+                Intent(context, ReplyXModeWidgetProvider::class.java).setAction(action),
+            )
             return PendingIntent.getBroadcast(
                 context,
                 code,

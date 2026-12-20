@@ -797,6 +797,10 @@ class Rule {
     this.channel = 'sms',
     this.delaySeconds,
     this.messages = const [],
+    this.voicemailEnabled = true,
+    this.voicemailGreetingMode = 'inherit',
+    this.voicemailText,
+    this.voicemailFilePath,
   });
 
   final int? id;
@@ -814,6 +818,15 @@ class Rule {
   final String channel;
   final int? delaySeconds;
   final List<String> messages;
+  final bool voicemailEnabled;
+  final String voicemailGreetingMode;
+  final String? voicemailText;
+  final String? voicemailFilePath;
+
+  bool get hasCustomVoicemail =>
+      !voicemailEnabled ||
+      (voicemailFilePath != null && voicemailFilePath!.isNotEmpty) ||
+      (voicemailText != null && voicemailText!.trim().isNotEmpty);
 
   factory Rule.fromJson(Map<String, dynamic> json) => Rule(
     id: json['id'] as int?,
@@ -835,6 +848,10 @@ class Rule {
     messages: ((json['messages'] as List?) ?? const [])
         .map((e) => '$e')
         .toList(),
+    voicemailEnabled: json['voicemailEnabled'] as bool? ?? true,
+    voicemailGreetingMode: json['voicemailGreetingMode'] as String? ?? 'inherit',
+    voicemailText: json['voicemailText'] as String?,
+    voicemailFilePath: json['voicemailFilePath'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -853,6 +870,10 @@ class Rule {
     'channel': channel,
     'delaySeconds': delaySeconds,
     'messages': messages,
+    'voicemailEnabled': voicemailEnabled,
+    'voicemailGreetingMode': voicemailGreetingMode,
+    'voicemailText': voicemailText,
+    'voicemailFilePath': voicemailFilePath,
   };
 
   Rule copyWith({
@@ -870,6 +891,10 @@ class Rule {
     String? channel,
     Object? delaySeconds = _unset,
     List<String>? messages,
+    bool? voicemailEnabled,
+    String? voicemailGreetingMode,
+    Object? voicemailText = _unset,
+    Object? voicemailFilePath = _unset,
   }) => Rule(
     id: id,
     name: name ?? this.name,
@@ -890,6 +915,15 @@ class Rule {
         ? this.delaySeconds
         : delaySeconds as int?,
     messages: messages ?? this.messages,
+    voicemailEnabled: voicemailEnabled ?? this.voicemailEnabled,
+    voicemailGreetingMode:
+        voicemailGreetingMode ?? this.voicemailGreetingMode,
+    voicemailText: voicemailText == _unset
+        ? this.voicemailText
+        : voicemailText as String?,
+    voicemailFilePath: voicemailFilePath == _unset
+        ? this.voicemailFilePath
+        : voicemailFilePath as String?,
   );
 
   static const Object _unset = Object();

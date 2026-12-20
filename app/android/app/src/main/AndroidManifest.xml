@@ -101,11 +101,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- Not exported: the launcher reaches widgets through the system, and exporting them
-             would let any app broadcast the pause/mode toggle actions. -->
+        <!-- Exported for launchers; toggle actions are authenticated by WidgetAuth. -->
         <receiver
             android:name=".ReplyXWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
@@ -117,7 +116,7 @@
 
         <receiver
             android:name=".ReplyXModeWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="ReplyX Mode">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>

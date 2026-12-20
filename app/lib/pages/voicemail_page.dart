@@ -6,8 +6,10 @@ import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'favorites_page.dart';
 import 'guide_page.dart';
 import 'modes_page.dart';
+import 'schedules_page.dart';
 
 String _formatMs(int ms) {
   final totalSec = (ms / 1000).floor().clamp(0, 3599);
@@ -479,9 +481,11 @@ class _VoicemailPageState extends State<VoicemailPage> {
         _playPosMs = 0;
         _playDurMs = st.durationMs > 0 ? st.durationMs : vm.durationMs;
       });
-      await _load();
-      if (!mounted) return;
-      await AppScope.of(context).refresh();
+      // Start the progress timer first; the unread badge refresh must not delay or break it.
+      final app = AppScope.of(context);
+      unawaited(
+        _load().then((_) => app.refresh()).catchError((Object _) {}),
+      );
       _playTimer?.cancel();
       _playTimer = Timer.periodic(const Duration(milliseconds: 250), (_) async {
         if (!mounted) return;
@@ -520,6 +524,26 @@ class _VoicemailPageState extends State<VoicemailPage> {
   }
 
   Future<void> _deleteVoicemail(VoicemailItem vm) async {
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      title: 'Delete this voicemail?',
+      content: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text('The recording from ${vm.display} will be permanently removed.'),
+      ),
+      actionsBuilder: (dialogContext) => [
+        CupertinoDialogAction(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancel'),
+        ),
+        CupertinoDialogAction(
+          isDestructiveAction: true,
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Delete'),
+        ),
+      ],
+    );
+    if (confirmed != true) return;
     if (_playingVmId == vm.id) {
       _playTimer?.cancel();
       await Native.stopVoicemailPlayback();
@@ -697,15 +721,68 @@ class _VoicemailPageState extends State<VoicemailPage> {
                         ),
                       ],
                     ),
+                  _summarySection(status, colors),
+                  _inboxSection(colors),
                   _settingsSection(app, status, colors),
+                  _voicemailRulesSection(app, status, colors),
                   _greetingSection(app, status, colors, isRecordingMode),
                   _storageSection(app, status, colors),
-                  _inboxSection(colors),
                   SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// At-a-glance state so the user can tell whether voicemail will actually pick up.
+  Widget _summarySection(AppStatus status, AppColors colors) {
+    final on = status.voicemailSettingEnabled;
+    final unread = _voicemails.where((v) => !v.isRead).length;
+    final ready = on && _micGranted && _answerGranted;
+    return InsetSection(
+      header: 'Status',
+      children: [
+        InsetTile(
+          title: !on
+              ? 'Voicemail is off'
+              : ready
+              ? 'Voicemail is ready'
+              : 'Voicemail needs permissions',
+          subtitle: !on
+              ? 'Turn it on under Auto-answer voicemail below.'
+              : ready
+              ? 'Answers after ${status.voicemailAnswerDelaySeconds}s of ringing · '
+                    '$unread unread · ${_voicemails.length} saved'
+              : 'Allow microphone and answering calls so calls can be picked up.',
+          leading: GlyphBadge(
+            icon: ready
+                ? CupertinoIcons.checkmark_seal_fill
+                : CupertinoIcons.exclamationmark_triangle_fill,
+            color: ready ? colors.tint : colors.warning,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _playbackBar(AppColors colors, VoicemailItem vm) {
+    final dur = _playDurMs > 0 ? _playDurMs : vm.durationMs;
+    final frac = dur > 0 ? (_playPosMs / dur).clamp(0.0, 1.0) : 0.0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpace.page, 0, AppSpace.page, 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(2),
+        child: Container(
+          height: 4,
+          color: colors.fill,
+          alignment: Alignment.centerLeft,
+          child: FractionallySizedBox(
+            widthFactor: frac,
+            child: Container(color: colors.tint),
+          ),
         ),
       ),
     );
@@ -800,6 +877,36 @@ class _VoicemailPageState extends State<VoicemailPage> {
             onChanged: (v) => app.set('voicemail_beep_enabled', v ? '1' : '0'),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _voicemailRulesSection(
+    AppController app,
+    AppStatus status,
+    AppColors colors,
+  ) {
+    final timeRules = app.rules.where((r) => r.isTimeRule).toList();
+    final vmSchedules = timeRules.where((r) => r.hasCustomVoicemail).length;
+
+    return InsetSection(
+      header: 'Custom, schedule & favorite voicemail',
+      footer:
+          'Priority order: Favorite person → Active Mode → Schedule / Rule → Default greeting.',
+      children: [
+        InsetTile(
+          title: 'Favorite callers\' voicemail',
+          subtitle: 'Set custom spoken text or voice recording per person & mode',
+          leading: GlyphBadge(
+            icon: CupertinoIcons.heart_fill,
+            color: status.favoritesCount > 0 ? colors.tint : null,
+          ),
+          value: '${status.favoritesCount}',
+          showChevron: true,
+          onTap: () => Navigator.of(context).push(
+            CupertinoPageRoute<void>(builder: (_) => const FavoritesPage()),
+          ),
+        ),
         InsetTile(
           title: 'Voicemail by Mode',
           subtitle: status.activeModeName != null
@@ -813,6 +920,21 @@ class _VoicemailPageState extends State<VoicemailPage> {
           showChevron: true,
           onTap: () => Navigator.of(context).push(
             CupertinoPageRoute<void>(builder: (_) => const ModesPage()),
+          ),
+        ),
+        InsetTile(
+          title: 'Voicemail schedules',
+          subtitle: vmSchedules > 0
+              ? '$vmSchedules of ${timeRules.length} schedules customized for voicemail'
+              : 'Set time-based voicemail greetings or turn off by schedule',
+          leading: GlyphBadge(
+            icon: CupertinoIcons.clock_fill,
+            color: vmSchedules > 0 ? colors.tint : null,
+          ),
+          value: timeRules.isEmpty ? 'None' : '${timeRules.length}',
+          showChevron: true,
+          onTap: () => Navigator.of(context).push(
+            CupertinoPageRoute<void>(builder: (_) => const SchedulesPage()),
           ),
         ),
       ],
@@ -1017,7 +1139,10 @@ class _VoicemailPageState extends State<VoicemailPage> {
     return InsetSection(
       header: 'Saved voicemails',
       children: [
-        for (final vm in _voicemails) _voicemailTile(colors, vm),
+        for (final vm in _voicemails) ...[
+          _voicemailTile(colors, vm),
+          if (_playingVmId == vm.id) _playbackBar(colors, vm),
+        ],
       ],
     );
   }

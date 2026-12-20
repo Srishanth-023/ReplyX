@@ -16,27 +16,37 @@ class ReplyXTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val now = System.currentTimeMillis()
-        val paused = Settings.isEffectivelyPaused(this, now)
-        val db = Db.get(this)
+        // App data is credential-encrypted: on a locked phone the DB is unreadable, so ask for
+        // an unlock first instead of failing silently.
+        if (isLocked) unlockAndRun { toggle() } else toggle()
+    }
 
-        if (paused) {
-            db.setSetting(Settings.MASTER_ENABLED, "1")
-            db.setSetting(Settings.PAUSE_UNTIL, "0")
-            WatchdogService.ensureRunning(this)
-        } else {
-            db.setSetting(Settings.MASTER_ENABLED, "0")
-            db.setSetting(Settings.PAUSE_UNTIL, "0")
-            WatchdogService.stop(this)
+    private fun toggle() {
+        try {
+            val now = System.currentTimeMillis()
+            val paused = Settings.isEffectivelyPaused(this, now)
+            val db = Db.get(this)
+
+            if (paused) {
+                db.setSetting(Settings.MASTER_ENABLED, "1")
+                db.setSetting(Settings.PAUSE_UNTIL, "0")
+                WatchdogService.ensureRunning(this)
+            } else {
+                db.setSetting(Settings.MASTER_ENABLED, "0")
+                db.setSetting(Settings.PAUSE_UNTIL, "0")
+                WatchdogService.stop(this)
+            }
+            ReplyXWidgetProvider.refreshAll(this)
+        } catch (e: Exception) {
+            AppLog.e("ReplyXTile", "toggle failed", e)
         }
         syncTile()
-        ReplyXWidgetProvider.refreshAll(this)
     }
 
     private fun syncTile() {
         val tile = qsTile ?: return
-        val active = !Settings.isEffectivelyPaused(this)
-        val mode = ModeSwitcher.activeMode(this)
+        val active = try { !Settings.isEffectivelyPaused(this) } catch (_: Exception) { return }
+        val mode = try { ModeSwitcher.activeMode(this) } catch (_: Exception) { null }
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = "ReplyX"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

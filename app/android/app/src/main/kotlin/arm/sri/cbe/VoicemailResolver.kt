@@ -69,6 +69,14 @@ object VoicemailResolver {
             return findFavoriteId(context, e164, cc) != null
         }
 
+        // Respect per-schedule/rule voicemail toggle when no favorite or active mode overrides it.
+        if (findFavoriteId(context, e164, cc) == null && activeModeId <= 0L) {
+            val matchedRule = findMatchingRule(context, e164, now, attemptIndex = 1)
+            if (matchedRule != null && !matchedRule.voicemailEnabled) {
+                return false
+            }
+        }
+
         return true
     }
 
@@ -91,7 +99,102 @@ object VoicemailResolver {
             matchModeTemplateGreeting(context, activeModeId, tplData)?.let { return it }
         }
 
+        if (!e164.isNullOrBlank()) {
+            matchRuleGreeting(context, e164, now, attemptIndex, tplData)?.let { return it }
+        }
+
         return defaultGreeting(context, tplData)
+    }
+
+    private fun findMatchingRule(
+        context: Context,
+        e164: String,
+        at: Long,
+        attemptIndex: Int,
+    ): StoredRule? {
+        val cc = Settings.countryCode(context)
+        val known = Contacts.isKnown(context, e164)
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = at }
+        val minuteOfDay = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        val isoWeekday = RuleEngine.calendarToIsoWeekday(cal.get(java.util.Calendar.DAY_OF_WEEK))
+        val inQuiet = Settings.inQuietHours(context, minuteOfDay)
+
+        for (rule in RuleEngine.loadOrderedRules(context, enabledOnly = true)) {
+            if (rule.pausedUntil != null && rule.pausedUntil > at) continue
+            if (inQuiet && !rule.allowInQuietHours) continue
+            if (rule.attemptMin != null && attemptIndex < rule.attemptMin) continue
+            if (rule.attemptMax != null && attemptIndex > rule.attemptMax) continue
+            if (rule.daysOfWeek != null && isoWeekday !in rule.daysOfWeek) continue
+            if (rule.timeStart != null && rule.timeEnd != null &&
+                !Settings.inMinuteWindow(minuteOfDay, rule.timeStart, rule.timeEnd)
+            ) continue
+            if (rule.specificNumbers.isNotEmpty() &&
+                rule.specificNumbers.none { PhoneNumbers.sameNumber(it, e164, cc) }
+            ) continue
+            when (rule.contactFilter) {
+                "known" -> if (!known) continue
+                "unknown" -> if (known) continue
+            }
+            return rule
+        }
+        return null
+    }
+
+    private fun matchRuleGreeting(
+        context: Context,
+        e164: String,
+        at: Long,
+        attemptIndex: Int,
+        tplData: TemplateEngine.ContextData,
+    ): VoicemailGreeting? {
+        val rule = findMatchingRule(context, e164, at, attemptIndex) ?: return null
+        val vmText = rule.voicemailText?.trim()
+        val vmFile = rule.voicemailFilePath
+        val label = if (rule.timeStart != null && rule.timeEnd != null) {
+            "Schedule · ${rule.name}"
+        } else {
+            "Rule · ${rule.name}"
+        }
+
+        return when (rule.voicemailGreetingMode) {
+            Settings.VM_MODE_RECORDING -> {
+                if (isPlayableFile(vmFile)) {
+                    VoicemailGreeting(
+                        source = Settings.VM_MODE_RECORDING,
+                        text = "",
+                        filePath = vmFile,
+                        label = label,
+                    )
+                } else null
+            }
+            Settings.VM_MODE_TTS -> {
+                if (!vmText.isNullOrEmpty()) {
+                    VoicemailGreeting(
+                        source = Settings.VM_MODE_TTS,
+                        text = TemplateEngine.render(vmText, tplData),
+                        filePath = null,
+                        label = label,
+                    )
+                } else null
+            }
+            else -> {
+                when {
+                    isPlayableFile(vmFile) -> VoicemailGreeting(
+                        source = Settings.VM_MODE_RECORDING,
+                        text = "",
+                        filePath = vmFile,
+                        label = label,
+                    )
+                    !vmText.isNullOrEmpty() -> VoicemailGreeting(
+                        source = Settings.VM_MODE_TTS,
+                        text = TemplateEngine.render(vmText, tplData),
+                        filePath = null,
+                        label = label,
+                    )
+                    else -> null
+                }
+            }
+        }
     }
 
     private fun findFavoriteId(context: Context, e164: String, countryCode: String): Pair<Long, String>? {

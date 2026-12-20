@@ -134,6 +134,12 @@ void main() {
 
     expect(find.byType(VoicemailPage), findsOneWidget);
     expect(find.text('Auto-answer voicemail'), findsOneWidget);
+    expect(find.text('Custom, schedule & favorite voicemail'), findsOneWidget);
+    expect(find.text("Favorite callers' voicemail"), findsOneWidget);
+    expect(find.text('Voicemail schedules'), findsOneWidget);
+    expect(find.text('Voicemail by Mode'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Default greeting voice'), 200);
+    await tester.pumpAndSettle();
     expect(find.text('Default greeting voice'), findsOneWidget);
     expect(find.text('Text to voice'), findsOneWidget);
     expect(find.text('My recording'), findsOneWidget);

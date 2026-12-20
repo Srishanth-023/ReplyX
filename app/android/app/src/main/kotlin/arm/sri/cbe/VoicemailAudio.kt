@@ -27,6 +27,7 @@ object VoicemailAudio {
     private const val TAG = "VoicemailAudio"
     private const val DIR_VOICEMAILS = "voicemails"
     private const val DIR_GREETINGS = "voicemail_greetings"
+    private const val ORPHAN_GRACE_MS = 15 * 60 * 1000L
 
     private val lock = Any()
 
@@ -445,6 +446,12 @@ object VoicemailAudio {
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         if (modeRefs > 0) return
 
+        val ruleRefs = db.rawQuery(
+            "SELECT COUNT(*) FROM rules WHERE voicemail_file_path = ?",
+            arrayOf(rawPath),
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        if (ruleRefs > 0) return
+
         deleteManagedFile(context, rawPath)
     }
 
@@ -495,6 +502,8 @@ object VoicemailAudio {
             .use { c -> while (c.moveToNext()) greetingPaths.add(c.getString(0)) }
         db.rawQuery("SELECT voicemail_file_path FROM modes WHERE voicemail_file_path IS NOT NULL", null)
             .use { c -> while (c.moveToNext()) greetingPaths.add(c.getString(0)) }
+        db.rawQuery("SELECT voicemail_file_path FROM rules WHERE voicemail_file_path IS NOT NULL", null)
+            .use { c -> while (c.moveToNext()) greetingPaths.add(c.getString(0)) }
         return vmPaths to greetingPaths
     }
 
@@ -503,13 +512,20 @@ object VoicemailAudio {
         val (vmRefs, greetingRefs) = referencedAudioPaths(context)
         val activeRecPath = synchronized(lock) { recordingFile?.absolutePath }
         var removed = 0
+        // A call recording or a greeting just saved is not referenced by the DB until its
+        // session finishes; never delete anything that was written recently.
+        val settledBefore = System.currentTimeMillis() - ORPHAN_GRACE_MS
         voicemailsDir(context).listFiles()?.forEach { f ->
-            if (f.isFile && f.absolutePath !in vmRefs && f.absolutePath != activeRecPath) {
+            if (f.isFile && f.lastModified() < settledBefore &&
+                f.absolutePath !in vmRefs && f.absolutePath != activeRecPath
+            ) {
                 if (f.delete()) removed++
             }
         }
         greetingsDir(context).listFiles()?.forEach { f ->
-            if (f.isFile && f.absolutePath !in greetingRefs && f.absolutePath != activeRecPath) {
+            if (f.isFile && f.lastModified() < settledBefore &&
+                f.absolutePath !in greetingRefs && f.absolutePath != activeRecPath
+            ) {
                 if (f.delete()) removed++
             }
         }

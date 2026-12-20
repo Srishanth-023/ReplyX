@@ -17,14 +17,25 @@ class ReplyXModeTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        ModeSwitcher.cycle(this, step = 1)
+        if (isLocked) unlockAndRun { cycle() } else cycle()
+    }
+
+    private fun cycle() {
+        try {
+            ModeSwitcher.cycle(this, step = 1)
+        } catch (e: Exception) {
+            AppLog.e("ReplyXModeTile", "cycle failed", e)
+        }
         syncTile()
     }
 
     private fun syncTile() {
         val tile = qsTile ?: return
-        val active = ModeSwitcher.activeMode(this)
-        val hasModes = ModeSwitcher.listModes(this).isNotEmpty()
+        val (active, hasModes) = try {
+            ModeSwitcher.activeMode(this) to ModeSwitcher.listModes(this).isNotEmpty()
+        } catch (_: Exception) {
+            return
+        }
 
         tile.state = when {
             active != null -> Tile.STATE_ACTIVE
