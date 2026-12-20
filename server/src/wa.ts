@@ -320,7 +320,7 @@ class SessionManager {
       row.id,
       row.device_id,
       to,
-      body,
+      null, // message text is never retained server-side
       messageId,
       status,
       error,

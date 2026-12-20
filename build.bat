@@ -116,7 +116,7 @@ if exist "%APP_DIR%\android\key.properties" (
 
 echo [1/4] Building ReplyX release APKs...
 pushd "%APP_DIR%"
-call "%FLUTTER_BIN%" build apk --release --split-per-abi --split-debug-info="%SYMBOLS_DIR%" --android-skip-build-dependency-validation
+call "%FLUTTER_BIN%" build apk --release --split-per-abi --obfuscate --split-debug-info="%SYMBOLS_DIR%" --android-skip-build-dependency-validation
 if errorlevel 1 (
     popd
     echo Build failed.

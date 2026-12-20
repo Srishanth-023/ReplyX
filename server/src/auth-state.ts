@@ -2,6 +2,7 @@ import { proto } from 'baileys'
 import { BufferJSON, initAuthCreds } from 'baileys'
 import type { AuthenticationCreds, AuthenticationState, SignalDataTypeMap } from 'baileys'
 import { db, queries } from './db'
+import { open, seal } from './vault'
 
 /**
  * Baileys ships `useMultiFileAuthState`, which scatters hundreds of small JSON files
@@ -16,7 +17,7 @@ export async function useSqliteAuthState(sessionId: string): Promise<{
   const readRaw = (category: string, id: string): any => {
     const row = queries.authKeysGet.get(sessionId, category, id)
     if (!row) return null
-    return JSON.parse(row.value, BufferJSON.reviver)
+    return JSON.parse(open(row.value), BufferJSON.reviver)
   }
 
   const writeRaw = (category: string, id: string, value: any): void => {
@@ -24,7 +25,12 @@ export async function useSqliteAuthState(sessionId: string): Promise<{
       queries.authKeysDelete.run(sessionId, category, id)
       return
     }
-    queries.authKeysSet.run(sessionId, category, id, JSON.stringify(value, BufferJSON.replacer))
+    queries.authKeysSet.run(
+      sessionId,
+      category,
+      id,
+      seal(JSON.stringify(value, BufferJSON.replacer)),
+    )
   }
 
   const creds: AuthenticationCreds = readRaw('creds', 'default') ?? initAuthCreds()

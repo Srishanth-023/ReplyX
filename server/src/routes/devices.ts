@@ -2,15 +2,19 @@ import type { FastifyInstance } from 'fastify'
 import { hashToken, newId, now, queries, randomToken } from '../db'
 import { deviceOf, requireDevice } from './auth'
 import { sessions } from '../wa'
+import { rateLimit } from '../ratelimit'
 
 export async function deviceRoutes(app: FastifyInstance): Promise<void> {
   /**
    * Redeem an invite code for a permanent device token. Invites are single-use, so a
    * leaked code stops working the moment the intended phone has registered.
    */
-  app.post<{ Body: { inviteCode?: string; name?: string } }>('/v1/devices', async (req, reply) => {
-    const code = (req.body?.inviteCode ?? '').trim().toUpperCase()
-    const name = (req.body?.name ?? '').trim() || 'Unnamed device'
+  app.post<{ Body: { inviteCode?: string; name?: string } }>(
+    '/v1/devices',
+    { preHandler: rateLimit('invite', 10, 15 * 60_000) },
+    async (req, reply) => {
+    const code = (req.body?.inviteCode ?? '').trim().toUpperCase().slice(0, 32)
+    const name = (req.body?.name ?? '').trim().slice(0, 64) || 'Unnamed device'
     if (!code) return reply.code(400).send({ error: 'invite_code_required' })
 
     const invite = queries.inviteByCode.get(code)
@@ -30,7 +34,8 @@ export async function deviceRoutes(app: FastifyInstance): Promise<void> {
     }
 
     return reply.send({ deviceId, token, name })
-  })
+    },
+  )
 
   app.get('/v1/me', { preHandler: requireDevice }, async (req) => {
     const device = deviceOf(req)
