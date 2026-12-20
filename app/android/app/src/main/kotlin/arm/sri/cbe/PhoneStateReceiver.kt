@@ -39,11 +39,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
                 WatchdogService.ensureRunning(context)
                 val ring = CallState.currentRingSession(context)
                 if (ring != null && !Settings.isEffectivelyPaused(context)) {
-                    if (VoicemailResolver.shouldAnswerForCall(context, ring.number)) {
-                        VoicemailService.scheduleForRing(context, ring.sessionId, ring.ringStartedAt)
-                    } else {
-                        WatchdogService.scheduleAutoCut(context, ring.sessionId, ring.ringStartedAt)
-                    }
+                    WatchdogService.scheduleAutoCut(context, ring.sessionId, ring.ringStartedAt)
                 }
                 val pending = goAsync()
                 worker.execute {
@@ -57,14 +53,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
             TelephonyManager.EXTRA_STATE_OFFHOOK -> {
                 CallState.rememberNumber(context, number)
-                if (!CallState.isVoicemailActiveForCurrentSession(context)) {
-                    CallState.onOffHook(context)
-                }
+                CallState.onOffHook(context)
             }
 
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 CallState.rememberNumber(context, number)
-                VoicemailService.onCallEnded(context)
                 val missed = CallState.onIdle(context) ?: return
                 val pending = goAsync()
                 worker.execute {

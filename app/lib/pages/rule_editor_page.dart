@@ -3,7 +3,6 @@ import 'package:flutter/cupertino.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'voicemail_page.dart';
 
 enum _ConditionMode { any, exactly, onwards, range }
 
@@ -24,7 +23,6 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
   late bool _showMore = widget.rule != null;
   late final TextEditingController _nameController;
   late final TextEditingController _numbersController;
-  late final TextEditingController _vmTextController;
   final List<TextEditingController> _messageControllers = [];
   final Map<int, MessageShape> _shapes = {};
   bool _saving = false;
@@ -46,7 +44,6 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
     _numbersController = TextEditingController(
       text: _rule.specificNumbers.join(', '),
     );
-    _vmTextController = TextEditingController(text: _rule.voicemailText ?? '');
 
     final messages = _rule.messages.isEmpty ? [''] : _rule.messages;
     for (final message in messages) {
@@ -80,7 +77,6 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
   void dispose() {
     _nameController.dispose();
     _numbersController.dispose();
-    _vmTextController.dispose();
     for (final controller in _messageControllers) {
       controller.dispose();
     }
@@ -120,7 +116,7 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
                 children: [
                   InsetTile(
                     title: _showMore ? 'Hide more options' : 'More options',
-                    subtitle: 'Caller, delay, quiet hours, voicemail',
+                    subtitle: 'Caller, delay, quiet hours',
                     leading: const GlyphBadge(
                       icon: CupertinoIcons.slider_horizontal_3,
                     ),
@@ -132,7 +128,6 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
               if (_showMore) ...[
                 _callerSection(colors),
                 _delayAndQuietSection(colors),
-                _voicemailSection(colors),
               ],
               if (!_isNew) _deleteSection(colors),
               const SizedBox(height: 40),
@@ -557,81 +552,6 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
     );
   }
 
-  Widget _voicemailSection(AppColors colors) => InsetSection(
-    header: 'Voicemail (optional)',
-    footer:
-        'Overrides your default voicemail greeting when this rule or schedule matches (Favorites and active Modes still take priority).',
-    children: [
-      InsetTile(
-        title: 'Allow voicemail for this rule',
-        trailing: BrandSwitch(
-          value: _rule.voicemailEnabled,
-          onChanged: (v) =>
-              setState(() => _rule = _rule.copyWith(voicemailEnabled: v)),
-        ),
-      ),
-      if (_rule.voicemailEnabled) ...[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-          child: BrandSegmentedControl<String>(
-            groupValue: _rule.voicemailGreetingMode,
-            onValueChanged: (v) {
-              if (v != null) {
-                setState(() => _rule = _rule.copyWith(voicemailGreetingMode: v));
-              }
-            },
-            labels: const {
-              'inherit': 'Auto',
-              'tts': 'Text voice',
-              'recording': 'Recording',
-            },
-          ),
-        ),
-        if (_rule.voicemailGreetingMode != 'recording')
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: CupertinoTextField(
-              controller: _vmTextController,
-              placeholder: 'Spoken voicemail greeting (blank uses default)',
-              maxLines: 2,
-              minLines: 1,
-              style: AppText.subhead.copyWith(color: colors.label),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: colors.card,
-                borderRadius: BorderRadius.circular(AppRadius.control),
-                border: Border.all(color: colors.border, width: 0.8),
-              ),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
-          child: VoiceGreetingRecorderControl(
-            prefix: 'rule_${_rule.id ?? 'new'}',
-            filePath: _rule.voicemailFilePath,
-            ttsPreviewText: () {
-              final custom = _vmTextController.text.trim();
-              if (custom.isNotEmpty) return custom;
-              return _messageControllers.isNotEmpty
-                  ? _messageControllers.first.text.trim()
-                  : '';
-            },
-            onFileChanged: (newPath) => setState(() {
-              _rule = _rule.copyWith(
-                voicemailFilePath: newPath,
-                voicemailGreetingMode: (newPath != null && newPath.isNotEmpty)
-                    ? 'recording'
-                    : (_rule.voicemailGreetingMode == 'recording'
-                          ? 'inherit'
-                          : _rule.voicemailGreetingMode),
-              );
-            }),
-          ),
-        ),
-      ],
-    ],
-  );
-
   Widget _deleteSection(AppColors colors) => InsetSection(
     children: [
       InsetTile(
@@ -700,9 +620,6 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
               : _nameController.text.trim(),
           specificNumbers: specificNumbers,
           messages: messages,
-          voicemailText: _vmTextController.text.trim().isEmpty
-              ? null
-              : _vmTextController.text.trim(),
         ),
       );
       if (mounted) Navigator.of(context).pop(true);

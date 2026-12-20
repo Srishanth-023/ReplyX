@@ -21,11 +21,8 @@ object Notifications {
 
     const val ID_WATCHDOG = 1
     const val ID_SUMMARY = 2
-    const val ID_VOICEMAIL_ACTIVE = 3
     private const val ID_FAILURE_BASE = 1000
-    private const val ID_VOICEMAIL_BASE = 2000
     private const val REQUEST_TOGGLE_PAUSE = 0x5000_0001
-    private const val REQUEST_STOP_VOICEMAIL = 0x5000_0002
     private const val NS_NAV_REQUEST = 0x5100_0000
 
     fun ensureChannels(context: Context) {
@@ -62,15 +59,8 @@ object Notifications {
             }
         )
 
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_VOICEMAIL,
-                "Voicemail",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = "Notifies you when a caller leaves a voicemail and while recording."
-            }
-        )
+        // Voicemail was removed; clear its channel from existing installs.
+        nm.deleteNotificationChannel(CHANNEL_VOICEMAIL)
     }
 
     private fun canPost(context: Context): Boolean =
@@ -184,58 +174,5 @@ object Notifications {
             .setContentIntent(openApp(context, "/log?day=$dayStart"))
             .build()
         context.getSystemService(NotificationManager::class.java).notify(ID_SUMMARY, notification)
-    }
-
-    fun voicemailActive(context: Context, summary: String): Notification {
-        val stopIntent = Intent(context, VoicemailService::class.java)
-            .setAction(VoicemailService.ACTION_STOP_NOW)
-        val stopPending = PendingIntent.getService(
-            context,
-            REQUEST_STOP_VOICEMAIL,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val action = Notification.Action.Builder(null, "Stop", stopPending).build()
-
-        return Notification.Builder(context, CHANNEL_VOICEMAIL)
-            .setSmallIcon(R.drawable.ic_stat_autoreply)
-            .setContentTitle("ReplyX Voicemail")
-            .setContentText(summary)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(action)
-            .setContentIntent(openApp(context, "/voicemail"))
-            .build()
-    }
-
-    fun updateVoicemailActive(context: Context, summary: String) {
-        if (!canPost(context)) return
-        context.getSystemService(NotificationManager::class.java)
-            .notify(ID_VOICEMAIL_ACTIVE, voicemailActive(context, summary))
-    }
-
-    fun newVoicemail(context: Context, voicemailId: Long, caller: String, durationMs: Long) {
-        if (!canPost(context)) return
-        val private = hideDetails(context)
-        val secs = ((durationMs + 500L) / 1000L).coerceAtLeast(1L)
-        val publicStub = Notification.Builder(context, CHANNEL_VOICEMAIL)
-            .setSmallIcon(R.drawable.ic_stat_autoreply)
-            .setContentTitle("New voicemail")
-            .setContentText("Tap to listen in ReplyX.")
-            .build()
-
-        val notification = Notification.Builder(context, CHANNEL_VOICEMAIL)
-            .setSmallIcon(R.drawable.ic_stat_autoreply)
-            .setContentTitle(if (private) "New voicemail" else "Voicemail from $caller")
-            .setContentText(if (private) "Tap to listen ($secs s)" else "Recorded $secs s message · Tap to listen")
-            .setAutoCancel(true)
-            .setVisibility(if (private) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
-            .setPublicVersion(publicStub)
-            .setContentIntent(openApp(context, "/voicemail"))
-            .build()
-        context.getSystemService(NotificationManager::class.java)
-            .notify(ID_VOICEMAIL_BASE + voicemailId.toInt(), notification)
     }
 }

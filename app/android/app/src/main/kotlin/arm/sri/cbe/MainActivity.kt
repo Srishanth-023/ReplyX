@@ -70,7 +70,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        VoicemailAudio.shutdownPreviewTts()
         channel?.setMethodCallHandler(null)
         channel = null
         api?.shutdown()
@@ -79,7 +78,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
-        VoicemailAudio.shutdownPreviewTts()
         super.onPause()
     }
 
@@ -92,7 +90,6 @@ class MainActivity : FlutterActivity() {
             val trimmed = raw.trim()
             if (trimmed == "/log" ||
                 trimmed == "/log?callbacks=1" ||
-                trimmed == "/voicemail" ||
                 trimmed == "/modes" ||
                 trimmed == "/guide"
             ) return trimmed

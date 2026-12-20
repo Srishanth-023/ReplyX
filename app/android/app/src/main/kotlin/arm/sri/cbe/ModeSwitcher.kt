@@ -13,13 +13,12 @@ object ModeSwitcher {
     data class ModeChoice(
         val id: Long,
         val name: String,
-        val voicemailEnabled: Boolean,
     )
 
     fun listModes(context: Context): List<ModeChoice> {
         val out = mutableListOf<ModeChoice>()
         Db.get(context).readableDatabase.rawQuery(
-            "SELECT id, name, voicemail_enabled FROM modes ORDER BY name COLLATE NOCASE ASC, id ASC",
+            "SELECT id, name FROM modes ORDER BY name COLLATE NOCASE ASC, id ASC",
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -27,7 +26,6 @@ object ModeSwitcher {
                     ModeChoice(
                         id = c.getLong(0),
                         name = c.getString(1),
-                        voicemailEnabled = c.getInt(2) != 0,
                     )
                 )
             }
@@ -39,11 +37,11 @@ object ModeSwitcher {
         val activeId = Settings.long(context, Settings.ACTIVE_MODE_ID, 0L)
         if (activeId <= 0L) return null
         return Db.get(context).readableDatabase.rawQuery(
-            "SELECT id, name, voicemail_enabled FROM modes WHERE id = ? LIMIT 1",
+            "SELECT id, name FROM modes WHERE id = ? LIMIT 1",
             arrayOf(activeId.toString()),
         ).use { c ->
             if (!c.moveToFirst()) null
-            else ModeChoice(c.getLong(0), c.getString(1), c.getInt(2) != 0)
+            else ModeChoice(c.getLong(0), c.getString(1))
         }
     }
 

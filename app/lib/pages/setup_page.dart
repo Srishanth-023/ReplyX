@@ -6,7 +6,7 @@ import '../widgets.dart';
 
 /// First-run onboarding and enhanced re-openable permission/background checklist.
 ///
-/// Features per-permission Grant buttons, core vs optional (voicemail) grouping,
+/// Features per-permission Grant buttons, a single required list,
 /// automatic "Open Settings" fallback when Android stops showing the system dialog,
 /// and live refresh whenever the user returns from system dialogs or settings.
 class SetupPage extends StatefulWidget {
@@ -127,7 +127,6 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
                     if (!widget.reviewMode) _welcome(colors),
                     _progressCard(colors, status),
                     _corePermissionsSection(colors, status),
-                    _voicemailPermissionsSection(colors, status),
                     _backgroundSection(colors, status),
                     if (status.vendorSteps.isNotEmpty)
                       _vendorSection(colors, status),
@@ -156,7 +155,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
         Text('ReplyX', style: AppText.largeTitle.copyWith(color: colors.label)),
         const SizedBox(height: 4),
         Text(
-          'Auto-reply SMS & voicemail for missed calls.',
+          'Auto-reply SMS & WhatsApp for missed calls.',
           textAlign: TextAlign.center,
           style: AppText.callout.copyWith(color: colors.secondaryLabel),
         ),
@@ -245,15 +244,6 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
     return InsetSection(
       header: 'Required',
       children: [for (final p in core) _permissionTile(colors, p)],
-    );
-  }
-
-  Widget _voicemailPermissionsSection(AppColors colors, SetupStatus status) {
-    final optional = status.permissions.where((p) => p.optional).toList();
-    if (optional.isEmpty) return const SizedBox.shrink();
-    return InsetSection(
-      header: 'Only for voicemail',
-      children: [for (final p in optional) _permissionTile(colors, p)],
     );
   }
 

@@ -42,29 +42,6 @@ object Settings {
     const val NOTIFICATION_PRIVACY = "notification_privacy"
     const val HISTORY_RETENTION_DAYS = "history_retention_days"
     const val ACTIVE_MODE_ID = "active_mode_id"
-
-    // Voicemail settings.
-    const val VOICEMAIL_ENABLED = "voicemail_enabled"
-    const val VOICEMAIL_ANSWER_DELAY_SECONDS = "voicemail_answer_delay_seconds"
-    const val VOICEMAIL_MAX_DURATION_SECONDS = "voicemail_max_duration_seconds"
-    const val VOICEMAIL_GREETING_MODE = "voicemail_greeting_mode"
-    const val VOICEMAIL_GREETING_TEXT = "voicemail_greeting_text"
-    const val VOICEMAIL_GREETING_FILE = "voicemail_greeting_file"
-    const val VOICEMAIL_TTS_RATE = "voicemail_tts_rate"
-    const val VOICEMAIL_BEEP_ENABLED = "voicemail_beep_enabled"
-    const val VOICEMAIL_AUDIENCE = "voicemail_audience"
-    const val VOICEMAIL_RETENTION_DAYS = "voicemail_retention_days"
-
-    const val VM_MODE_TTS = "tts"
-    const val VM_MODE_RECORDING = "recording"
-
-    const val VM_AUDIENCE_ALL = "all"
-    const val VM_AUDIENCE_FAVORITES = "favorites"
-    const val VM_AUDIENCE_MODE_ONLY = "mode_only"
-
-    const val DEFAULT_VOICEMAIL_GREETING =
-        "Hi, I can't take your call right now. Please leave your message after the beep."
-
     /** Counter reset modes — how far back "how many times has this person called" looks. */
     const val RESET_ON_ANSWERED = "answered"
     const val RESET_6H = "6h"

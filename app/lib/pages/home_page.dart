@@ -8,7 +8,6 @@ import 'favorites_page.dart';
 import 'guide_page.dart';
 import 'modes_page.dart';
 import 'schedules_page.dart';
-import 'voicemail_page.dart';
 import 'whatsapp_link_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -581,21 +580,6 @@ class _HomePageState extends State<HomePage> {
     return InsetSection(
       header: 'Customize',
       children: [
-        InsetTile(
-          title: 'Voicemail',
-          subtitle: status.voicemailSettingEnabled
-              ? 'Answers after ${status.voicemailAnswerDelaySeconds}s'
-              : 'Answer calls and take messages',
-          leading: GlyphBadge(
-            icon: CupertinoIcons.recordingtape,
-            color: status.voicemailSettingEnabled ? colors.tint : null,
-          ),
-          value: status.unreadVoicemailsCount > 0
-              ? '${status.unreadVoicemailsCount} new'
-              : (status.voicemailSettingEnabled ? 'On' : 'Off'),
-          showChevron: true,
-          onTap: () => open(const VoicemailPage()),
-        ),
         InsetTile(
           title: 'Modes',
           subtitle: 'Switch every reply with one tap',

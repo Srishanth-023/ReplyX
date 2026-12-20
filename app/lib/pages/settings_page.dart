@@ -14,7 +14,6 @@ import 'modes_page.dart';
 import 'numbers_page.dart';
 import 'setup_page.dart';
 import 'templates_page.dart';
-import 'voicemail_page.dart';
 import 'whatsapp_link_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -284,18 +283,6 @@ class _SettingsPageState extends State<SettingsPage> {
             showChevron: true,
             onTap: () => Navigator.of(context).push(
               CupertinoPageRoute<void>(builder: (_) => const FavoritesPage()),
-            ),
-          ),
-          InsetTile(
-            title: 'Voicemail',
-            subtitle: 'Auto-answer, text-to-voice & custom voice recordings',
-            leading: const GlyphBadge(icon: CupertinoIcons.recordingtape),
-            value: status.unreadVoicemailsCount > 0
-                ? '${status.unreadVoicemailsCount} new'
-                : (status.voicemailSettingEnabled ? 'On' : 'Off'),
-            showChevron: true,
-            onTap: () => Navigator.of(context).push(
-              CupertinoPageRoute<void>(builder: (_) => const VoicemailPage()),
             ),
           ),
           InsetTile(
@@ -664,7 +651,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           InsetTile(
             title: 'Guide & Help',
-            subtitle: 'How to use voicemail, modes, widgets & tiles',
+            subtitle: 'How to use modes, widgets & tiles',
             leading: const GlyphBadge(icon: CupertinoIcons.book_fill),
             showChevron: true,
             onTap: () => Navigator.of(context).push(

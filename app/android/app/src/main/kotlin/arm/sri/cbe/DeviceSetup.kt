@@ -23,7 +23,6 @@ object DeviceSetup {
         android.Manifest.permission.READ_CALL_LOG,
         android.Manifest.permission.READ_CONTACTS,
         android.Manifest.permission.ANSWER_PHONE_CALLS,
-        android.Manifest.permission.RECORD_AUDIO,
         android.Manifest.permission.SEND_SMS,
         android.Manifest.permission.POST_NOTIFICATIONS,
     )
@@ -33,7 +32,6 @@ object DeviceSetup {
         android.Manifest.permission.READ_CALL_LOG to "Call log",
         android.Manifest.permission.READ_CONTACTS to "Contacts",
         android.Manifest.permission.ANSWER_PHONE_CALLS to "Answer / end calls",
-        android.Manifest.permission.RECORD_AUDIO to "Microphone",
         android.Manifest.permission.SEND_SMS to "Send SMS",
         android.Manifest.permission.POST_NOTIFICATIONS to "Notifications",
     )
@@ -46,9 +44,7 @@ object DeviceSetup {
         android.Manifest.permission.READ_CONTACTS to
             "Shows names instead of numbers, and powers the known/unknown caller rules.",
         android.Manifest.permission.ANSWER_PHONE_CALLS to
-            "Automatically ends an incoming call after 6 seconds when a schedule is active, or answers for voicemail.",
-        android.Manifest.permission.RECORD_AUDIO to
-            "Records the caller's voicemail reply and lets you record your own voicemail greeting.",
+            "Automatically ends an incoming call after 6 seconds when a schedule is active.",
         android.Manifest.permission.SEND_SMS to
             "Sends the text reply silently, without opening the messaging app.",
         android.Manifest.permission.POST_NOTIFICATIONS to
@@ -84,11 +80,7 @@ object DeviceSetup {
     fun status(context: Context): JSONObject {
         val permissions = JSONArray()
         RUNTIME_PERMISSIONS.forEach { permission ->
-            val group = if (permission == android.Manifest.permission.RECORD_AUDIO) {
-                "voicemail"
-            } else {
-                "core"
-            }
+            val group = "core"
             permissions.put(
                 JSONObject()
                     .put("permission", permission)
@@ -96,7 +88,7 @@ object DeviceSetup {
                     .put("why", WHY[permission] ?: "")
                     .put("granted", isGranted(context, permission))
                     .put("group", group)
-                    .put("optional", group == "voicemail")
+                    .put("optional", false)
             )
         }
 

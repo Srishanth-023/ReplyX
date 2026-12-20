@@ -66,15 +66,11 @@ class ReplyXModeWidgetProvider : AppWidgetProvider() {
         private fun updateOne(context: Context, mgr: AppWidgetManager, widgetId: Int) {
             val active = ModeSwitcher.activeMode(context)
             val totalModes = ModeSwitcher.listModes(context).size
-            val vmGlobalOn = Settings.bool(context, Settings.VOICEMAIL_ENABLED, false)
 
             val modeLabel = active?.name ?: "Normal"
             val subtitle = when {
                 totalModes == 0 -> "Create a mode in ReplyX"
-                active != null && vmGlobalOn ->
-                    if (active.voicemailEnabled) "Voicemail on · Active mode" else "Voicemail off in mode"
                 active != null -> "Active mode"
-                vmGlobalOn -> "Default reply & voicemail"
                 else -> "Default reply & schedules"
             }
 

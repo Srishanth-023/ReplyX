@@ -163,14 +163,11 @@ class Native {
     int? id,
     required String body,
     int? modeId,
-    String? voiceFilePath,
-    bool updateVoiceFile = false,
   }) async {
     final json = await _call('saveTemplate', {
       'id': id,
       'body': body,
       'modeId': ?modeId,
-      if (updateVoiceFile) 'voiceFilePath': voiceFilePath,
     });
     return (json['templates'] as List)
         .map((e) => MessageTemplate.fromJson(e))
@@ -191,23 +188,6 @@ class Native {
 
   static Future<ModesPayload> saveMode({int? id, required String name}) async =>
       ModesPayload.fromJson(await _call('saveMode', {'id': id, 'name': name}));
-
-  static Future<ModesPayload> saveModeVoicemail({
-    required int id,
-    required bool voicemailEnabled,
-    required String voicemailGreetingMode,
-    String? voicemailText,
-    String? voicemailFilePath,
-    bool updateFilePath = false,
-  }) async => ModesPayload.fromJson(
-    await _call('saveModeVoicemail', {
-      'id': id,
-      'voicemailEnabled': voicemailEnabled,
-      'voicemailGreetingMode': voicemailGreetingMode,
-      'voicemailText': voicemailText,
-      if (updateFilePath) 'voicemailFilePath': voicemailFilePath,
-    }),
-  );
 
   static Future<bool> requestPinModeWidget() async {
     final json = await _call('requestPinModeWidget');
@@ -265,10 +245,6 @@ class Native {
     required String body,
     int? modeId,
     bool isSelected = false,
-    String? voiceFilePath,
-    bool updateVoiceFile = false,
-    String? voicemailText,
-    bool updateVoicemailText = false,
   }) async {
     final json = await _call('saveFavoriteMessage', {
       'id': id,
@@ -276,8 +252,6 @@ class Native {
       'body': body,
       'modeId': ?modeId,
       'isSelected': isSelected,
-      if (updateVoiceFile) 'voiceFilePath': voiceFilePath,
-      if (updateVoicemailText) 'voicemailText': voicemailText,
     });
     return ((json['favorites'] as List?) ?? const [])
         .map((e) => FavoritePerson.fromJson(e))
@@ -303,73 +277,6 @@ class Native {
         .map((e) => FavoritePerson.fromJson(e))
         .toList();
   }
-
-  // ---- voicemail inbox, greetings & playback -----------------------------------
-
-  static Future<VoicemailsPayload> voicemails() async =>
-      VoicemailsPayload.fromJson(await _call('getVoicemails'));
-
-  static Future<VoicemailsPayload> markVoicemailRead(
-    int id, {
-    bool isRead = true,
-  }) async => VoicemailsPayload.fromJson(
-    await _call('markVoicemailRead', {'id': id, 'isRead': isRead}),
-  );
-
-  static Future<VoicemailsPayload> deleteVoicemail(int id) async =>
-      VoicemailsPayload.fromJson(await _call('deleteVoicemail', {'id': id}));
-
-  static Future<VoicemailsPayload> clearVoicemails() async =>
-      VoicemailsPayload.fromJson(await _call('clearVoicemails'));
-
-  static Future<AppStatus> setVoicemailGreetingFile(String? filePath) async =>
-      AppStatus.fromJson(
-        await _call('setVoicemailGreetingFile', {'filePath': filePath ?? ''}),
-      );
-
-  static Future<RecordingStatus> startGreetingRecording({
-    String prefix = 'greeting',
-  }) async => RecordingStatus.fromJson(
-    await _call('startGreetingRecording', {'prefix': prefix}),
-  );
-
-  static Future<RecordingStatus> stopGreetingRecording({
-    bool save = true,
-  }) async => RecordingStatus.fromJson(
-    await _call('stopGreetingRecording', {'save': save}),
-  );
-
-  static Future<RecordingStatus> greetingRecordingStatus() async =>
-      RecordingStatus.fromJson(await _call('getGreetingRecordingStatus'));
-
-  static Future<PlaybackStatus> playVoicemailAudio(
-    String filePath, {
-    int? voicemailId,
-  }) async => PlaybackStatus.fromJson(
-    await _call('playVoicemailAudio', {
-      'filePath': filePath,
-      'voicemailId': ?voicemailId,
-    }),
-  );
-
-  static Future<PlaybackStatus> stopVoicemailPlayback() async =>
-      PlaybackStatus.fromJson(await _call('stopVoicemailPlayback'));
-
-  static Future<PlaybackStatus> voicemailPlaybackStatus() async =>
-      PlaybackStatus.fromJson(await _call('getVoicemailPlaybackStatus'));
-
-  static Future<PlaybackStatus> previewVoicemailTts(
-    String text, {
-    bool withBeep = false,
-  }) async => PlaybackStatus.fromJson(
-    await _call('previewVoicemailTts', {'text': text, 'withBeep': withBeep}),
-  );
-
-  static Future<VoicemailStorageStats> voicemailStorageStats() async =>
-      VoicemailStorageStats.fromJson(await _call('getVoicemailStorageStats'));
-
-  static Future<VoicemailStorageStats> cleanupVoicemailStorage() async =>
-      VoicemailStorageStats.fromJson(await _call('cleanupVoicemailStorage'));
 
   // ---- history & callbacks ------------------------------------------------------
 
@@ -578,8 +485,6 @@ class AppStatus {
     this.activeModeTemplate,
     this.favoritesCount = 0,
     this.templatesCount = 0,
-    this.voicemailEnabled = false,
-    this.unreadVoicemailsCount = 0,
   });
 
   final String appVersion;
@@ -600,8 +505,6 @@ class AppStatus {
   final String? activeModeTemplate;
   final int favoritesCount;
   final int templatesCount;
-  final bool voicemailEnabled;
-  final int unreadVoicemailsCount;
 
   factory AppStatus.fromJson(Map<String, dynamic> json) => AppStatus(
     settings: (json['settings'] as Map).map((k, v) => MapEntry('$k', '$v')),
@@ -624,8 +527,6 @@ class AppStatus {
     activeModeTemplate: json['activeModeTemplate'] as String?,
     favoritesCount: (json['favoritesCount'] as num?)?.toInt() ?? 0,
     templatesCount: (json['templatesCount'] as num?)?.toInt() ?? 0,
-    voicemailEnabled: json['voicemailEnabled'] as bool? ?? false,
-    unreadVoicemailsCount: (json['unreadVoicemailsCount'] as num?)?.toInt() ?? 0,
   );
 
   bool get masterEnabled => settings['master_enabled'] == '1';
@@ -672,23 +573,6 @@ class AppStatus {
   String get notificationPrivacy => settings['notification_privacy'] ?? 'full';
   int get historyRetentionDays =>
       int.tryParse(settings['history_retention_days'] ?? '0') ?? 0;
-  bool get voicemailSettingEnabled =>
-      voicemailEnabled || settings['voicemail_enabled'] == '1';
-  int get voicemailAnswerDelaySeconds =>
-      int.tryParse(settings['voicemail_answer_delay_seconds'] ?? '20') ?? 20;
-  int get voicemailMaxDurationSeconds =>
-      int.tryParse(settings['voicemail_max_duration_seconds'] ?? '60') ?? 60;
-  String get voicemailGreetingMode =>
-      settings['voicemail_greeting_mode'] ?? 'tts';
-  String get voicemailGreetingText =>
-      settings['voicemail_greeting_text'] ??
-      "Hi, I can't take your call right now. Please leave your message after the beep.";
-  String get voicemailGreetingFile => settings['voicemail_greeting_file'] ?? '';
-  String get voicemailTtsRate => settings['voicemail_tts_rate'] ?? '1.0';
-  bool get voicemailBeepEnabled => settings['voicemail_beep_enabled'] != '0';
-  String get voicemailAudience => settings['voicemail_audience'] ?? 'all';
-  int get voicemailRetentionDays =>
-      int.tryParse(settings['voicemail_retention_days'] ?? '30') ?? 30;
 }
 
 class DayCounts {
@@ -797,10 +681,6 @@ class Rule {
     this.channel = 'sms',
     this.delaySeconds,
     this.messages = const [],
-    this.voicemailEnabled = true,
-    this.voicemailGreetingMode = 'inherit',
-    this.voicemailText,
-    this.voicemailFilePath,
   });
 
   final int? id;
@@ -818,15 +698,6 @@ class Rule {
   final String channel;
   final int? delaySeconds;
   final List<String> messages;
-  final bool voicemailEnabled;
-  final String voicemailGreetingMode;
-  final String? voicemailText;
-  final String? voicemailFilePath;
-
-  bool get hasCustomVoicemail =>
-      !voicemailEnabled ||
-      (voicemailFilePath != null && voicemailFilePath!.isNotEmpty) ||
-      (voicemailText != null && voicemailText!.trim().isNotEmpty);
 
   factory Rule.fromJson(Map<String, dynamic> json) => Rule(
     id: json['id'] as int?,
@@ -848,10 +719,6 @@ class Rule {
     messages: ((json['messages'] as List?) ?? const [])
         .map((e) => '$e')
         .toList(),
-    voicemailEnabled: json['voicemailEnabled'] as bool? ?? true,
-    voicemailGreetingMode: json['voicemailGreetingMode'] as String? ?? 'inherit',
-    voicemailText: json['voicemailText'] as String?,
-    voicemailFilePath: json['voicemailFilePath'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -870,10 +737,6 @@ class Rule {
     'channel': channel,
     'delaySeconds': delaySeconds,
     'messages': messages,
-    'voicemailEnabled': voicemailEnabled,
-    'voicemailGreetingMode': voicemailGreetingMode,
-    'voicemailText': voicemailText,
-    'voicemailFilePath': voicemailFilePath,
   };
 
   Rule copyWith({
@@ -891,10 +754,6 @@ class Rule {
     String? channel,
     Object? delaySeconds = _unset,
     List<String>? messages,
-    bool? voicemailEnabled,
-    String? voicemailGreetingMode,
-    Object? voicemailText = _unset,
-    Object? voicemailFilePath = _unset,
   }) => Rule(
     id: id,
     name: name ?? this.name,
@@ -915,15 +774,6 @@ class Rule {
         ? this.delaySeconds
         : delaySeconds as int?,
     messages: messages ?? this.messages,
-    voicemailEnabled: voicemailEnabled ?? this.voicemailEnabled,
-    voicemailGreetingMode:
-        voicemailGreetingMode ?? this.voicemailGreetingMode,
-    voicemailText: voicemailText == _unset
-        ? this.voicemailText
-        : voicemailText as String?,
-    voicemailFilePath: voicemailFilePath == _unset
-        ? this.voicemailFilePath
-        : voicemailFilePath as String?,
   );
 
   static const Object _unset = Object();
@@ -1003,7 +853,6 @@ class MessageTemplate {
     required this.createdAt,
     this.modeId,
     this.modeName,
-    this.voiceFilePath,
   });
 
   final int id;
@@ -1011,7 +860,6 @@ class MessageTemplate {
   final int createdAt;
   final int? modeId;
   final String? modeName;
-  final String? voiceFilePath;
 
   factory MessageTemplate.fromJson(Map<String, dynamic> json) =>
       MessageTemplate(
@@ -1020,7 +868,6 @@ class MessageTemplate {
         createdAt: json['createdAt'] as int? ?? 0,
         modeId: (json['modeId'] as num?)?.toInt(),
         modeName: json['modeName'] as String?,
-        voiceFilePath: json['voiceFilePath'] as String?,
       );
 }
 
@@ -1030,36 +877,19 @@ class ModeItem {
     required this.name,
     this.templateId,
     this.templateBody,
-    this.voicemailEnabled = true,
-    this.voicemailGreetingMode = 'inherit',
-    this.voicemailText,
-    this.voicemailFilePath,
   });
 
   final int id;
   final String name;
   final int? templateId;
   final String? templateBody;
-  final bool voicemailEnabled;
-  final String voicemailGreetingMode;
-  final String? voicemailText;
-  final String? voicemailFilePath;
 
   factory ModeItem.fromJson(Map<String, dynamic> json) => ModeItem(
     id: (json['id'] as num).toInt(),
     name: json['name'] as String? ?? '',
     templateId: (json['templateId'] as num?)?.toInt(),
     templateBody: json['templateBody'] as String?,
-    voicemailEnabled: json['voicemailEnabled'] as bool? ?? true,
-    voicemailGreetingMode: json['voicemailGreetingMode'] as String? ?? 'inherit',
-    voicemailText: json['voicemailText'] as String?,
-    voicemailFilePath: json['voicemailFilePath'] as String?,
   );
-
-  bool get hasCustomVoicemail =>
-      (voicemailFilePath != null && voicemailFilePath!.isNotEmpty) ||
-      (voicemailText != null && voicemailText!.trim().isNotEmpty) ||
-      !voicemailEnabled;
 }
 
 class ModesPayload {
@@ -1117,8 +947,6 @@ class FavoriteMessage {
     this.modeId,
     this.modeName,
     this.isSelected = false,
-    this.voiceFilePath,
-    this.voicemailText,
   });
 
   final int id;
@@ -1127,8 +955,6 @@ class FavoriteMessage {
   final int? modeId;
   final String? modeName;
   final bool isSelected;
-  final String? voiceFilePath;
-  final String? voicemailText;
 
   factory FavoriteMessage.fromJson(Map<String, dynamic> json) =>
       FavoriteMessage(
@@ -1138,154 +964,6 @@ class FavoriteMessage {
         modeId: (json['modeId'] as num?)?.toInt(),
         modeName: json['modeName'] as String?,
         isSelected: json['isSelected'] as bool? ?? false,
-        voiceFilePath: json['voiceFilePath'] as String?,
-        voicemailText: json['voicemailText'] as String?,
-      );
-}
-
-class VoicemailItem {
-  const VoicemailItem({
-    required this.id,
-    this.missedCallId,
-    this.e164,
-    required this.display,
-    required this.prettyNumber,
-    required this.filePath,
-    required this.durationMs,
-    required this.greetingSource,
-    this.greetingLabel,
-    this.greetingText,
-    required this.createdAt,
-    required this.isRead,
-  });
-
-  final int id;
-  final int? missedCallId;
-  final String? e164;
-  final String display;
-  final String prettyNumber;
-  final String filePath;
-  final int durationMs;
-  final String greetingSource;
-  final String? greetingLabel;
-  final String? greetingText;
-  final int createdAt;
-  final bool isRead;
-
-  factory VoicemailItem.fromJson(Map<String, dynamic> json) => VoicemailItem(
-    id: (json['id'] as num).toInt(),
-    missedCallId: (json['missedCallId'] as num?)?.toInt(),
-    e164: json['e164'] as String?,
-    display: json['display'] as String? ?? 'Unknown caller',
-    prettyNumber: json['prettyNumber'] as String? ?? '',
-    filePath: json['filePath'] as String? ?? '',
-    durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
-    greetingSource: json['greetingSource'] as String? ?? 'tts',
-    greetingLabel: json['greetingLabel'] as String?,
-    greetingText: json['greetingText'] as String?,
-    createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
-    isRead: json['isRead'] as bool? ?? false,
-  );
-}
-
-class VoicemailsPayload {
-  const VoicemailsPayload({
-    required this.unreadCount,
-    required this.voicemails,
-  });
-
-  final int unreadCount;
-  final List<VoicemailItem> voicemails;
-
-  factory VoicemailsPayload.fromJson(Map<String, dynamic> json) =>
-      VoicemailsPayload(
-        unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
-        voicemails: ((json['voicemails'] as List?) ?? const [])
-            .map((e) => VoicemailItem.fromJson(e))
-            .toList(),
-      );
-}
-
-class RecordingStatus {
-  const RecordingStatus({
-    required this.recording,
-    this.elapsedMs = 0,
-    this.durationMs = 0,
-    this.filePath,
-  });
-
-  final bool recording;
-  final int elapsedMs;
-  final int durationMs;
-  final String? filePath;
-
-  factory RecordingStatus.fromJson(Map<String, dynamic> json) =>
-      RecordingStatus(
-        recording: json['recording'] as bool? ?? false,
-        elapsedMs: (json['elapsedMs'] as num?)?.toInt() ?? 0,
-        durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
-        filePath: json['filePath'] as String?,
-      );
-}
-
-class PlaybackStatus {
-  const PlaybackStatus({
-    required this.playing,
-    this.filePath,
-    this.positionMs = 0,
-    this.durationMs = 0,
-    this.completed = false,
-    this.mode = 'idle',
-  });
-
-  final bool playing;
-  final String? filePath;
-  final int positionMs;
-  final int durationMs;
-  final bool completed;
-  final String mode;
-
-  factory PlaybackStatus.fromJson(Map<String, dynamic> json) => PlaybackStatus(
-    playing: json['playing'] as bool? ?? false,
-    filePath: json['filePath'] as String?,
-    positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
-    durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
-    completed: json['completed'] as bool? ?? false,
-    mode: json['mode'] as String? ?? 'idle',
-  );
-}
-
-class VoicemailStorageStats {
-  const VoicemailStorageStats({
-    required this.voicemailsBytes,
-    required this.greetingsBytes,
-    required this.totalBytes,
-    required this.voicemailCount,
-    required this.greetingCount,
-    required this.orphanCount,
-    this.expiredDeleted = 0,
-    this.orphansDeleted = 0,
-  });
-
-  final int voicemailsBytes;
-  final int greetingsBytes;
-  final int totalBytes;
-  final int voicemailCount;
-  final int greetingCount;
-  final int orphanCount;
-  final int expiredDeleted;
-  final int orphansDeleted;
-
-  factory VoicemailStorageStats.fromJson(Map<String, dynamic> json) =>
-      VoicemailStorageStats(
-        voicemailsBytes: (json['voicemailsBytes'] as num?)?.toInt() ?? 0,
-        greetingsBytes: (json['greetingsBytes'] as num?)?.toInt() ?? 0,
-        totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
-        voicemailCount: (json['voicemailCount'] as num?)?.toInt() ?? 0,
-        greetingCount: (json['greetingCount'] as num?)?.toInt() ?? 0,
-        orphanCount: (json['orphanCount'] as num?)?.toInt() ?? 0,
-        expiredDeleted: (json['expiredDeleted'] as num?)?.toInt() ?? 0,
-        orphansDeleted: (json['orphansDeleted'] as num?)?.toInt() ?? 0,
       );
 }
 

@@ -24,8 +24,6 @@ object CallState {
     private const val KEY_LAST_HANDLED_RING = "last_handled_ring"
     private const val KEY_AUTO_CUT_SESSION = "auto_cut_session"
     private const val KEY_AUTO_CUT_RING = "auto_cut_ring"
-    private const val KEY_VOICEMAIL_SESSION = "voicemail_session"
-    private const val KEY_VOICEMAIL_RING = "voicemail_ring"
 
     const val IDLE = "IDLE"
     const val RINGING = "RINGING"
@@ -63,8 +61,6 @@ object CallState {
             editor.putString(KEY_NUMBER, number?.takeIf { it.isNotBlank() })
             editor.remove(KEY_AUTO_CUT_SESSION)
             editor.remove(KEY_AUTO_CUT_RING)
-            editor.remove(KEY_VOICEMAIL_SESSION)
-            editor.remove(KEY_VOICEMAIL_RING)
         } else if (!number.isNullOrBlank() && p.getString(KEY_NUMBER, null).isNullOrBlank()) {
             editor.putString(KEY_NUMBER, number)
         }
@@ -89,27 +85,6 @@ object CallState {
             .putString(KEY_AUTO_CUT_SESSION, sessionId)
             .putLong(KEY_AUTO_CUT_RING, ringStartedAt)
             .commit()
-    }
-
-    fun markVoicemailActive(context: Context, sessionId: String, ringStartedAt: Long) {
-        prefs(context).edit()
-            .putString(KEY_VOICEMAIL_SESSION, sessionId)
-            .putLong(KEY_VOICEMAIL_RING, ringStartedAt)
-            .commit()
-    }
-
-    fun clearVoicemailActive(context: Context) {
-        prefs(context).edit()
-            .remove(KEY_VOICEMAIL_SESSION)
-            .remove(KEY_VOICEMAIL_RING)
-            .commit()
-    }
-
-    fun isVoicemailActiveForCurrentSession(context: Context): Boolean {
-        val p = prefs(context)
-        val sessionId = p.getString(KEY_SESSION_ID, null) ?: return false
-        val vmSession = p.getString(KEY_VOICEMAIL_SESSION, null) ?: return false
-        return sessionId == vmSession
     }
 
     fun onOffHook(context: Context) {
@@ -169,8 +144,6 @@ object CallState {
         val lastHandledRing = p.getLong(KEY_LAST_HANDLED_RING, 0L)
         val autoCutSession = p.getString(KEY_AUTO_CUT_SESSION, null)
         val autoCutRing = p.getLong(KEY_AUTO_CUT_RING, -1L)
-        val vmSession = p.getString(KEY_VOICEMAIL_SESSION, null)
-        val vmRing = p.getLong(KEY_VOICEMAIL_RING, -1L)
 
         p.edit()
             .putString(KEY_LAST_STATE, IDLE)
@@ -182,16 +155,7 @@ object CallState {
             .putLong(KEY_WAITING_RING_STARTED, 0L)
             .remove(KEY_AUTO_CUT_SESSION)
             .remove(KEY_AUTO_CUT_RING)
-            .remove(KEY_VOICEMAIL_SESSION)
-            .remove(KEY_VOICEMAIL_RING)
             .commit()
-
-        // If voicemail answered and handled this session, suppress duplicate missed-call SMS flow.
-        val wasVoicemail = (sessionId != null && sessionId == vmSession) ||
-            (ringStarted > 0L && ringStarted == vmRing)
-        if (wasVoicemail) {
-            return null
-        }
 
         val candidateNumber: String?
         val candidateRingStarted: Long

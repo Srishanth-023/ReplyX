@@ -4,7 +4,6 @@ import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'voicemail_page.dart';
 
 /// Prompts the user to create or rename a reply Mode, returning the updated payload if saved.
 Future<ModesPayload?> showModeEditorDialog(
@@ -86,7 +85,7 @@ Future<ModesPayload?> showModeEditorDialog(
   }
 }
 
-/// Manages reply Modes, per-mode Voicemail greetings, active Mode selection,
+/// Manages reply Modes, active Mode selection,
 /// and home-screen Mode widget pinning.
 class ModesPage extends StatefulWidget {
   const ModesPage({super.key});
@@ -141,19 +140,6 @@ class _ModesPageState extends State<ModesPage> {
     if (updated == null || !mounted) return;
     setState(() => _payload = updated);
     await AppScope.of(context).refresh();
-  }
-
-  Future<void> _editModeVoicemail(ModeItem mode) async {
-    await showCupertinoModalPopup<void>(
-      context: context,
-      builder: (_) => _ModeVoicemailSheet(
-        mode: mode,
-        onSaved: (updated) async {
-          if (mounted) setState(() => _payload = updated);
-          if (mounted) await AppScope.of(context).refresh();
-        },
-      ),
-    );
   }
 
   Future<void> _deleteMode(ModeItem mode) async {
@@ -217,15 +203,10 @@ class _ModesPageState extends State<ModesPage> {
     }
   }
 
-  /// One short line: the reply, plus a note only when voicemail differs from the default.
-  String _describeModeSubtitle(ModeItem mode) {
-    final msg = mode.templateBody?.isNotEmpty == true
-        ? mode.templateBody!
-        : 'No message yet';
-    if (!mode.voicemailEnabled) return '$msg · Voicemail off';
-    if (mode.hasCustomVoicemail) return '$msg · Custom voicemail';
-    return msg;
-  }
+  String _describeModeSubtitle(ModeItem mode) =>
+      mode.templateBody?.isNotEmpty == true
+      ? mode.templateBody!
+      : 'No message yet';
 
   Future<void> _openModeActions(ModeItem mode) async {
     await showCupertinoModalPopup<void>(
@@ -233,13 +214,6 @@ class _ModesPageState extends State<ModesPage> {
       builder: (ctx) => CupertinoActionSheet(
         title: Text(mode.name),
         actions: [
-          CupertinoActionSheetAction(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _editModeVoicemail(mode);
-            },
-            child: const Text('Voicemail for this mode'),
-          ),
           CupertinoActionSheetAction(
             onPressed: () {
               Navigator.of(ctx).pop();
@@ -290,11 +264,11 @@ class _ModesPageState extends State<ModesPage> {
                     margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                     header: 'Current mode',
                     footer:
-                        'Tap a mode to use it. Replies and voicemail switch to that mode\'s message. Tap ⋯ to edit.',
+                        'Tap a mode to use it. Replies switch to that mode\'s message. Tap ⋯ to edit.',
                     children: [
                       InsetTile(
                         title: 'Normal (no mode)',
-                        subtitle: 'Uses schedules, default SMS & default voicemail',
+                        subtitle: 'Uses schedules and your default reply',
                         leading: payload.activeModeId == 0
                             ? GlyphBadge(
                                 icon: CupertinoIcons.check_mark,
@@ -355,182 +329,6 @@ class _ModesPageState extends State<ModesPage> {
                   const SizedBox(height: 24),
                 ],
               ),
-      ),
-    );
-  }
-}
-
-class _ModeVoicemailSheet extends StatefulWidget {
-  const _ModeVoicemailSheet({
-    required this.mode,
-    required this.onSaved,
-  });
-
-  final ModeItem mode;
-  final Future<void> Function(ModesPayload updated) onSaved;
-
-  @override
-  State<_ModeVoicemailSheet> createState() => _ModeVoicemailSheetState();
-}
-
-class _ModeVoicemailSheetState extends State<_ModeVoicemailSheet> {
-  late bool _vmEnabled;
-  late String _greetingMode;
-  late final TextEditingController _textCtrl;
-  String? _filePath;
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _vmEnabled = widget.mode.voicemailEnabled;
-    _greetingMode = widget.mode.voicemailGreetingMode;
-    _textCtrl = TextEditingController(text: widget.mode.voicemailText ?? '');
-    _filePath = widget.mode.voicemailFilePath;
-  }
-
-  @override
-  void dispose() {
-    _textCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    setState(() => _saving = true);
-    try {
-      final updated = await Native.saveModeVoicemail(
-        id: widget.mode.id,
-        voicemailEnabled: _vmEnabled,
-        voicemailGreetingMode: _greetingMode,
-        voicemailText: _textCtrl.text.trim().isEmpty
-            ? null
-            : _textCtrl.text.trim(),
-        voicemailFilePath: _filePath,
-        updateFilePath: true,
-      );
-      await widget.onSaved(updated);
-      if (mounted) Navigator.of(context).pop();
-    } catch (e) {
-      if (mounted) {
-        setState(() => _saving = false);
-        await showError(context, e);
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-
-    return FormSheet(
-      padding: const EdgeInsets.fromLTRB(AppSpace.page, 14, AppSpace.page, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  '${widget.mode.name} voicemail',
-                  style: AppText.headline.copyWith(color: colors.label),
-                ),
-              ),
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                minimumSize: const Size(48, 32),
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(
-                  'Cancel',
-                  style: AppText.subhead.copyWith(color: colors.secondaryLabel),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Answer with voicemail',
-                  style: AppText.subhead.copyWith(color: colors.label),
-                ),
-              ),
-              BrandSwitch(
-                value: _vmEnabled,
-                onChanged: (v) => setState(() => _vmEnabled = v),
-              ),
-            ],
-          ),
-          if (_vmEnabled) ...[
-            const SizedBox(height: 14),
-            Text(
-              'GREETING',
-              style: AppText.sectionHeader.copyWith(
-                color: colors.secondaryLabel,
-              ),
-            ),
-            const SizedBox(height: 8),
-            BrandSegmentedControl<String>(
-              groupValue: _greetingMode,
-              onValueChanged: (v) {
-                if (v != null) setState(() => _greetingMode = v);
-              },
-              labels: const {
-                'inherit': 'Default',
-                'tts': 'Typed',
-                'recording': 'Recorded',
-              },
-            ),
-            const SizedBox(height: 12),
-            if (_greetingMode != 'recording') ...[
-              CupertinoTextField(
-                controller: _textCtrl,
-                placeholder:
-                    'Greeting to speak (blank = default)',
-                maxLines: 3,
-                minLines: 2,
-                style: AppText.subhead.copyWith(color: colors.label),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(AppRadius.control),
-                  border: Border.all(color: colors.border, width: 0.8),
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            VoiceGreetingRecorderControl(
-              prefix: 'mode_${widget.mode.id}',
-              filePath: _filePath,
-              ttsPreviewText: () {
-                final custom = _textCtrl.text.trim();
-                if (custom.isNotEmpty) return custom;
-                return widget.mode.templateBody?.trim() ??
-                    "Hi, I'm in ${widget.mode.name} mode right now. Please leave a message.";
-              },
-              onFileChanged: (newPath) => setState(() {
-                _filePath = newPath;
-                if (newPath != null && newPath.isNotEmpty) {
-                  _greetingMode = 'recording';
-                } else if (_greetingMode == 'recording') {
-                  _greetingMode = 'inherit';
-                }
-              }),
-            ),
-          ],
-          const SizedBox(height: 16),
-          PrimaryButton(
-            label: 'Save',
-            busy: _saving,
-            onPressed: _save,
-          ),
-        ],
       ),
     );
   }

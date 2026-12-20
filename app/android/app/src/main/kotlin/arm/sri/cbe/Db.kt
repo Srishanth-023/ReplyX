@@ -18,9 +18,11 @@ import org.json.JSONObject
 class Db private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION) {
 
+    private val appContext: Context = context.applicationContext
+
     companion object {
         private const val NAME = "autoreply.db"
-        const val VERSION = 10
+        const val VERSION = 11
 
         @Volatile
         private var instance: Db? = null
@@ -203,7 +205,6 @@ class Db private constructor(context: Context) :
 
         createTemplatesTable(db)
         createModesAndFavoritesTables(db)
-        createVoicemailsTable(db)
         seedDefaults(db)
     }
 
@@ -264,33 +265,6 @@ class Db private constructor(context: Context) :
         )
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_fav_msg_fav ON favorite_messages(favorite_id, is_selected DESC, id DESC)"
-        )
-    }
-
-    private fun createVoicemailsTable(db: SQLiteDatabase) {
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS voicemails (
-              id              INTEGER PRIMARY KEY AUTOINCREMENT,
-              missed_call_id  INTEGER REFERENCES missed_calls(id) ON DELETE SET NULL,
-              number          TEXT,
-              e164            TEXT,
-              contact_name    TEXT,
-              file_path       TEXT NOT NULL,
-              duration_ms     INTEGER NOT NULL DEFAULT 0,
-              greeting_source TEXT NOT NULL DEFAULT 'tts',
-              greeting_label  TEXT,
-              greeting_text   TEXT,
-              created_at      INTEGER NOT NULL,
-              is_read         INTEGER NOT NULL DEFAULT 0
-            )
-            """.trimIndent()
-        )
-        db.execSQL(
-            "CREATE INDEX IF NOT EXISTS idx_voicemails_time ON voicemails(created_at DESC, id DESC)"
-        )
-        db.execSQL(
-            "CREATE INDEX IF NOT EXISTS idx_voicemails_unread ON voicemails(is_read, created_at DESC)"
         )
     }
 
@@ -433,18 +407,15 @@ class Db private constructor(context: Context) :
             insertSettingIfAbsent(db, Settings.FALLBACK_NAME, "there")
         }
         if (oldVersion < 8) {
-            createVoicemailsTable(db)
             addColumnIfMissing(db, "favorite_messages", "voice_file_path", "TEXT")
             addColumnIfMissing(db, "favorite_messages", "voicemail_text", "TEXT")
             addColumnIfMissing(db, "message_templates", "voice_file_path", "TEXT")
-            seedVoicemailSettings(db)
         }
         if (oldVersion < 9) {
             addColumnIfMissing(db, "modes", "voicemail_enabled", "INTEGER NOT NULL DEFAULT 1")
             addColumnIfMissing(db, "modes", "voicemail_greeting_mode", "TEXT NOT NULL DEFAULT 'inherit'")
             addColumnIfMissing(db, "modes", "voicemail_text", "TEXT")
             addColumnIfMissing(db, "modes", "voicemail_file_path", "TEXT")
-            insertSettingIfAbsent(db, Settings.VOICEMAIL_RETENTION_DAYS, "30")
         }
         if (oldVersion < 10) {
             addColumnIfMissing(db, "rules", "voicemail_enabled", "INTEGER NOT NULL DEFAULT 1")
@@ -452,19 +423,24 @@ class Db private constructor(context: Context) :
             addColumnIfMissing(db, "rules", "voicemail_text", "TEXT")
             addColumnIfMissing(db, "rules", "voicemail_file_path", "TEXT")
         }
+        if (oldVersion < 11) {
+            removeLegacyVoicemail(db)
+        }
     }
 
-    private fun seedVoicemailSettings(db: SQLiteDatabase) {
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_ENABLED, "0")
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_ANSWER_DELAY_SECONDS, "20")
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_MAX_DURATION_SECONDS, "60")
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_GREETING_MODE, Settings.VM_MODE_TTS)
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_GREETING_TEXT, Settings.DEFAULT_VOICEMAIL_GREETING)
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_GREETING_FILE, "")
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_TTS_RATE, "1.0")
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_BEEP_ENABLED, "1")
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_AUDIENCE, Settings.VM_AUDIENCE_ALL)
-        insertSettingIfAbsent(db, Settings.VOICEMAIL_RETENTION_DAYS, "30")
+    /** Voicemail was removed: drop its table, settings and stored audio (unreachable without the UI). */
+    private fun removeLegacyVoicemail(db: SQLiteDatabase) {
+        try {
+            db.execSQL("DROP TABLE IF EXISTS voicemails")
+            db.execSQL("DELETE FROM settings WHERE key LIKE 'voicemail%'")
+        } catch (_: Exception) {
+        }
+        listOf("voicemails", "voicemail_greetings").forEach { name ->
+            try {
+                java.io.File(appContext.filesDir, name).deleteRecursively()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, definition: String) {
@@ -548,16 +524,6 @@ class Db private constructor(context: Context) :
             Settings.NOTIFICATION_PRIVACY to Settings.PRIVACY_FULL,
             Settings.HISTORY_RETENTION_DAYS to "90",
             Settings.ACTIVE_MODE_ID to "0",
-            Settings.VOICEMAIL_ENABLED to "0",
-            Settings.VOICEMAIL_ANSWER_DELAY_SECONDS to "20",
-            Settings.VOICEMAIL_MAX_DURATION_SECONDS to "60",
-            Settings.VOICEMAIL_GREETING_MODE to Settings.VM_MODE_TTS,
-            Settings.VOICEMAIL_GREETING_TEXT to Settings.DEFAULT_VOICEMAIL_GREETING,
-            Settings.VOICEMAIL_GREETING_FILE to "",
-            Settings.VOICEMAIL_TTS_RATE to "1.0",
-            Settings.VOICEMAIL_BEEP_ENABLED to "1",
-            Settings.VOICEMAIL_AUDIENCE to Settings.VM_AUDIENCE_ALL,
-            Settings.VOICEMAIL_RETENTION_DAYS to "30",
         )
         defaults.forEach { (key, value) ->
             db.insert("settings", null, ContentValues().apply {

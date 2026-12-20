@@ -5,7 +5,6 @@ import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'modes_page.dart';
-import 'voicemail_page.dart';
 
 /// Dedicated Templates screen: view, add, edit, set as default, and map each template to a Mode.
 class TemplatesPage extends StatefulWidget {
@@ -91,21 +90,9 @@ class _TemplatesPageState extends State<TemplatesPage> {
                   InsetTile(
                     title: template.body,
                     maxTitleLines: 3,
-                    subtitle: [
-                      if (template.modeName != null)
-                        'Mode: ${template.modeName}',
-                      if (template.voiceFilePath != null &&
-                          template.voiceFilePath!.isNotEmpty)
-                        'Voice recording',
-                    ].join(' · ').isEmpty
-                        ? null
-                        : [
-                            if (template.modeName != null)
-                              'Mode: ${template.modeName}',
-                            if (template.voiceFilePath != null &&
-                                template.voiceFilePath!.isNotEmpty)
-                              'Voice recording',
-                          ].join(' · '),
+                    subtitle: template.modeName != null
+                        ? 'Mode: ${template.modeName}'
+                        : null,
                     leading:
                         defaultEnabled && template.body.trim() == activeDefault
                         ? GlyphBadge(
@@ -161,13 +148,10 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
   late final TextEditingController _controller;
   late List<ModeItem> _modes;
   int? _selectedModeId;
-  String? _voiceFilePath;
   MessageShape? _shape;
   bool _saving = false;
-  // Mode mapping and voice are rarely needed; show them only when already set.
-  late bool _more =
-      widget.template?.modeId != null ||
-      (widget.template?.voiceFilePath?.isNotEmpty ?? false);
+  // Mode mapping is rarely needed; show it only when already set.
+  late bool _more = widget.template?.modeId != null;
 
   bool get _isNew => widget.template == null;
 
@@ -176,7 +160,6 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
     super.initState();
     _modes = widget.modes;
     _selectedModeId = widget.template?.modeId;
-    _voiceFilePath = widget.template?.voiceFilePath;
     _controller = TextEditingController(text: widget.template?.body ?? '');
     _controller.addListener(_describe);
     _describe();
@@ -231,8 +214,6 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
         id: widget.template?.id,
         body: text,
         modeId: _selectedModeId,
-        voiceFilePath: _voiceFilePath,
-        updateVoiceFile: true,
       );
       widget.app.adoptTemplates(updated);
       if (!secondary) {
@@ -343,19 +324,6 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'VOICEMAIL VOICE',
-            style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
-          ),
-          const SizedBox(height: 8),
-          VoiceGreetingRecorderControl(
-            prefix: 'tpl',
-            filePath: _voiceFilePath,
-            ttsPreviewText: () => _controller.text.trim(),
-            onFileChanged: (newPath) =>
-                setState(() => _voiceFilePath = newPath),
           ),
           ],
           const SizedBox(height: 8),

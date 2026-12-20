@@ -71,14 +71,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
             "deleteRule" -> reply(result) {
                 val id = call.argument<Int>("id")!!.toLong()
-                val oldVoice = Db.get(context).readableDatabase.rawQuery(
-                    "SELECT voicemail_file_path FROM rules WHERE id = ?",
-                    arrayOf(id.toString()),
-                ).use { c -> if (c.moveToFirst()) c.strOrNull("voicemail_file_path") else null }
                 Db.get(context).writableDatabase.delete(
                     "rules", "id = ?", arrayOf(id.toString())
                 )
-                VoicemailAudio.deleteGreetingIfUnreferenced(context, oldVoice)
                 JSONObject()
                     .put("rules", rulesJson())
                     .put("conflicts", conflictsJson())
@@ -129,21 +124,14 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     id = call.argument<Number>("id")?.toLong(),
                     body = call.argument<String>("body")!!,
                     modeId = call.argument<Number>("modeId")?.toLong(),
-                    voiceFilePath = call.argument<String>("voiceFilePath"),
-                    updateVoiceFile = call.hasArgument("voiceFilePath"),
                 )
                 JSONObject().put("id", id).put("templates", templates())
             }
             "deleteTemplate" -> reply(result) {
                 val id = call.argument<Int>("id")!!.toLong()
-                val oldVoice = Db.get(context).readableDatabase.rawQuery(
-                    "SELECT voice_file_path FROM message_templates WHERE id = ?",
-                    arrayOf(id.toString()),
-                ).use { c -> if (c.moveToFirst()) c.strOrNull("voice_file_path") else null }
                 Db.get(context).writableDatabase.delete(
                     "message_templates", "id = ?", arrayOf(id.toString())
                 )
-                VoicemailAudio.deleteGreetingIfUnreferenced(context, oldVoice)
                 JSONObject().put("templates", templates())
             }
 
@@ -156,18 +144,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 )
                 ModeSwitcher.notifyAllSurfaces(context)
                 modesPayload().put("id", id)
-            }
-            "saveModeVoicemail" -> reply(result) {
-                saveModeVoicemail(
-                    modeId = call.argument<Number>("id")!!.toLong(),
-                    voicemailEnabled = call.argument<Boolean>("voicemailEnabled") != false,
-                    greetingMode = call.argument<String>("voicemailGreetingMode") ?: "inherit",
-                    voicemailText = call.argument<String>("voicemailText"),
-                    voicemailFilePath = call.argument<String>("voicemailFilePath"),
-                    updateFilePath = call.hasArgument("voicemailFilePath"),
-                )
-                ModeSwitcher.notifyAllSurfaces(context)
-                modesPayload()
             }
             "deleteMode" -> reply(result) {
                 deleteMode(call.argument<Number>("id")!!.toLong())
@@ -212,15 +188,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
             "deleteFavorite" -> reply(result) {
                 val favId = call.argument<Number>("id")!!.toLong()
-                val oldFiles = mutableListOf<String>()
-                Db.get(context).readableDatabase.rawQuery(
-                    "SELECT voice_file_path FROM favorite_messages WHERE favorite_id = ? AND voice_file_path IS NOT NULL",
-                    arrayOf(favId.toString()),
-                ).use { c -> while (c.moveToNext()) oldFiles.add(c.getString(0)) }
                 Db.get(context).writableDatabase.delete(
                     "favorites", "id = ?", arrayOf(favId.toString())
                 )
-                oldFiles.forEach { VoicemailAudio.deleteGreetingIfUnreferenced(context, it) }
                 JSONObject().put("favorites", favoritesJson())
             }
             "saveFavoriteMessage" -> reply(result) {
@@ -230,10 +200,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     body = call.argument<String>("body")!!,
                     modeId = call.argument<Number>("modeId")?.toLong(),
                     isSelected = call.argument<Boolean>("isSelected") == true,
-                    voiceFilePath = call.argument<String>("voiceFilePath"),
-                    updateVoiceFile = call.hasArgument("voiceFilePath"),
-                    voicemailText = call.argument<String>("voicemailText"),
-                    updateVoicemailText = call.hasArgument("voicemailText"),
                 )
                 JSONObject().put("id", id).put("favorites", favoritesJson())
             }
@@ -246,112 +212,12 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
             "deleteFavoriteMessage" -> reply(result) {
                 val msgId = call.argument<Number>("id")!!.toLong()
-                val oldVoice = Db.get(context).readableDatabase.rawQuery(
-                    "SELECT voice_file_path FROM favorite_messages WHERE id = ?",
-                    arrayOf(msgId.toString()),
-                ).use { c -> if (c.moveToFirst()) c.strOrNull("voice_file_path") else null }
                 Db.get(context).writableDatabase.delete(
                     "favorite_messages",
                     "id = ?",
                     arrayOf(msgId.toString()),
                 )
-                VoicemailAudio.deleteGreetingIfUnreferenced(context, oldVoice)
                 JSONObject().put("favorites", favoritesJson())
-            }
-
-            // ---- voicemail inbox, greetings & playback ----------------------------
-            "getVoicemails" -> reply(result) { voicemailsPayload() }
-            "markVoicemailRead" -> reply(result) {
-                val vmId = call.argument<Number>("id")!!.toLong()
-                val isRead = if (call.argument<Boolean>("isRead") == true) 1 else 0
-                Db.get(context).writableDatabase.update(
-                    "voicemails",
-                    ContentValues().apply { put("is_read", isRead) },
-                    "id = ?",
-                    arrayOf(vmId.toString()),
-                )
-                voicemailsPayload()
-            }
-            "deleteVoicemail" -> reply(result) {
-                val vmId = call.argument<Number>("id")!!.toLong()
-                val path = Db.get(context).readableDatabase.rawQuery(
-                    "SELECT file_path FROM voicemails WHERE id = ?",
-                    arrayOf(vmId.toString()),
-                ).use { c -> if (c.moveToFirst()) c.strOrNull("file_path") else null }
-                Db.get(context).writableDatabase.delete("voicemails", "id = ?", arrayOf(vmId.toString()))
-                VoicemailAudio.deleteManagedFile(context, path)
-                voicemailsPayload()
-            }
-            "clearVoicemails" -> reply(result) {
-                val paths = mutableListOf<String>()
-                Db.get(context).readableDatabase.rawQuery("SELECT file_path FROM voicemails", null)
-                    .use { c -> while (c.moveToNext()) paths.add(c.getString(0)) }
-                Db.get(context).writableDatabase.delete("voicemails", null, null)
-                paths.forEach { VoicemailAudio.deleteManagedFile(context, it) }
-                voicemailsPayload()
-            }
-            "setVoicemailGreetingFile" -> reply(result) {
-                val rawPath = call.argument<String>("filePath")?.trim().orEmpty()
-                if (rawPath.isNotEmpty() && !VoicemailAudio.isManagedGreetingPath(context, rawPath)) {
-                    throw IllegalArgumentException("Greeting file must be recorded inside ReplyX")
-                }
-                val oldPath = Settings.str(context, Settings.VOICEMAIL_GREETING_FILE, "")
-                Db.get(context).setSetting(Settings.VOICEMAIL_GREETING_FILE, rawPath)
-                if (rawPath.isNotEmpty()) {
-                    Db.get(context).setSetting(Settings.VOICEMAIL_GREETING_MODE, Settings.VM_MODE_RECORDING)
-                } else {
-                    Db.get(context).setSetting(Settings.VOICEMAIL_GREETING_MODE, Settings.VM_MODE_TTS)
-                }
-                if (oldPath.isNotBlank() && oldPath != rawPath) {
-                    VoicemailAudio.deleteGreetingIfUnreferenced(context, oldPath)
-                }
-                status()
-            }
-            "startGreetingRecording" -> reply(result) {
-                VoicemailAudio.startGreetingRecording(
-                    context,
-                    call.argument<String>("prefix") ?: "greeting",
-                )
-            }
-            "stopGreetingRecording" -> reply(result) {
-                VoicemailAudio.stopGreetingRecording(
-                    context,
-                    save = call.argument<Boolean>("save") != false,
-                )
-            }
-            "getGreetingRecordingStatus" -> reply(result) {
-                VoicemailAudio.greetingRecordingStatus()
-            }
-            "playVoicemailAudio" -> replyAsync(result) {
-                VoicemailAudio.playFile(
-                    context,
-                    call.argument<String>("filePath")!!,
-                    markVoicemailId = call.argument<Number>("voicemailId")?.toLong(),
-                )
-            }
-            "stopVoicemailPlayback" -> reply(result) {
-                VoicemailAudio.stopPlayback()
-            }
-            "getVoicemailPlaybackStatus" -> reply(result) {
-                VoicemailAudio.playbackStatus()
-            }
-            "previewVoicemailTts" -> replyAsync(result) {
-                VoicemailAudio.speakPreview(
-                    context,
-                    call.argument<String>("text") ?: Settings.DEFAULT_VOICEMAIL_GREETING,
-                    withBeep = call.argument<Boolean>("withBeep") == true,
-                )
-            }
-            "getVoicemailStorageStats" -> reply(result) {
-                VoicemailAudio.storageStats(context)
-            }
-            "cleanupVoicemailStorage" -> replyAsync(result) {
-                val retention = Settings.int(context, Settings.VOICEMAIL_RETENTION_DAYS, 30)
-                val expiredDeleted = VoicemailAudio.pruneExpiredVoicemails(context, retention)
-                val orphansDeleted = VoicemailAudio.pruneOrphanFiles(context)
-                VoicemailAudio.storageStats(context)
-                    .put("expiredDeleted", expiredDeleted)
-                    .put("orphansDeleted", orphansDeleted)
             }
 
             // ---- history & callbacks ----------------------------------------------
@@ -622,10 +488,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         val tplCount = Db.get(context).readableDatabase.rawQuery("SELECT COUNT(*) FROM message_templates", null)
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-        val unreadVmCount = Db.get(context).readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM voicemails WHERE is_read = 0",
-            null,
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
         return JSONObject()
             .put("appVersion", pkg.versionName ?: "?")
@@ -645,8 +507,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             .putOrNull("activeModeTemplate", activeModeInfo?.second)
             .put("favoritesCount", favCount)
             .put("templatesCount", tplCount)
-            .put("voicemailEnabled", Settings.bool(context, Settings.VOICEMAIL_ENABLED, false))
-            .put("unreadVoicemailsCount", unreadVmCount)
             .put("recent", logEntries(limit = 5, offset = 0, beforeOccurredAt = null, beforeId = null, dayStart = null, statusFilter = null, channelFilter = null, search = null, pendingCallbacksOnly = false))
     }
 
@@ -686,14 +546,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 if (days > 0) db.pruneExpiredHistory(days)
             }
 
-            Settings.VOICEMAIL_RETENTION_DAYS -> {
-                val days = value.toIntOrNull() ?: 0
-                if (days > 0) VoicemailAudio.pruneExpiredVoicemails(context, days)
-            }
-
-            Settings.VOICEMAIL_ENABLED -> {
-                ReplyXModeWidgetProvider.refreshAll(context)
-            }
         }
     }
 
@@ -721,10 +573,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     .put("channel", r.channel)
                     .putOrNull("delaySeconds", r.delaySeconds)
                     .put("messages", messages)
-                    .put("voicemailEnabled", r.voicemailEnabled)
-                    .put("voicemailGreetingMode", r.voicemailGreetingMode)
-                    .putOrNull("voicemailText", r.voicemailText)
-                    .putOrNull("voicemailFilePath", r.voicemailFilePath)
             )
         }
         return out
@@ -774,36 +622,12 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             throw IllegalArgumentException("Delay must be between 0 and 86400 seconds")
         }
 
-        val vmEnabled = json.optBoolean("voicemailEnabled", true)
-        val rawVmMode = json.optString("voicemailGreetingMode", "inherit")
-        val vmMode = if (rawVmMode in setOf("inherit", Settings.VM_MODE_TTS, Settings.VM_MODE_RECORDING)) {
-            rawVmMode
-        } else {
-            "inherit"
-        }
-        val vmText = if (json.isNull("voicemailText")) null else json.optString("voicemailText").trim().takeIf { it.isNotEmpty() }
-        val updateVmFile = json.has("voicemailFilePath")
-        val vmFilePath = if (!updateVmFile || json.isNull("voicemailFilePath")) {
-            null
-        } else {
-            json.optString("voicemailFilePath").trim().takeIf { it.isNotEmpty() }
-        }
-        if (vmFilePath != null && !VoicemailAudio.isManagedGreetingPath(context, vmFilePath)) {
-            throw IllegalArgumentException("Voice recording must be stored inside ReplyX")
-        }
-
         val values = ContentValues().apply {
             put("name", json.optString("name", "Rule").trim().take(120).ifEmpty { "Rule" })
             put("enabled", if (json.optBoolean("enabled", true)) 1 else 0)
             put("contact_filter", contactFilter)
             put("channel", channel)
             put("allow_in_quiet_hours", if (json.optBoolean("allowInQuietHours", false)) 1 else 0)
-            put("voicemail_enabled", if (vmEnabled) 1 else 0)
-            put("voicemail_greeting_mode", vmMode)
-            if (vmText == null) putNull("voicemail_text") else put("voicemail_text", vmText)
-            if (updateVmFile) {
-                if (vmFilePath == null) putNull("voicemail_file_path") else put("voicemail_file_path", vmFilePath)
-            }
             if (daysStr == null) putNull("days_of_week") else put("days_of_week", daysStr)
             if (numbersStr == null) putNull("specific_numbers") else put("specific_numbers", numbersStr)
             if (json.isNull("pausedUntil")) putNull("paused_until") else put("paused_until", json.getLong("pausedUntil"))
@@ -818,7 +642,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         }
 
         val id: Long
-        var oldVmFile: String? = null
         db.beginTransaction()
         try {
             if (json.isNull("id") || json.optLong("id", -1L) <= 0L) {
@@ -828,12 +651,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 id = db.insert("rules", null, values)
             } else {
                 id = json.getLong("id")
-                if (updateVmFile) {
-                    oldVmFile = db.rawQuery(
-                        "SELECT voicemail_file_path FROM rules WHERE id = ?",
-                        arrayOf(id.toString()),
-                    ).use { c -> if (c.moveToFirst()) c.strOrNull("voicemail_file_path") else null }
-                }
                 db.update("rules", values, "id = ?", arrayOf(id.toString()))
                 db.delete("rule_messages", "rule_id = ?", arrayOf(id.toString()))
             }
@@ -852,9 +669,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         } finally {
             db.endTransaction()
         }
-        if (updateVmFile && !oldVmFile.isNullOrBlank() && oldVmFile != vmFilePath) {
-            VoicemailAudio.deleteGreetingIfUnreferenced(context, oldVmFile)
-        }
         return id
     }
 
@@ -863,7 +677,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         Db.get(context).readableDatabase
             .rawQuery(
                 """
-                SELECT t.id, t.body, t.mode_id, t.voice_file_path, m.name AS mode_name, t.created_at
+                SELECT t.id, t.body, t.mode_id, m.name AS mode_name, t.created_at
                 FROM message_templates t
                 LEFT JOIN modes m ON m.id = t.mode_id
                 ORDER BY t.id DESC
@@ -878,7 +692,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                             .put("body", c.str("body"))
                             .putOrNull("modeId", c.longOrNull("mode_id"))
                             .putOrNull("modeName", c.strOrNull("mode_name"))
-                            .putOrNull("voiceFilePath", c.strOrNull("voice_file_path"))
                             .put("createdAt", c.long("created_at"))
                     )
                 }
@@ -890,19 +703,12 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         id: Long?,
         body: String,
         modeId: Long?,
-        voiceFilePath: String? = null,
-        updateVoiceFile: Boolean = false,
     ): Long {
         val trimmed = body.trim()
         if (trimmed.isEmpty()) throw IllegalArgumentException("Template message cannot be empty")
         val cleanModeId = modeId?.takeIf { it > 0L }
-        val cleanVoicePath = voiceFilePath?.trim()?.takeIf { it.isNotEmpty() }
-        if (cleanVoicePath != null && !VoicemailAudio.isManagedGreetingPath(context, cleanVoicePath)) {
-            throw IllegalArgumentException("Voice recording must be stored inside ReplyX")
-        }
 
         val db = Db.get(context).writableDatabase
-        var oldVoicePath: String? = null
         val resultId: Long
         db.beginTransaction()
         try {
@@ -917,24 +723,14 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 db.insert("message_templates", null, ContentValues().apply {
                     put("body", trimmed)
                     if (cleanModeId != null) put("mode_id", cleanModeId) else putNull("mode_id")
-                    if (cleanVoicePath != null) put("voice_file_path", cleanVoicePath) else putNull("voice_file_path")
                     put("created_at", System.currentTimeMillis())
                 })
             } else {
-                if (updateVoiceFile) {
-                    oldVoicePath = db.rawQuery(
-                        "SELECT voice_file_path FROM message_templates WHERE id = ?",
-                        arrayOf(id.toString()),
-                    ).use { c -> if (c.moveToFirst()) c.strOrNull("voice_file_path") else null }
-                }
                 db.update(
                     "message_templates",
                     ContentValues().apply {
                         put("body", trimmed)
                         if (cleanModeId != null) put("mode_id", cleanModeId) else putNull("mode_id")
-                        if (updateVoiceFile) {
-                            if (cleanVoicePath != null) put("voice_file_path", cleanVoicePath) else putNull("voice_file_path")
-                        }
                     },
                     "id = ?",
                     arrayOf(id.toString()),
@@ -944,9 +740,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
-        }
-        if (updateVoiceFile && !oldVoicePath.isNullOrBlank() && oldVoicePath != cleanVoicePath) {
-            VoicemailAudio.deleteGreetingIfUnreferenced(context, oldVoicePath)
         }
         return resultId
     }
@@ -974,7 +767,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         Db.get(context).readableDatabase.rawQuery(
             """
             SELECT m.id, m.name, m.created_at,
-                   m.voicemail_enabled, m.voicemail_greeting_mode, m.voicemail_text, m.voicemail_file_path,
                    t.id AS template_id, t.body AS template_body
             FROM modes m
             LEFT JOIN message_templates t ON t.mode_id = m.id
@@ -988,61 +780,12 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                         .put("id", c.long("id"))
                         .put("name", c.str("name"))
                         .put("createdAt", c.long("created_at"))
-                        .put("voicemailEnabled", c.int("voicemail_enabled", 1) != 0)
-                        .put("voicemailGreetingMode", c.str("voicemail_greeting_mode", "inherit"))
-                        .putOrNull("voicemailText", c.strOrNull("voicemail_text"))
-                        .putOrNull("voicemailFilePath", c.strOrNull("voicemail_file_path"))
                         .putOrNull("templateId", c.longOrNull("template_id"))
                         .putOrNull("templateBody", c.strOrNull("template_body"))
                 )
             }
         }
         return JSONObject().put("activeModeId", activeId).put("modes", arr)
-    }
-
-    private fun saveModeVoicemail(
-        modeId: Long,
-        voicemailEnabled: Boolean,
-        greetingMode: String,
-        voicemailText: String?,
-        voicemailFilePath: String?,
-        updateFilePath: Boolean,
-    ) {
-        val validMode = if (greetingMode in setOf("inherit", Settings.VM_MODE_TTS, Settings.VM_MODE_RECORDING)) {
-            greetingMode
-        } else {
-            "inherit"
-        }
-        val cleanText = voicemailText?.trim()?.takeIf { it.isNotEmpty() }
-        val cleanFile = voicemailFilePath?.trim()?.takeIf { it.isNotEmpty() }
-        if (cleanFile != null && !VoicemailAudio.isManagedGreetingPath(context, cleanFile)) {
-            throw IllegalArgumentException("Voice recording must be stored inside ReplyX")
-        }
-
-        val db = Db.get(context).writableDatabase
-        val oldFile = if (updateFilePath) {
-            db.rawQuery(
-                "SELECT voicemail_file_path FROM modes WHERE id = ?",
-                arrayOf(modeId.toString()),
-            ).use { c -> if (c.moveToFirst()) c.strOrNull("voicemail_file_path") else null }
-        } else null
-
-        db.update(
-            "modes",
-            ContentValues().apply {
-                put("voicemail_enabled", if (voicemailEnabled) 1 else 0)
-                put("voicemail_greeting_mode", validMode)
-                if (cleanText != null) put("voicemail_text", cleanText) else putNull("voicemail_text")
-                if (updateFilePath) {
-                    if (cleanFile != null) put("voicemail_file_path", cleanFile) else putNull("voicemail_file_path")
-                }
-            },
-            "id = ?",
-            arrayOf(modeId.toString()),
-        )
-        if (updateFilePath && !oldFile.isNullOrBlank() && oldFile != cleanFile) {
-            VoicemailAudio.deleteGreetingIfUnreferenced(context, oldFile)
-        }
     }
 
     private fun requestPinModeWidget(): Boolean {
@@ -1078,12 +821,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
 
     private fun deleteMode(modeId: Long) {
         val db = Db.get(context)
-        val oldFile = db.readableDatabase.rawQuery(
-            "SELECT voicemail_file_path FROM modes WHERE id = ?",
-            arrayOf(modeId.toString()),
-        ).use { c -> if (c.moveToFirst()) c.strOrNull("voicemail_file_path") else null }
         db.writableDatabase.delete("modes", "id = ?", arrayOf(modeId.toString()))
-        VoicemailAudio.deleteGreetingIfUnreferenced(context, oldFile)
         if (Settings.long(context, Settings.ACTIVE_MODE_ID, 0L) == modeId) {
             db.setSetting(Settings.ACTIVE_MODE_ID, "0")
         }
@@ -1094,7 +832,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         val messagesByFav = mutableMapOf<Long, JSONArray>()
         db.rawQuery(
             """
-            SELECT fm.id, fm.favorite_id, fm.body, fm.mode_id, fm.voice_file_path, fm.voicemail_text,
+            SELECT fm.id, fm.favorite_id, fm.body, fm.mode_id,
                    m.name AS mode_name, fm.is_selected, fm.created_at
             FROM favorite_messages fm
             LEFT JOIN modes m ON m.id = fm.mode_id
@@ -1111,8 +849,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                         .put("body", mc.str("body"))
                         .putOrNull("modeId", mc.longOrNull("mode_id"))
                         .putOrNull("modeName", mc.strOrNull("mode_name"))
-                        .putOrNull("voiceFilePath", mc.strOrNull("voice_file_path"))
-                        .putOrNull("voicemailText", mc.strOrNull("voicemail_text"))
                         .put("isSelected", mc.bool("is_selected"))
                         .put("createdAt", mc.long("created_at"))
                 )
@@ -1191,22 +927,12 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         body: String,
         modeId: Long?,
         isSelected: Boolean,
-        voiceFilePath: String? = null,
-        updateVoiceFile: Boolean = false,
-        voicemailText: String? = null,
-        updateVoicemailText: Boolean = false,
     ): Long {
         val trimmed = body.trim()
         if (trimmed.isEmpty()) throw IllegalArgumentException("Message cannot be empty")
         val cleanModeId = modeId?.takeIf { it > 0L }
-        val cleanVoicePath = voiceFilePath?.trim()?.takeIf { it.isNotEmpty() }
-        val cleanVoicemailText = voicemailText?.trim()?.takeIf { it.isNotEmpty() }
-        if (cleanVoicePath != null && !VoicemailAudio.isManagedGreetingPath(context, cleanVoicePath)) {
-            throw IllegalArgumentException("Voice recording must be stored inside ReplyX")
-        }
 
         val db = Db.get(context).writableDatabase
-        var oldVoicePath: String? = null
         val resultId: Long
         db.beginTransaction()
         try {
@@ -1235,29 +961,15 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     put("favorite_id", favoriteId)
                     put("body", trimmed)
                     if (cleanModeId != null) put("mode_id", cleanModeId) else putNull("mode_id")
-                    if (cleanVoicePath != null) put("voice_file_path", cleanVoicePath) else putNull("voice_file_path")
-                    if (cleanVoicemailText != null) put("voicemail_text", cleanVoicemailText) else putNull("voicemail_text")
                     put("is_selected", if (effectiveSelected) 1 else 0)
                     put("created_at", System.currentTimeMillis())
                 })
             } else {
-                if (updateVoiceFile) {
-                    oldVoicePath = db.rawQuery(
-                        "SELECT voice_file_path FROM favorite_messages WHERE id = ? AND favorite_id = ?",
-                        arrayOf(id.toString(), favoriteId.toString()),
-                    ).use { c -> if (c.moveToFirst()) c.strOrNull("voice_file_path") else null }
-                }
                 db.update(
                     "favorite_messages",
                     ContentValues().apply {
                         put("body", trimmed)
                         if (cleanModeId != null) put("mode_id", cleanModeId) else putNull("mode_id")
-                        if (updateVoiceFile) {
-                            if (cleanVoicePath != null) put("voice_file_path", cleanVoicePath) else putNull("voice_file_path")
-                        }
-                        if (updateVoicemailText) {
-                            if (cleanVoicemailText != null) put("voicemail_text", cleanVoicemailText) else putNull("voicemail_text")
-                        }
                         put("is_selected", if (effectiveSelected) 1 else 0)
                     },
                     "id = ? AND favorite_id = ?",
@@ -1269,43 +981,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         } finally {
             db.endTransaction()
         }
-        if (updateVoiceFile && !oldVoicePath.isNullOrBlank() && oldVoicePath != cleanVoicePath) {
-            VoicemailAudio.deleteGreetingIfUnreferenced(context, oldVoicePath)
-        }
         return resultId
-    }
-
-    private fun voicemailsPayload(): JSONObject {
-        val out = JSONArray()
-        var unreadCount = 0
-        Db.get(context).readableDatabase.rawQuery(
-            "SELECT * FROM voicemails ORDER BY created_at DESC, id DESC LIMIT 500",
-            null,
-        ).use { c ->
-            while (c.moveToNext()) {
-                val e164 = c.strOrNull("e164")
-                val isRead = c.bool("is_read")
-                if (!isRead) unreadCount++
-                out.put(
-                    JSONObject()
-                        .put("id", c.long("id"))
-                        .putOrNull("missedCallId", c.longOrNull("missed_call_id"))
-                        .putOrNull("e164", e164)
-                        .put("display", c.strOrNull("contact_name") ?: e164?.let { PhoneNumbers.pretty(it) } ?: c.strOrNull("number") ?: "Unknown caller")
-                        .put("prettyNumber", e164?.let { PhoneNumbers.pretty(it) } ?: c.strOrNull("number") ?: "")
-                        .put("filePath", c.str("file_path"))
-                        .put("durationMs", c.long("duration_ms"))
-                        .put("greetingSource", c.str("greeting_source", Settings.VM_MODE_TTS))
-                        .putOrNull("greetingLabel", c.strOrNull("greeting_label"))
-                        .putOrNull("greetingText", c.strOrNull("greeting_text"))
-                        .put("createdAt", c.long("created_at"))
-                        .put("isRead", isRead)
-                )
-            }
-        }
-        return JSONObject()
-            .put("unreadCount", unreadCount)
-            .put("voicemails", out)
     }
 
     private fun selectFavoriteMessage(favoriteId: Long, messageId: Long) {
@@ -1590,11 +1266,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             Settings.MAX_REPLIES_PER_NUMBER_DAY, Settings.MAX_SMS_PER_DAY,
             Settings.AUTO_RETRY_SMS, Settings.NOTIFICATION_PRIVACY, Settings.HISTORY_RETENTION_DAYS,
             Settings.ACTIVE_MODE_ID,
-            Settings.VOICEMAIL_ENABLED, Settings.VOICEMAIL_ANSWER_DELAY_SECONDS,
-            Settings.VOICEMAIL_MAX_DURATION_SECONDS, Settings.VOICEMAIL_GREETING_MODE,
-            Settings.VOICEMAIL_GREETING_TEXT, Settings.VOICEMAIL_TTS_RATE,
-            Settings.VOICEMAIL_BEEP_ENABLED, Settings.VOICEMAIL_AUDIENCE,
-            Settings.VOICEMAIL_RETENTION_DAYS,
         )
 
         val db = Db.get(context).writableDatabase

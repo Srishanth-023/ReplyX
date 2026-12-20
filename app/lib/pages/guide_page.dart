@@ -5,7 +5,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'setup_page.dart';
 
-/// In-app Help & Setup Guide explaining auto-reply, voicemail, modes, widgets,
+/// In-app Help & Setup Guide explaining auto-reply, modes, widgets,
 /// Quick Settings tiles, permissions, battery reliability, and troubleshooting.
 class GuidePage extends StatefulWidget {
   const GuidePage({super.key});
@@ -110,7 +110,6 @@ class _GuidePageState extends State<GuidePage> {
                 steps: const [
                   'Turn on the permissions in Settings > Permissions & background access.',
                   'Switch on Auto-reply on Home and write your Default reply. You can use {name}, {reason} and {callback_time}.',
-                  'Optional: turn on Voicemail to answer calls and save messages.',
                 ],
               ),
               _guideSection(
@@ -143,8 +142,6 @@ class _GuidePageState extends State<GuidePage> {
                 steps: const [
                   'Replies stop after a while: set Battery to Unrestricted. On Xiaomi, Vivo, OPPO, Realme or OnePlus, also turn on Autostart.',
                   'Permission popup will not open: Android hides it after two denials. Tap Settings on that row.',
-                  'Voicemail did not answer: check the Microphone and Answer calls permissions, and that Voicemail is on.',
-                  'No voice in the preview: turn on Google Text-to-speech in Android Settings.',
                 ],
               ),
               const SizedBox(height: 28),

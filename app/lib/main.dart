@@ -9,7 +9,6 @@ import 'pages/log_page.dart';
 import 'pages/modes_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/setup_page.dart';
-import 'pages/voicemail_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -307,14 +306,6 @@ class _RootTabsState extends State<_RootTabs> {
     final uri = Uri.parse(route);
     final segments = uri.pathSegments;
     if (segments.isEmpty) return;
-
-    if (segments.first == 'voicemail') {
-      _tabController.index = 0;
-      _navKeys[0].currentState?.push(
-        CupertinoPageRoute<void>(builder: (_) => const VoicemailPage()),
-      );
-      return;
-    }
 
     if (segments.first == 'modes') {
       _tabController.index = 0;
