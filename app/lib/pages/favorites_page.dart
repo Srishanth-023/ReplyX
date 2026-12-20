@@ -588,6 +588,10 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
   bool _isSelected = true;
   MessageShape? _shape;
   bool _saving = false;
+  // Voice options stay hidden unless this message already has one.
+  late bool _showVoice =
+      (widget.existing?.voiceFilePath?.isNotEmpty ?? false) ||
+      (widget.existing?.voicemailText?.trim().isNotEmpty ?? false);
 
   bool get _isNew => widget.existing == null;
 
@@ -706,7 +710,7 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
             children: [
               Flexible(
                 child: Text(
-                  _isNew ? 'New custom message' : 'Edit custom message',
+                  _isNew ? 'New message' : 'Edit message',
                   style: AppText.headline.copyWith(color: colors.label),
                 ),
               ),
@@ -724,13 +728,13 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
           const SizedBox(height: 14),
           MessageComposerField(
             controller: _controller,
-            placeholder: 'Custom message for this favorite contact',
+            placeholder: 'Message for this person',
             shape: _shape,
             autofocus: true,
           ),
           const SizedBox(height: 12),
           Text(
-            'MAP TO MODE',
+            'USE FOR MODE',
             style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
           ),
           const SizedBox(height: 8),
@@ -760,12 +764,15 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            'VOICEMAIL VOICE (OPTIONAL)',
-            style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: () => setState(() => _showVoice = !_showVoice),
+            child: Text(
+              _showVoice ? 'Hide voicemail voice' : 'Voicemail voice',
+              style: AppText.subhead.copyWith(color: colors.tint),
+            ),
           ),
-          const SizedBox(height: 6),
+          if (_showVoice) ...[
           CupertinoTextField(
             controller: _voicemailTextCtrl,
             placeholder: 'Spoken greeting (defaults to message above)',
@@ -790,6 +797,7 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
             onFileChanged: (newPath) =>
                 setState(() => _voiceFilePath = newPath),
           ),
+          ],
           const SizedBox(height: 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -808,7 +816,7 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
           ),
           const SizedBox(height: 14),
           PrimaryButton(
-            label: _isNew ? 'Save message' : 'Update message',
+            label: 'Save',
             busy: _saving,
             onPressed: _save,
           ),

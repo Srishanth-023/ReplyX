@@ -164,6 +164,10 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
   String? _voiceFilePath;
   MessageShape? _shape;
   bool _saving = false;
+  // Mode mapping and voice are rarely needed; show them only when already set.
+  late bool _more =
+      widget.template?.modeId != null ||
+      (widget.template?.voiceFilePath?.isNotEmpty ?? false);
 
   bool get _isNew => widget.template == null;
 
@@ -300,9 +304,17 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
             shape: _shape,
             autofocus: true,
           ),
-          const SizedBox(height: 12),
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: () => setState(() => _more = !_more),
+            child: Text(
+              _more ? 'Hide options' : 'More options',
+              style: AppText.subhead.copyWith(color: colors.tint),
+            ),
+          ),
+          if (_more) ...[
           Text(
-            'MAP TO MODE (OPTIONAL)',
+            'USE FOR MODE',
             style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
           ),
           const SizedBox(height: 8),
@@ -334,7 +346,7 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
           ),
           const SizedBox(height: 12),
           Text(
-            'VOICEMAIL VOICE (OPTIONAL)',
+            'VOICEMAIL VOICE',
             style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
           ),
           const SizedBox(height: 8),
@@ -345,9 +357,10 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
             onFileChanged: (newPath) =>
                 setState(() => _voiceFilePath = newPath),
           ),
-          const SizedBox(height: 14),
+          ],
+          const SizedBox(height: 8),
           PrimaryButton(
-            label: 'Save & set default',
+            label: 'Save & use',
             busy: _saving,
             onPressed: () => _submit(secondary: false),
           ),
@@ -356,7 +369,7 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
             padding: const EdgeInsets.symmetric(vertical: 10),
             onPressed: _saving ? null : () => _submit(secondary: true),
             child: Text(
-              'Save template only',
+              'Just save',
               style: AppText.subhead.copyWith(
                 color: colors.secondaryLabel,
                 fontWeight: FontWeight.w500,

@@ -321,7 +321,7 @@ class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Rule Simulator',
+                'Test call',
                 style: AppText.headline.copyWith(color: colors.label),
               ),
               CupertinoButton(
@@ -346,7 +346,7 @@ class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
             child: CupertinoTextField.borderless(
               controller: _numberController,
               keyboardType: TextInputType.phone,
-              placeholder: 'Caller phone number',
+              placeholder: 'Caller number',
               style: AppText.body.copyWith(color: colors.label),
               padding: const EdgeInsets.symmetric(vertical: 10),
             ),
@@ -375,7 +375,7 @@ class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
           ),
           const SizedBox(height: 10),
           InsetTile(
-            title: 'Simulated time',
+            title: 'Time of call',
             value: When.stamp(_when.millisecondsSinceEpoch),
             showChevron: true,
             onTap: () async {

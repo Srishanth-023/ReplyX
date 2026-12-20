@@ -328,7 +328,7 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
             Padding(
               padding: const EdgeInsets.only(top: 6, left: 2),
               child: Text(
-                'Runs overnight past midnight',
+                'Ends the next day',
                 style: AppText.caption.copyWith(color: colors.secondaryLabel),
               ),
             ),
@@ -394,7 +394,7 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
             children: [
               Expanded(
                 child: Text(
-                  'Voicemail during this schedule',
+                  'Answer with voicemail',
                   style: AppText.subhead.copyWith(color: colors.label),
                 ),
               ),
@@ -412,16 +412,16 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
                 if (v != null) setState(() => _vmMode = v);
               },
               labels: const {
-                'inherit': 'Auto',
-                'tts': 'Text voice',
-                'recording': 'Recording',
+                'inherit': 'Default',
+                'tts': 'Typed',
+                'recording': 'Recorded',
               },
             ),
             if (_vmMode != 'recording') ...[
               const SizedBox(height: 8),
               CupertinoTextField(
                 controller: _vmTextController,
-                placeholder: 'Spoken voicemail greeting (blank uses default)',
+                placeholder: 'Greeting to speak (blank = default)',
                 maxLines: 2,
                 minLines: 1,
                 style: AppText.subhead.copyWith(color: colors.label),
@@ -458,7 +458,7 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
           ],
           const SizedBox(height: 14),
           PrimaryButton(
-            label: _isNew ? 'Save schedule' : 'Update schedule',
+            label: 'Save',
             busy: _saving,
             onPressed: _save,
           ),

@@ -454,7 +454,7 @@ class _ModeVoicemailSheetState extends State<_ModeVoicemailSheet> {
             children: [
               Expanded(
                 child: Text(
-                  'Allow voicemail in ${widget.mode.name} mode',
+                  'Answer with voicemail',
                   style: AppText.subhead.copyWith(color: colors.label),
                 ),
               ),
@@ -467,7 +467,7 @@ class _ModeVoicemailSheetState extends State<_ModeVoicemailSheet> {
           if (_vmEnabled) ...[
             const SizedBox(height: 14),
             Text(
-              'GREETING SOURCE',
+              'GREETING',
               style: AppText.sectionHeader.copyWith(
                 color: colors.secondaryLabel,
               ),
@@ -479,9 +479,9 @@ class _ModeVoicemailSheetState extends State<_ModeVoicemailSheet> {
                 if (v != null) setState(() => _greetingMode = v);
               },
               labels: const {
-                'inherit': 'Auto',
-                'tts': 'Text voice',
-                'recording': 'Recording',
+                'inherit': 'Default',
+                'tts': 'Typed',
+                'recording': 'Recorded',
               },
             ),
             const SizedBox(height: 12),
@@ -489,7 +489,7 @@ class _ModeVoicemailSheetState extends State<_ModeVoicemailSheet> {
               CupertinoTextField(
                 controller: _textCtrl,
                 placeholder:
-                    'Spoken text for ${widget.mode.name} (blank uses template/default)',
+                    'Greeting to speak (blank = default)',
                 maxLines: 3,
                 minLines: 2,
                 style: AppText.subhead.copyWith(color: colors.label),
@@ -526,7 +526,7 @@ class _ModeVoicemailSheetState extends State<_ModeVoicemailSheet> {
           ],
           const SizedBox(height: 16),
           PrimaryButton(
-            label: 'Save mode voicemail',
+            label: 'Save',
             busy: _saving,
             onPressed: _save,
           ),
