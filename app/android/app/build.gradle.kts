@@ -59,10 +59,13 @@ android {
                 enableV2Signing = true
                 enableV3Signing = true
                 if (keystorePropertiesFile.exists()) {
-                    keyAlias = keystoreProperties["keyAlias"] as String
-                    keyPassword = keystoreProperties["keyPassword"] as String
-                    storeFile = file(keystoreProperties["storeFile"] as String)
-                    storePassword = keystoreProperties["storePassword"] as String
+                    val rawStorePath = (keystoreProperties.getProperty("storeFile") ?: "").trim()
+                    val candidateApp = file(rawStorePath)
+                    val candidateRoot = rootProject.file(rawStorePath)
+                    keyAlias = (keystoreProperties.getProperty("keyAlias") ?: "").trim()
+                    keyPassword = (keystoreProperties.getProperty("keyPassword") ?: "").trim()
+                    storeFile = if (candidateApp.exists() || !candidateRoot.exists()) candidateApp else candidateRoot
+                    storePassword = (keystoreProperties.getProperty("storePassword") ?: "").trim()
                 } else {
                     keyAlias = envKeyAlias!!
                     keyPassword = envKeyPassword!!

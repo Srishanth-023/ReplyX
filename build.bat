@@ -138,10 +138,12 @@ echo ============================================================
 set "DELETE_PREV=0"
 set "INSTALL_DEVICE=0"
 set "DO_DELETE=0"
+set "DEV_SIGNING=0"
 set "ARG1="
 set "ARG2="
 if /i "%REPLYX_DELETE_PREV%"=="1" set "DELETE_PREV=1"
 if /i "%REPLYX_INSTALL%"=="1" set "INSTALL_DEVICE=1"
+if /i "%REPLYX_ALLOW_DEBUG_SIGNING%"=="1" set "DEV_SIGNING=1"
 for %%P in (%*) do (
     if /i "%%~P"=="--delete-prev" (
         set "DELETE_PREV=1"
@@ -149,6 +151,8 @@ for %%P in (%*) do (
         set "INSTALL_DEVICE=1"
     ) else if /i "%%~P"=="--delete" (
         set "DO_DELETE=1"
+    ) else if /i "%%~P"=="--dev-signing" (
+        set "DEV_SIGNING=1"
     ) else if not defined ARG1 (
         set "ARG1=%%~P"
     ) else if not defined ARG2 (
@@ -249,17 +253,22 @@ if errorlevel 1 (
 
 REM --- 5. Dynamic signing resolution ---
 set "_HAS_ENV_KEY=0"
-set "SIGNING_MODE=Local debug signing - dev only"
+set "SIGNING_MODE="
 if defined REPLYX_KEYSTORE_FILE if defined REPLYX_KEY_ALIAS if defined REPLYX_STORE_PASSWORD if defined REPLYX_KEY_PASSWORD set "_HAS_ENV_KEY=1"
 if exist "%APP_DIR%\android\key.properties" (
     set "SIGNING_MODE=Production keystore - app/android/key.properties"
-    echo Using app\android\key.properties for signing.
+    echo Using app\android\key.properties for production signing.
 ) else if "%_HAS_ENV_KEY%"=="1" (
     set "SIGNING_MODE=Environment-supplied keystore"
-    echo Using environment-supplied signing keystore.
-) else (
-    echo [INFO] No static keystore found; using automatic local signing ^(non-interactive^).
+    echo Using environment-supplied keystore for production signing.
+) else if "%DEV_SIGNING%"=="1" (
+    set "SIGNING_MODE=Local debug signing - dev only"
+    echo [WARN] No release keystore found; using debug signing ^(--dev-signing^).
     set "REPLYX_ALLOW_DEBUG_SIGNING=1"
+) else (
+    echo [ERROR] Production signing required: %APP_DIR%\android\key.properties is missing.
+    echo         Configure app\android\key.properties ^(or pass --dev-signing for local testing only^).
+    exit /b 1
 )
 
 set "TOTAL_STEPS=4"
