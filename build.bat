@@ -128,25 +128,80 @@ if not defined PREV_FULL (
 
 set /a "NEXT_CODE=PREV_CODE+1"
 
-echo ============================================================
-echo  ReplyX Release Builder
-echo  Previous version: %PREV_NAME% ^(build %PREV_CODE%^)
+set "PREV_RELEASE_DIR=%ROOT_DIR%\releases\build-v%PREV_NAME%"
+set "LAST_RELEASE_DIR="
 if exist "%ROOT_DIR%\releases" (
     for /f "delims=" %%R in ('dir /b /ad /o-n "%ROOT_DIR%\releases\build-v*" 2^>nul') do (
         if not defined LAST_RELEASE_DIR set "LAST_RELEASE_DIR=%%R"
     )
-    if defined LAST_RELEASE_DIR echo  Latest staged folder: releases\!LAST_RELEASE_DIR!
+)
+if not exist "%PREV_RELEASE_DIR%" if defined LAST_RELEASE_DIR (
+    set "PREV_RELEASE_DIR=%ROOT_DIR%\releases\%LAST_RELEASE_DIR%"
+)
+
+echo ============================================================
+echo  ReplyX Release Builder
+echo  Previous version: %PREV_NAME% ^(build %PREV_CODE%^)
+if exist "%PREV_RELEASE_DIR%" (
+    for %%D in ("%PREV_RELEASE_DIR%") do set "PREV_REL_NAME=%%~nxD"
+    echo  Previous folder:  releases\!PREV_REL_NAME!
 )
 echo ============================================================
 
-set "INPUT_VER=%~1"
+set "ARG1=%~1"
+set "ARG2=%~2"
+set "DELETE_PREV=0"
+if /i "%REPLYX_DELETE_PREV%"=="1" set "DELETE_PREV=1"
+if /i "%ARG1%"=="--delete-prev" (
+    set "DELETE_PREV=1"
+    set "ARG1=%ARG2%"
+    set "ARG2="
+) else if /i "%ARG2%"=="--delete-prev" (
+    set "DELETE_PREV=1"
+    set "ARG2="
+)
+
+if /i "%ARG1%"=="--delete" (
+    set "DEL_VER=%ARG2%"
+    if not defined DEL_VER set "DEL_VER=%PREV_NAME%"
+    if /i "!DEL_VER:~0,1!"=="v" set "DEL_VER=!DEL_VER:~1!"
+    set "TARGET_DEL=%ROOT_DIR%\releases\build-v!DEL_VER!"
+    if exist "!TARGET_DEL!" (
+        rmdir /s /q "!TARGET_DEL!"
+        if exist "!TARGET_DEL!" (
+            echo [ERROR] Failed to delete releases\build-v!DEL_VER!.
+            exit /b 1
+        )
+        echo Deleted: releases\build-v!DEL_VER!
+    ) else (
+        echo [INFO] Folder not found: releases\build-v!DEL_VER!
+    )
+    exit /b 0
+)
+
+set "INPUT_VER=%ARG1%"
 if not defined INPUT_VER if defined REPLYX_VERSION set "INPUT_VER=%REPLYX_VERSION%"
 if not defined INPUT_VER (
-    set /p "INPUT_VER=Enter version to build: "
+    set /p "INPUT_VER=Enter version to build (or 'delete' to remove previous release): "
 )
 if not defined INPUT_VER (
     echo [ERROR] Version is required.
     exit /b 1
+)
+
+if /i "%INPUT_VER%"=="delete" (
+    if exist "%PREV_RELEASE_DIR%" (
+        for %%D in ("%PREV_RELEASE_DIR%") do set "PREV_REL_NAME=%%~nxD"
+        rmdir /s /q "%PREV_RELEASE_DIR%"
+        if exist "%PREV_RELEASE_DIR%" (
+            echo [ERROR] Failed to delete releases\!PREV_REL_NAME!.
+            exit /b 1
+        )
+        echo Deleted: releases\!PREV_REL_NAME!
+    ) else (
+        echo [INFO] No previous release folder found in releases\.
+    )
+    exit /b 0
 )
 
 set "_RAW_VER=%INPUT_VER%"
@@ -162,6 +217,24 @@ set "_RAW_VER="
 if not defined BUILD_NAME (
     echo [ERROR] Invalid version "%INPUT_VER%". Expected X.Y.Z or X.Y.Z+N.
     exit /b 1
+)
+
+if exist "%PREV_RELEASE_DIR%" (
+    for %%D in ("%PREV_RELEASE_DIR%") do set "PREV_REL_NAME=%%~nxD"
+    if "%DELETE_PREV%"=="0" if not defined ARG1 if not defined REPLYX_VERSION if not defined REPLYX_DELETE_PREV (
+        set "DEL_ANSWER="
+        set /p "DEL_ANSWER=Delete previous version (releases\!PREV_REL_NAME!)? [y/N]: "
+        if /i "!DEL_ANSWER!"=="y" set "DELETE_PREV=1"
+        if /i "!DEL_ANSWER!"=="yes" set "DELETE_PREV=1"
+    )
+    if "!DELETE_PREV!"=="1" (
+        rmdir /s /q "%PREV_RELEASE_DIR%"
+        if exist "%PREV_RELEASE_DIR%" (
+            echo [ERROR] Failed to delete releases\!PREV_REL_NAME!.
+            exit /b 1
+        )
+        echo Deleted previous release folder: releases\!PREV_REL_NAME!
+    )
 )
 
 echo Building version: %BUILD_FULL% ^(name=%BUILD_NAME%, build=%BUILD_CODE%^)
