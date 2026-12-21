@@ -31,7 +31,7 @@ Built by **Arunaw Rishe M**, **Srishanth PM**, and **Qiyas CC**. Distributed und
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
-For full component details, schema diagrams, and threading rules, see [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/TUTORIAL_ARCHITECTURE.md](docs/TUTORIAL_ARCHITECTURE.md).
+For full component details, schema diagrams, and threading rules, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/WIDGETS_AND_QUICK_ACCESS.md](docs/WIDGETS_AND_QUICK_ACCESS.md), and [docs/TUTORIAL_ARCHITECTURE.md](docs/TUTORIAL_ARCHITECTURE.md).
 
 ---
 
@@ -105,4 +105,4 @@ Android OEMs frequently restrict background receivers and alarms even when stand
 - **Android only**: iOS does not permit background missed-call detection or automated SMS sending.
 - **Google Play Store**: Because ReplyX uses `SEND_SMS`, `READ_CALL_LOG`, and `READ_PHONE_STATE` without acting as the device's default SMS or dialer app, Play Store distribution is subject to Google Play restricted-permissions approval; primary distribution is direct APK sideloading with SHA-256 verification.
 - **Carrier SMS charges**: SMS replies are sent through the device's SIM card and incur standard carrier messaging rates.
-- **WhatsApp bridge**: Existing WhatsApp bridge (`server/`) and Accessibility automation (`WhatsAppAutomationService.kt`) remain preserved for compatibility; see [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md) for data boundaries.
+- **WhatsApp bridge**: Existing WhatsApp bridge (`server/`) and Accessibility automation (`WhatsAppAutomationService.kt`) remain preserved for compatibility; see [docs/SECURITY.md](docs/SECURITY.md) and [docs/PRIVACY.md](docs/PRIVACY.md) for data boundaries.
