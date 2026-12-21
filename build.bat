@@ -4,9 +4,9 @@ setlocal enabledelayedexpansion
 REM Interactive/scriptable ReplyX release builder & installer:
 REM - Dynamically resolves JDK, Android SDK, Flutter, ABI, and signing config.
 REM - Cites previous version from app\pubspec.yaml and prompts for the target version.
-REM - Builds split release APKs + release AAB, verifies signature, stages everything
-REM   under releases\build-v<version>\ alongside SHA256SUMS.txt and RELEASE.md,
-REM   and installs/launches on a connected ADB device if present.
+REM - Builds universal + split release APKs and release AAB, verifies signatures,
+REM   stages everything under releases\build-v<version>\ alongside SHA256SUMS.txt
+REM   and RELEASE.md. Does not auto-install over USB unless --install is passed.
 
 set "ROOT_DIR=%~dp0"
 if "%ROOT_DIR:~-1%"=="\" set "ROOT_DIR=%ROOT_DIR:~0,-1%"
@@ -135,21 +135,29 @@ if defined PREV_RELEASE_DIR if exist "%PREV_RELEASE_DIR%" (
 )
 echo ============================================================
 
-set "ARG1=%~1"
-set "ARG2=%~2"
 set "DELETE_PREV=0"
+set "INSTALL_DEVICE=0"
+set "DO_DELETE=0"
+set "ARG1="
+set "ARG2="
 if /i "%REPLYX_DELETE_PREV%"=="1" set "DELETE_PREV=1"
-if /i "%ARG1%"=="--delete-prev" (
-    set "DELETE_PREV=1"
-    set "ARG1=%ARG2%"
-    set "ARG2="
-) else if /i "%ARG2%"=="--delete-prev" (
-    set "DELETE_PREV=1"
-    set "ARG2="
+if /i "%REPLYX_INSTALL%"=="1" set "INSTALL_DEVICE=1"
+for %%P in (%*) do (
+    if /i "%%~P"=="--delete-prev" (
+        set "DELETE_PREV=1"
+    ) else if /i "%%~P"=="--install" (
+        set "INSTALL_DEVICE=1"
+    ) else if /i "%%~P"=="--delete" (
+        set "DO_DELETE=1"
+    ) else if not defined ARG1 (
+        set "ARG1=%%~P"
+    ) else if not defined ARG2 (
+        set "ARG2=%%~P"
+    )
 )
 
-if /i "%ARG1%"=="--delete" (
-    set "DEL_VER=%ARG2%"
+if "%DO_DELETE%"=="1" (
+    set "DEL_VER=%ARG1%"
     if not defined DEL_VER set "DEL_VER=%PREV_NAME%"
     if /i "!DEL_VER:~0,1!"=="v" set "DEL_VER=!DEL_VER:~1!"
     set "TARGET_DEL=%ROOT_DIR%\releases\build-v!DEL_VER!"
@@ -254,7 +262,10 @@ if exist "%APP_DIR%\android\key.properties" (
     set "REPLYX_ALLOW_DEBUG_SIGNING=1"
 )
 
-echo [1/6] Building universal ReplyX release APK (v%BUILD_FULL%)...
+set "TOTAL_STEPS=4"
+if "%INSTALL_DEVICE%"=="1" set "TOTAL_STEPS=6"
+
+echo [1/%TOTAL_STEPS%] Building universal ReplyX release APK (v%BUILD_FULL%)...
 pushd "%APP_DIR%"
 call "%FLUTTER_BIN%" build apk --release --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
 if errorlevel 1 (
@@ -263,7 +274,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [2/6] Building split-ABI ReplyX release APKs (v%BUILD_FULL%)...
+echo [2/%TOTAL_STEPS%] Building split-ABI ReplyX release APKs (v%BUILD_FULL%)...
 call "%FLUTTER_BIN%" build apk --release --split-per-abi --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
 if errorlevel 1 (
     popd
@@ -271,7 +282,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [3/6] Building ReplyX release App Bundle (.aab) (v%BUILD_FULL%)...
+echo [3/%TOTAL_STEPS%] Building ReplyX release App Bundle (.aab) (v%BUILD_FULL%)...
 call "%FLUTTER_BIN%" build appbundle --release --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
 if errorlevel 1 (
     popd
@@ -280,20 +291,23 @@ if errorlevel 1 (
 )
 popd
 
-echo [4/6] Checking connected Android device and staging release folder...
 set "DEVICE_ID="
-for /f "usebackq skip=1 tokens=1,2" %%A in (`"%ADB_BIN%" devices 2^>nul`) do (
-    if "%%B"=="device" (
-        if not defined DEVICE_ID set "DEVICE_ID=%%A"
-        echo %%A | findstr /b "emulator-" >nul || set "DEVICE_ID=%%A"
-    )
-)
-
 set "TARGET_ABI=universal"
-if defined DEVICE_ID (
-    for /f "usebackq delims=" %%A in (`"%ADB_BIN%" -s %DEVICE_ID% shell getprop ro.product.cpu.abi 2^>nul`) do (
-        if not "%%A"=="" set "TARGET_ABI=%%A"
+if "%INSTALL_DEVICE%"=="1" (
+    echo [4/%TOTAL_STEPS%] Checking connected Android device and staging release folder...
+    for /f "usebackq skip=1 tokens=1,2" %%A in (`"%ADB_BIN%" devices 2^>nul`) do (
+        if "%%B"=="device" (
+            if not defined DEVICE_ID set "DEVICE_ID=%%A"
+            echo %%A | findstr /b "emulator-" >nul || set "DEVICE_ID=%%A"
+        )
     )
+    if defined DEVICE_ID (
+        for /f "usebackq delims=" %%A in (`"%ADB_BIN%" -s %DEVICE_ID% shell getprop ro.product.cpu.abi 2^>nul`) do (
+            if not "%%A"=="" set "TARGET_ABI=%%A"
+        )
+    )
+) else (
+    echo [4/%TOTAL_STEPS%] Verifying signatures and staging release folder...
 )
 
 set "APK_SRC=%OUT_DIR%\app-release.apk"
@@ -378,6 +392,11 @@ echo   - %RELEASE_DIR%\RELEASE.md
 echo   - %RELEASE_DIR%\SHA256SUMS.txt
 echo.
 
+if "%INSTALL_DEVICE%"=="0" (
+    echo Done. ReplyX v%BUILD_FULL% is staged in %RELEASE_DIR%.
+    exit /b 0
+)
+
 if not defined DEVICE_ID (
     echo No connected Android phone found over ADB.
     echo Plug in your phone with USB debugging enabled, or install from:
@@ -390,7 +409,7 @@ for /f "usebackq delims=" %%V in (`"%ADB_BIN%" -s %DEVICE_ID% shell "dumpsys pac
     echo Installed on %DEVICE_ID%: %%V
 )
 
-echo [5/6] Installing ReplyX.apk on %DEVICE_ID%...
+echo [5/%TOTAL_STEPS%] Installing ReplyX.apk on %DEVICE_ID%...
 set "INSTALL_LOG=%TEMP%\replyx_adb_install_%RANDOM%_%RANDOM%.log"
 "%ADB_BIN%" -s %DEVICE_ID% install -r "%APK_OUT%" > "%INSTALL_LOG%" 2>&1
 set "INSTALL_RC=%ERRORLEVEL%"
@@ -422,7 +441,7 @@ del /f /q "%INSTALL_LOG%" >nul 2>&1
 
 "%ADB_BIN%" -s %DEVICE_ID% push "%APK_OUT%" /sdcard/Download/ReplyX.apk >nul
 
-echo [6/6] Launching ReplyX...
+echo [6/%TOTAL_STEPS%] Launching ReplyX...
 "%ADB_BIN%" -s %DEVICE_ID% shell am start -W -n arm.sri.cbe/.MainActivity
 if errorlevel 1 (
     echo Launch failed.
