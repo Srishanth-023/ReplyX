@@ -657,6 +657,7 @@ class Native {
   static void listen({
     required void Function(String route) onNavigate,
     required void Function() onPermissionsChanged,
+    void Function()? onStateChanged,
   }) {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
@@ -666,6 +667,8 @@ class Native {
         case 'permissionsChanged':
           permissionChangeTick.value++;
           onPermissionsChanged();
+        case 'stateChanged':
+          onStateChanged?.call();
       }
       return null;
     });
@@ -752,8 +755,7 @@ class Native {
   static Future<ModesPayload> saveMode({int? id, required String name}) =>
       _backend.saveMode(id: id, name: name);
 
-  static Future<bool> requestPinModeWidget() =>
-      _backend.requestPinModeWidget();
+  static Future<bool> requestPinModeWidget() => _backend.requestPinModeWidget();
 
   static Future<ModesPayload> deleteMode(int id) => _backend.deleteMode(id);
 

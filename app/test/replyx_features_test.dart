@@ -4,6 +4,7 @@ import 'package:ctm/main.dart';
 import 'package:ctm/native.dart';
 import 'package:ctm/pages/configuration_page.dart';
 import 'package:ctm/pages/detail_page.dart';
+import 'package:ctm/pages/home_page.dart';
 import 'package:ctm/pages/numbers_page.dart';
 import 'package:ctm/pages/rule_editor_page.dart';
 import 'package:ctm/pages/settings_page.dart';
@@ -146,16 +147,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(
-        find.text('Vivo extra steps'),
-        200,
-      );
+      await tester.scrollUntilVisible(find.text('Vivo extra steps'), 200);
       expect(find.text('Vivo extra steps'), findsOneWidget);
       expect(find.text('Turn on Autostart'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Get started'),
-        200,
-      );
+      await tester.scrollUntilVisible(find.text('Get started'), 200);
       await tester.ensureVisible(find.text('Get started'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Get started'));
@@ -1137,6 +1132,130 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(bridgeConsentSaved, isFalse);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'QuickAccessModesSheet shows all available modes, switches directly, and checks permissions at 320x600 2.0x scale',
+    (tester) async {
+      int activeModeId = 0;
+      bool permsGranted = true;
+      final modes = [
+        {
+          'id': 1,
+          'name': 'Meeting',
+          'createdAt': 1000,
+          'templateId': 10,
+          'templateBody': 'In a meeting — will call back.',
+        },
+        {
+          'id': 2,
+          'name': 'Driving',
+          'createdAt': 2000,
+          'templateId': null,
+          'templateBody': null,
+        },
+        {
+          'id': 3,
+          'name': 'Sleeping',
+          'createdAt': 3000,
+          'templateId': 12,
+          'templateBody': 'Sleeping now.',
+        },
+      ];
+
+      Map<String, dynamic> buildStatus() => {
+        'appVersion': '0.0.0',
+        'settings': {'master_enabled': '1', 'default_sms_enabled': '1'},
+        'today': {
+          'missed': 0,
+          'sent': 0,
+          'failed': 0,
+          'cancelled': 0,
+          'skipped': 0,
+        },
+        'health': {
+          'smsReady': permsGranted,
+          'permissionsGranted': permsGranted,
+          'batteryUnrestricted': true,
+          'exactAlarms': true,
+        },
+        'activeModeId': activeModeId,
+        'activeModeName': activeModeId == 0
+            ? null
+            : modes.firstWhere((m) => m['id'] == activeModeId)['name'],
+        'setupComplete': true,
+      };
+
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        switch (call.method) {
+          case 'getStatus':
+            return jsonEncode(buildStatus());
+          case 'getModes':
+            return jsonEncode({'activeModeId': activeModeId, 'modes': modes});
+          case 'setActiveMode':
+            activeModeId = (call.arguments as Map)['modeId'] as int;
+            return jsonEncode(buildStatus());
+          default:
+            return '{}';
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final controller = AppController();
+      controller.adopt(AppStatus.fromJson(buildStatus()));
+
+      await tester.pumpWidget(
+        AppScope(
+          notifier: controller,
+          child: CupertinoApp(
+            home: MediaQuery(
+              data: const MediaQueryData(
+                textScaler: TextScaler.linear(2.0),
+                disableAnimations: true,
+              ),
+              child: HomePage(onOpenTab: (_) {}, onOpenLog: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Quick access'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Quick Access'), findsOneWidget);
+      expect(find.text('Normal (Default)'), findsOneWidget);
+      expect(find.text('Meeting'), findsOneWidget);
+      expect(find.text('Driving'), findsOneWidget);
+      expect(find.text('Sleeping'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Driving'));
+      await tester.pumpAndSettle();
+      expect(activeModeId, 2);
+      expect(controller.status!.activeModeId, 2);
+
+      // Missing permissions block mode activation
+      permsGranted = false;
+      controller.adopt(AppStatus.fromJson(buildStatus()));
+      await tester.pumpAndSettle();
+      expect(find.text('Permissions required'), findsWidgets);
+
+      await tester.tap(find.text('Meeting'));
+      await tester.pumpAndSettle();
+      expect(activeModeId, 2);
+      expect(find.text('OK'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
 
       controller.dispose();
     },

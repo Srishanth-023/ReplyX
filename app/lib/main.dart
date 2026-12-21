@@ -227,6 +227,11 @@ class _ReplyXAppState extends State<ReplyXApp>
           _controller.refresh();
         }
       },
+      onStateChanged: () {
+        if (!_tutorialController.isSandboxMounted) {
+          _controller.refresh(force: true);
+        }
+      },
     );
 
     _controller.refresh(force: true).then((_) async {
@@ -601,6 +606,24 @@ class _RootTabsState extends State<_RootTabs> {
       _tabController.index = 0;
       _navKeys[0].currentState?.push(
         CupertinoPageRoute<void>(builder: (_) => const GuidePage()),
+      );
+      return;
+    }
+
+    if (segments.first == 'permissions') {
+      _tabController.index = 2;
+      _navKeys[2].currentState?.push(
+        CupertinoPageRoute<void>(
+          builder: (_) => SetupPage(reviewMode: true, onFinished: () async {}),
+        ),
+      );
+      return;
+    }
+
+    if (segments.first == 'whatsapp') {
+      _tabController.index = 2;
+      _navKeys[2].currentState?.push(
+        CupertinoPageRoute<void>(builder: (_) => const WhatsAppLinkPage()),
       );
       return;
     }

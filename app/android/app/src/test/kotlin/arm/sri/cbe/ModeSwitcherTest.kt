@@ -1,5 +1,6 @@
 package arm.sri.cbe
 
+import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import org.junit.After
@@ -10,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -23,6 +25,11 @@ class ModeSwitcherTest {
         Db.resetForTest()
         context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("autoreply.db")
+        Shadows.shadowOf(context as Application).grantPermissions(
+            android.Manifest.permission.READ_PHONE_STATE,
+            android.Manifest.permission.READ_CALL_LOG,
+            android.Manifest.permission.SEND_SMS,
+        )
     }
 
     @After

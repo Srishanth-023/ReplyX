@@ -64,10 +64,7 @@ class _HomePageState extends State<HomePage> {
                 onPressed: () => Navigator.of(context).push(
                   CupertinoPageRoute<void>(builder: (_) => const GuidePage()),
                 ),
-                child: Icon(
-                  CupertinoIcons.question_circle,
-                  color: colors.tint,
-                ),
+                child: Icon(CupertinoIcons.question_circle, color: colors.tint),
               ),
             ),
             CupertinoSliverRefreshControl(onRefresh: app.refresh),
@@ -206,6 +203,17 @@ class _HomePageState extends State<HomePage> {
                 onTap: () => _openPauseSheet(context, app, now),
               ),
             ),
+          TutorialTarget(
+            id: TutorialTargetId.homeQuickAccess,
+            child: InsetTile(
+              title: 'Quick access',
+              subtitle: status.activeModeName ?? 'Normal (default)',
+              leading: const GlyphBadge(icon: CupertinoIcons.square_grid_2x2),
+              value: 'Modes',
+              showChevron: true,
+              onTap: () => showQuickAccessModesSheet(context),
+            ),
+          ),
           TutorialTarget(
             id: TutorialTargetId.homeTodayActivity,
             child: InsetTile(
