@@ -113,36 +113,23 @@ if not exist "%PUBSPEC_FILE%" (
     exit /b 1
 )
 
-set "PREV_FULL="
-set "PREV_NAME="
-set "PREV_CODE="
-for /f "usebackq tokens=1,2,3 delims=|" %%A in (`powershell -NoProfile -Command "$c = Get-Content -Raw '%PUBSPEC_FILE%'; if ($c -match '(?m)^version:\s*([^\s#+]+)(?:\+(\d+))?') { $code = if ($Matches[2]) { $Matches[2] } else { '0' }; Write-Output ($Matches[1] + '+' + $code + '|' + $Matches[1] + '|' + $code) } else { exit 1 }"`) do (
+set "PREV_FULL=0.0.0+0"
+set "PREV_NAME=0.0.0"
+set "PREV_CODE=0"
+set "PREV_RELEASE_DIR="
+for /f "usebackq tokens=1,2,3,4 delims=|" %%A in (`powershell -NoProfile -Command "$relRoot = Join-Path '%ROOT_DIR%' 'releases'; $pFile = '%PUBSPEC_FILE%'; $dirs = @(); if (Test-Path $relRoot) { $dirs = @(Get-ChildItem -Path $relRoot -Directory -Filter 'build-v*' | Sort-Object LastWriteTime -Descending) }; if ($dirs.Count -eq 0) { $raw = [System.IO.File]::ReadAllText($pFile); if ($raw -notmatch '(?m)^version:\s*0\.0\.0\+0\s*$') { $upd = [regex]::Replace($raw, '(?m)^version:\s*[^\r\n]+', 'version: 0.0.0+0'); [System.IO.File]::WriteAllText($pFile, $upd, [System.Text.UTF8Encoding]::new($false)) }; Write-Output '0.0.0+0|0.0.0|0|' } else { $latest = $dirs[0]; $vName = $latest.Name -replace '^build-v', ''; $vCode = 1; $rm = Join-Path $latest.FullName 'RELEASE.md'; if (Test-Path $rm) { $mc = Get-Content -Raw $rm; if ($mc -match 'Version\*\*:\s*`([^`+\r\n]+)\+(\d+)`') { $vName = $Matches[1]; $vCode = [int]$Matches[2] } }; Write-Output ($vName + '+' + $vCode + '|' + $vName + '|' + $vCode + '|' + $latest.FullName) }"`) do (
     set "PREV_FULL=%%A"
     set "PREV_NAME=%%B"
     set "PREV_CODE=%%C"
-)
-if not defined PREV_FULL (
-    echo [ERROR] Could not parse current version from %PUBSPEC_FILE%.
-    exit /b 1
+    set "PREV_RELEASE_DIR=%%D"
 )
 
 set /a "NEXT_CODE=PREV_CODE+1"
 
-set "PREV_RELEASE_DIR=%ROOT_DIR%\releases\build-v%PREV_NAME%"
-set "LAST_RELEASE_DIR="
-if exist "%ROOT_DIR%\releases" (
-    for /f "delims=" %%R in ('dir /b /ad /o-n "%ROOT_DIR%\releases\build-v*" 2^>nul') do (
-        if not defined LAST_RELEASE_DIR set "LAST_RELEASE_DIR=%%R"
-    )
-)
-if not exist "%PREV_RELEASE_DIR%" if defined LAST_RELEASE_DIR (
-    set "PREV_RELEASE_DIR=%ROOT_DIR%\releases\%LAST_RELEASE_DIR%"
-)
-
 echo ============================================================
 echo  ReplyX Release Builder
 echo  Previous version: %PREV_NAME% ^(build %PREV_CODE%^)
-if exist "%PREV_RELEASE_DIR%" (
+if defined PREV_RELEASE_DIR if exist "%PREV_RELEASE_DIR%" (
     for %%D in ("%PREV_RELEASE_DIR%") do set "PREV_REL_NAME=%%~nxD"
     echo  Previous folder:  releases\!PREV_REL_NAME!
 )
@@ -173,6 +160,7 @@ if /i "%ARG1%"=="--delete" (
             exit /b 1
         )
         echo Deleted: releases\build-v!DEL_VER!
+        powershell -NoProfile -Command "$relRoot = Join-Path '%ROOT_DIR%' 'releases'; $pFile = '%PUBSPEC_FILE%'; $dirs = @(); if (Test-Path $relRoot) { $dirs = @(Get-ChildItem -Path $relRoot -Directory -Filter 'build-v*' | Sort-Object LastWriteTime -Descending) }; $nextVer = '0.0.0+0'; if ($dirs.Count -gt 0) { $latest = $dirs[0]; $vn = $latest.Name -replace '^build-v', ''; $vc = 1; $rm = Join-Path $latest.FullName 'RELEASE.md'; if (Test-Path $rm) { $mc = Get-Content -Raw $rm; if ($mc -match 'Version\*\*:\s*`([^`+\r\n]+)\+(\d+)`') { $vn = $Matches[1]; $vc = [int]$Matches[2] } }; $nextVer = \"$vn+$vc\" }; $raw = [System.IO.File]::ReadAllText($pFile); $upd = [regex]::Replace($raw, '(?m)^version:\s*[^\r\n]+', \"version: $nextVer\"); [System.IO.File]::WriteAllText($pFile, $upd, [System.Text.UTF8Encoding]::new($false))"
     ) else (
         echo [INFO] Folder not found: releases\build-v!DEL_VER!
     )
@@ -182,7 +170,11 @@ if /i "%ARG1%"=="--delete" (
 set "INPUT_VER=%ARG1%"
 if not defined INPUT_VER if defined REPLYX_VERSION set "INPUT_VER=%REPLYX_VERSION%"
 if not defined INPUT_VER (
-    set /p "INPUT_VER=Enter version to build (or 'delete' to remove previous release): "
+    if defined PREV_RELEASE_DIR (
+        set /p "INPUT_VER=Enter version to build (or 'delete' to remove previous release): "
+    ) else (
+        set /p "INPUT_VER=Enter version to build: "
+    )
 )
 if not defined INPUT_VER (
     echo [ERROR] Version is required.
@@ -190,7 +182,7 @@ if not defined INPUT_VER (
 )
 
 if /i "%INPUT_VER%"=="delete" (
-    if exist "%PREV_RELEASE_DIR%" (
+    if defined PREV_RELEASE_DIR if exist "%PREV_RELEASE_DIR%" (
         for %%D in ("%PREV_RELEASE_DIR%") do set "PREV_REL_NAME=%%~nxD"
         rmdir /s /q "%PREV_RELEASE_DIR%"
         if exist "%PREV_RELEASE_DIR%" (
@@ -198,6 +190,7 @@ if /i "%INPUT_VER%"=="delete" (
             exit /b 1
         )
         echo Deleted: releases\!PREV_REL_NAME!
+        powershell -NoProfile -Command "$relRoot = Join-Path '%ROOT_DIR%' 'releases'; $pFile = '%PUBSPEC_FILE%'; $dirs = @(); if (Test-Path $relRoot) { $dirs = @(Get-ChildItem -Path $relRoot -Directory -Filter 'build-v*' | Sort-Object LastWriteTime -Descending) }; $nextVer = '0.0.0+0'; if ($dirs.Count -gt 0) { $latest = $dirs[0]; $vn = $latest.Name -replace '^build-v', ''; $vc = 1; $rm = Join-Path $latest.FullName 'RELEASE.md'; if (Test-Path $rm) { $mc = Get-Content -Raw $rm; if ($mc -match 'Version\*\*:\s*`([^`+\r\n]+)\+(\d+)`') { $vn = $Matches[1]; $vc = [int]$Matches[2] } }; $nextVer = \"$vn+$vc\" }; $raw = [System.IO.File]::ReadAllText($pFile); $upd = [regex]::Replace($raw, '(?m)^version:\s*[^\r\n]+', \"version: $nextVer\"); [System.IO.File]::WriteAllText($pFile, $upd, [System.Text.UTF8Encoding]::new($false))"
     ) else (
         echo [INFO] No previous release folder found in releases\.
     )
