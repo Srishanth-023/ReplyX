@@ -122,47 +122,6 @@ class _DetailPageState extends State<DetailPage> {
     final colors = AppColors.of(context);
     final rows = <Widget>[];
 
-    if (detail.callOutcome != null) {
-      final outcomeLabel = switch (detail.callOutcome) {
-        'auto_cut' => 'Auto-declined (6s schedule)',
-        'missed' => 'Missed call',
-        'rejected' => 'Rejected call',
-        _ => 'Unanswered call',
-      };
-      rows.add(
-        InsetTile(
-          title: 'Call classification',
-          value: outcomeLabel,
-          leading: GlyphBadge(
-            icon: CupertinoIcons.phone_down,
-            color: colors.secondaryLabel,
-          ),
-        ),
-      );
-    }
-
-    if (detail.attemptIndex != null) {
-      rows.add(
-        InsetTile(
-          title: 'Call number',
-          value: '#${detail.attemptIndex}',
-          leading: GlyphBadge(icon: CupertinoIcons.number, color: colors.tint),
-        ),
-      );
-    }
-    if (detail.ruleName != null) {
-      rows.add(
-        InsetTile(
-          title: 'Rule matched',
-          value: detail.ruleName,
-          leading: GlyphBadge(
-            icon: CupertinoIcons.slider_horizontal_3,
-            color: colors.tint,
-          ),
-        ),
-      );
-    }
-
     final (icon, color, label) = switch (detail.state) {
       'dispatched' => (CupertinoIcons.checkmark_alt, colors.success, 'Replied'),
       'cancelled' => (CupertinoIcons.clear, colors.secondaryLabel, 'Cancelled'),
@@ -171,10 +130,19 @@ class _DetailPageState extends State<DetailPage> {
       _ => (CupertinoIcons.clock, colors.warning, 'Waiting to reply'),
     };
 
+    // One row: what happened, why, and which rule did it.
+    final why = detail.explanation ?? detail.cancelReason;
+    final subtitle = [
+      ?why,
+      if (detail.ruleName != null) 'Rule: ${detail.ruleName}',
+      if (detail.dispatchedAt != null)
+        'Sent after ${When.duration((detail.dispatchedAt! - detail.occurredAt) ~/ 1000)}',
+    ].join('\n');
+
     rows.add(
       InsetTile(
         title: label,
-        subtitle: detail.explanation ?? detail.cancelReason,
+        subtitle: subtitle.isEmpty ? null : subtitle,
         maxSubtitleLines: 4,
         leading: GlyphBadge(icon: icon, color: color),
       ),
@@ -238,13 +206,9 @@ class _DetailPageState extends State<DetailPage> {
     if (detail.messages.isEmpty) {
       return [
         InsetSection(
-          header: 'Messages',
           children: [
             InsetTile(
-              title: 'Nothing was sent',
-              subtitle:
-                  detail.cancelReason ??
-                  'No message was generated for this call',
+              title: 'No message sent',
               titleColor: colors.secondaryLabel,
             ),
           ],
@@ -265,10 +229,10 @@ class _DetailPageState extends State<DetailPage> {
     final isWhatsApp = message.channel == 'whatsapp';
     final (statusColor, statusLabel) = switch (message.status) {
       'delivered' => (colors.success, 'Delivered'),
-      'partially_delivered' => (colors.warning, 'Partially delivered'),
-      'sent' => (colors.success, 'Sent to network'),
-      'partially_sent' => (colors.warning, 'Partially sent'),
-      'submitted' => (colors.warning, 'Submitted to carrier'),
+      'partially_delivered' => (colors.warning, 'Partly delivered'),
+      'sent' => (colors.success, 'Sent'),
+      'partially_sent' => (colors.warning, 'Partly sent'),
+      'submitted' => (colors.warning, 'Sending'),
       'failed' => (colors.danger, 'Failed'),
       _ => (colors.warning, 'Pending'),
     };

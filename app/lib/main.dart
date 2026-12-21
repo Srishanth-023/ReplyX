@@ -12,6 +12,7 @@ import 'native.dart';
 import 'pages/configuration_page.dart';
 import 'pages/detail_page.dart';
 import 'pages/favorites_page.dart';
+import 'pages/guide_page.dart';
 import 'pages/home_page.dart';
 import 'pages/log_page.dart';
 import 'pages/modes_page.dart';
@@ -587,6 +588,22 @@ class _RootTabsState extends State<_RootTabs> {
     final uri = Uri.parse(route);
     final segments = uri.pathSegments;
     if (segments.isEmpty) return;
+
+    if (segments.first == 'modes') {
+      _tabController.index = 0;
+      _navKeys[0].currentState?.push(
+        CupertinoPageRoute<void>(builder: (_) => const ModesPage()),
+      );
+      return;
+    }
+
+    if (segments.first == 'guide') {
+      _tabController.index = 0;
+      _navKeys[0].currentState?.push(
+        CupertinoPageRoute<void>(builder: (_) => const GuidePage()),
+      );
+      return;
+    }
 
     if (segments.first == 'log') {
       final day = uri.queryParameters['day'];

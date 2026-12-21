@@ -17,7 +17,14 @@ function envInt(name: string, fallback: number): number {
   return n
 }
 
-const rootDir = path.resolve(__dirname, '..')
+function strongSecret(s: string): string {
+  if (s.length < 32 || s === 'replace-me') {
+    throw new Error('CTM_SECRET must be at least 32 characters (openssl rand -base64 48)')
+  }
+  return s
+}
+
+const rootDir =path.resolve(__dirname, '..')
 
 export const config = {
   rootDir,
@@ -32,7 +39,7 @@ export const config = {
   publicUrl: env('CTM_PUBLIC_URL', 'https://ctm.ubermensch.cc').replace(/\/+$/, ''),
 
   /** Secret used to derive HMACs for device tokens and link tokens. */
-  secret: env('CTM_SECRET'),
+  secret: strongSecret(env('CTM_SECRET')),
 
   /** How long a one-time pairing link stays valid. */
   linkTtlMs: envInt('CTM_LINK_TTL_SECONDS', 600) * 1000,

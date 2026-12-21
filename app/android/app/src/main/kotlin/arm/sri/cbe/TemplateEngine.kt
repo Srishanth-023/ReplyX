@@ -19,6 +19,8 @@ object TemplateEngine {
         "callback_time",
         "reason",
         "attempt",
+        "return_time",
+        "day",
     )
 
     private val TOKEN_REGEX = Regex("\\{([a-zA-Z0-9_]+)\\}")
@@ -70,7 +72,8 @@ object TemplateEngine {
                 "name" -> firstName
                 "time" -> timeStr
                 "date" -> dateStr
-                "callback_time" -> callbackStr
+                "callback_time", "return_time" -> callbackStr
+                "day" -> SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(data.nowMs))
                 "reason" -> data.availabilityReason
                 "attempt" -> data.attemptIndex.toString()
                 else -> match.value

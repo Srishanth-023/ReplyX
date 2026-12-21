@@ -147,18 +147,18 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('Vivo background settings'),
+        find.text('Vivo extra steps'),
         200,
       );
-      expect(find.text('Vivo background settings'), findsOneWidget);
+      expect(find.text('Vivo extra steps'), findsOneWidget);
       expect(find.text('Turn on Autostart'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Start watching for calls'),
+        find.text('Get started'),
         200,
       );
-      await tester.ensureVisible(find.text('Start watching for calls'));
+      await tester.ensureVisible(find.text('Get started'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Start watching for calls'));
+      await tester.tap(find.text('Get started'));
       await tester.pumpAndSettle();
 
       expect(setupCompleteCalled, isTrue);
@@ -540,8 +540,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Rule conflicts detected'), findsOneWidget);
-    await tester.tap(find.text('Test rules (Rule Simulator)'));
+    expect(find.text('Check these rules'), findsOneWidget);
+    await tester.tap(find.text('Try a test call'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Run simulation'));
@@ -706,6 +706,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.dragUntilVisible(
+        find.text('Advanced settings'),
+        find.byType(CustomScrollView).last,
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Advanced settings'));
+      await tester.pumpAndSettle();
       expect(find.text('Automation & Rules'), findsOneWidget);
       expect(find.text('Communication'), findsOneWidget);
       expect(find.text('Quiet Hours & Summary'), findsOneWidget);
@@ -832,6 +840,14 @@ void main() {
 
       // Switch to Settings -> open picker -> tap Cancel -> must NOT invoke setSetting
       await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.dragUntilVisible(
+        find.text('Advanced settings'),
+        find.byType(CustomScrollView).last,
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Advanced settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Wait before replying'));
       await tester.pumpAndSettle();
@@ -1044,11 +1060,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Optional Accessibility access'), findsNothing);
       await tester.scrollUntilVisible(
-        find.text('Start watching for calls'),
+        find.text('Get started'),
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(find.text('Start watching for calls'));
+      await tester.tap(find.text('Get started'));
       await tester.pumpAndSettle();
       expect(setupSelectedMode, 'sms');
 

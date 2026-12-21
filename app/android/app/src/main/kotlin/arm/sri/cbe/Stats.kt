@@ -137,7 +137,8 @@ object Stats {
             arrayOf(weekSince.toString()),
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
-        val permsGranted = DeviceSetup.RUNTIME_PERMISSIONS.all { DeviceSetup.isGranted(context, it) }
+        val permsGranted = DeviceSetup.RUNTIME_PERMISSIONS
+            .all { DeviceSetup.isGranted(context, it) }
         val batteryOk = DeviceSetup.ignoringBatteryOptimizations(context)
         val exactAlarmsOk = DeviceSetup.canScheduleExactAlarms(context)
 

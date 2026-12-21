@@ -276,7 +276,7 @@ if "%INSTALL_DEVICE%"=="1" set "TOTAL_STEPS=6"
 
 echo [1/%TOTAL_STEPS%] Building universal ReplyX release APK (v%BUILD_FULL%)...
 pushd "%APP_DIR%"
-call "%FLUTTER_BIN%" build apk --release --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
+call "%FLUTTER_BIN%" build apk --release --obfuscate --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
 if errorlevel 1 (
     popd
     echo Universal APK build failed.
@@ -284,7 +284,7 @@ if errorlevel 1 (
 )
 
 echo [2/%TOTAL_STEPS%] Building split-ABI ReplyX release APKs (v%BUILD_FULL%)...
-call "%FLUTTER_BIN%" build apk --release --split-per-abi --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
+call "%FLUTTER_BIN%" build apk --release --split-per-abi --obfuscate --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
 if errorlevel 1 (
     popd
     echo Split APK build failed.
@@ -292,7 +292,7 @@ if errorlevel 1 (
 )
 
 echo [3/%TOTAL_STEPS%] Building ReplyX release App Bundle (.aab) (v%BUILD_FULL%)...
-call "%FLUTTER_BIN%" build appbundle --release --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
+call "%FLUTTER_BIN%" build appbundle --release --obfuscate --split-debug-info="%SYMBOLS_DIR%" --build-name=%BUILD_NAME% --build-number=%BUILD_CODE% --android-skip-build-dependency-validation
 if errorlevel 1 (
     popd
     echo AAB build failed.

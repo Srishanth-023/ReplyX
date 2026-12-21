@@ -19,6 +19,7 @@ object Notifications {
     private const val CHANNEL_ONGOING = "ongoing"
     private const val CHANNEL_ALERTS = "alerts"
     private const val CHANNEL_SUMMARY = "summary"
+    private const val CHANNEL_VOICEMAIL = "voicemail"
 
     const val ID_WATCHDOG = 1
     const val ID_SUMMARY = 2
@@ -65,6 +66,9 @@ object Notifications {
                 description = "One notification at the end of the day with the day's activity."
             }
         )
+
+        // Voicemail was removed; clear its channel from existing installs.
+        nm.deleteNotificationChannel(CHANNEL_VOICEMAIL)
     }
 
     internal fun clearWatchdogCache() {

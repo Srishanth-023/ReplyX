@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../features/tutorial/help_tutorials_page.dart';
 import '../features/tutorial/tutorial_models.dart';
+import '../features/tutorial/tutorial_overlay.dart';
 import '../features/tutorial/tutorial_target_registry.dart';
 import '../main.dart';
 import '../native.dart';
@@ -12,6 +13,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'configuration_page.dart';
 import 'favorites_page.dart';
+import 'guide_page.dart';
 import 'modes_page.dart';
 import 'numbers_page.dart';
 import 'setup_page.dart';
@@ -28,6 +30,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   List<SimCard> _sims = const [];
   AppController? _boundApp;
+  bool _showAdvanced = false;
 
   @override
   void initState() {
@@ -64,6 +67,12 @@ class _SettingsPageState extends State<SettingsPage> {
       );
     }
 
+    final tutorial = TutorialScope.maybeOf(context);
+    final showAdvanced =
+        _showAdvanced ||
+        (tutorial != null &&
+            (tutorial.isSandboxMounted || tutorial.currentStep != null));
+
     return CupertinoPageScaffold(
       backgroundColor: colors.background,
       child: GlassPageBackdrop(
@@ -81,13 +90,32 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _automationAndRules(app, status, colors),
+                  const SizedBox(height: AppSpace.sm),
                   _communicationSection(app, status, colors),
                   _messagesAndChannels(app, status),
                   _quietHoursAndSummary(app, status),
-                  _callsAndFiltering(app, status, colors),
-                  _safeguardsAndPrivacy(app, status),
-                  _backupAndDiagnostics(colors),
+                  InsetSection(
+                    children: [
+                      InsetTile(
+                        title: showAdvanced
+                            ? 'Hide advanced settings'
+                            : 'Advanced settings',
+                        subtitle: 'Rules, filtering, limits, privacy, backup',
+                        leading: const GlyphBadge(
+                          icon: CupertinoIcons.slider_horizontal_3,
+                        ),
+                        showChevron: true,
+                        onTap: () =>
+                            setState(() => _showAdvanced = !_showAdvanced),
+                      ),
+                    ],
+                  ),
+                  if (showAdvanced) ...[
+                    _automationAndRules(app, status, colors),
+                    _callsAndFiltering(app, status, colors),
+                    _safeguardsAndPrivacy(app, status),
+                    _backupAndDiagnostics(colors),
+                  ],
                   _systemAndAppearance(app, status, colors),
                   SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
                 ],
@@ -674,8 +702,8 @@ class _SettingsPageState extends State<SettingsPage> {
           showChevron: true,
           onTap: () => _pickAndSave<int>(
             title: 'History retention',
-            options: const [0, 7, 30, 90, 365],
-            labels: const ['Forever', '7 days', '30 days', '90 days', '1 year'],
+            options: const [7, 30, 90, 365, 0],
+            labels: const ['7 days', '30 days', '90 days', '1 year', 'Forever'],
             current: status.historyRetentionDays,
             onPicked: (v) => app.set('history_retention_days', '$v'),
           ),
@@ -749,7 +777,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: InsetTile(
               title: 'Permissions & background access',
               subtitle: status.health.looksHealthy
-                  ? null
+                  ? 'All required access granted'
                   : 'Action needed for reliable background operation',
               leading: GlyphBadge(
                 icon: CupertinoIcons.checkmark_shield_fill,
@@ -779,6 +807,15 @@ class _SettingsPageState extends State<SettingsPage> {
                   builder: (_) => const HelpTutorialsPage(),
                 ),
               ),
+            ),
+          ),
+          InsetTile(
+            title: 'Guide & Help',
+            subtitle: 'How to use modes, widgets & tiles',
+            leading: const GlyphBadge(icon: CupertinoIcons.book_fill),
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(builder: (_) => const GuidePage()),
             ),
           ),
           InsetTile(

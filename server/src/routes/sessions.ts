@@ -4,6 +4,11 @@ import { hashToken, newId, now, queries, randomToken, type SessionRow } from '..
 import { deviceOf, requireDevice } from './auth'
 import { SendError, sessions } from '../wa'
 import { streamSession } from '../sse'
+import { rateLimit } from '../ratelimit'
+
+const MAX_TEXT = 1000
+const sendLimit = rateLimit('send', 20, 60_000, (r) => r.device?.id ?? r.ip)
+const sessionLimit = rateLimit('session', 10, 60 * 60_000, (r) => r.device?.id ?? r.ip)
 
 function normalisePhone(input: string): string | null {
   const digits = (input ?? '').replace(/\D/g, '')
@@ -24,7 +29,7 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
    */
   app.post<{ Body: { phone?: string } }>(
     '/v1/sessions',
-    { preHandler: requireDevice },
+    { preHandler: [requireDevice, sessionLimit] },
     async (req, reply) => {
       const device = deviceOf(req)
       const phone = normalisePhone(req.body?.phone ?? '')
@@ -83,9 +88,8 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
       try {
         const code = await sessions.requestPairingCode(row.id)
         return reply.send({ code, pending: code === null })
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        return reply.code(503).send({ error: 'pairing_code_failed', message })
+      } catch {
+        return reply.code(503).send({ error: 'pairing_code_failed', message: 'Could not get a pairing code' })
       }
     },
   )
@@ -137,13 +141,14 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
    */
   app.post<{ Body: { to?: string; text?: string } }>(
     '/v1/send',
-    { preHandler: requireDevice },
+    { preHandler: [requireDevice, sendLimit] },
     async (req, reply) => {
       const device = deviceOf(req)
-      const to = normalisePhone(req.body?.to ?? '')
-      const text = (req.body?.text ?? '').trim()
+      const to = normalisePhone(String(req.body?.to ?? ''))
+      const text = String(req.body?.text ?? '').trim()
       if (!to) return reply.code(400).send({ error: 'invalid_to' })
       if (!text) return reply.code(400).send({ error: 'empty_text' })
+      if (text.length > MAX_TEXT) return reply.code(400).send({ error: 'text_too_long' })
 
       const session = queries.activeSessionForDevice.get(device.id)
       if (!session) return reply.code(409).send({ error: 'not_linked' })
@@ -154,7 +159,9 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
       } catch (err) {
         if (err instanceof SendError) {
           const status = err.code === 'not_connected' ? 503 : 502
-          return reply.code(status).send({ ok: false, error: err.code, message: err.message })
+          // Baileys' raw error text can carry internals; only our own codes are safe to echo.
+          const message = err.code === 'send_failed' ? 'WhatsApp send failed' : err.message
+          return reply.code(status).send({ ok: false, error: err.code, message })
         }
         throw err
       }

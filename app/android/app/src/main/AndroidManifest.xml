@@ -21,6 +21,10 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
+    <!-- Optional: auto-switch mode during calendar events and while the car Bluetooth is connected. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+
     <!-- Optional on-device delivery path: only used if the user turns it on. -->
     <queries>
         <package android:name="com.whatsapp"/>
@@ -40,6 +44,7 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="false">
 
         <activity
@@ -74,6 +79,15 @@
         </receiver>
 
         <receiver
+            android:name=".AutoModeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED"/>
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED"/>
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".BootReceiver"
             android:exported="true"
             android:enabled="true"
@@ -98,6 +112,7 @@
             </intent-filter>
         </receiver>
 
+        <!-- Exported for launchers; toggle actions are authenticated by WidgetAuth. -->
         <receiver
             android:name=".ReplyXWidgetProvider"
             android:exported="true"
@@ -108,6 +123,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/replyx_widget_info"/>
+        </receiver>
+
+        <receiver
+            android:name=".ReplyXModeWidgetProvider"
+            android:exported="true"
+            android:label="ReplyX Mode">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/replyx_mode_widget_info"/>
         </receiver>
 
         <receiver android:name=".MissedCallAlarmReceiver" android:exported="false"/>
@@ -139,6 +166,17 @@
             android:exported="true"
             android:icon="@drawable/ic_stat_autoreply"
             android:label="@string/qs_accessibility_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".ReplyXModeTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_autoreply"
+            android:label="ReplyX Mode"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE"/>

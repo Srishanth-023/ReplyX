@@ -166,38 +166,18 @@ class _FavoritesPageState extends State<FavoritesPage> {
             ? const Center(child: CupertinoActivityIndicator())
             : ListView(
                 children: [
-                  InsetSection(
-                    margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    header: 'Add favorite',
-                    footer:
-                        'Favorite people always receive their custom message instead of your common default or schedule reply.',
-                    children: [
-                      InsetTile(
-                        title: 'Select from Contacts',
-                        leading: GlyphBadge(
-                          icon: CupertinoIcons.person_crop_circle_badge_plus,
-                          color: colors.tint,
-                        ),
-                        showChevron: true,
-                        onTap: _pickFromContacts,
-                      ),
-                      InsetTile(
-                        title: 'Add phone number manually',
-                        leading: const GlyphBadge(icon: CupertinoIcons.add),
-                        onTap: _addManually,
-                      ),
-                    ],
-                  ),
                   if (_favorites.isEmpty)
                     const EmptyState(
                       icon: CupertinoIcons.heart_fill,
                       title: 'No favorites yet',
                       message:
-                          'Select someone from Contacts to set custom messages and per-mode replies just for them.',
+                          'Add the people who matter. They always get their own personal reply.',
                     )
                   else
                     InsetSection(
-                      header: 'Favorite contacts',
+                      margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      footer:
+                          'Favorites always get their own message instead of the default or schedule reply.',
                       children: [
                         for (final fav in _favorites)
                           InsetTile(
@@ -213,9 +193,51 @@ class _FavoritesPageState extends State<FavoritesPage> {
                           ),
                       ],
                     ),
+                  InsetSection(
+                    children: [
+                      InsetTile(
+                        title: 'Add a favorite',
+                        leading: GlyphBadge(
+                          icon: CupertinoIcons.person_crop_circle_badge_plus,
+                          color: colors.tint,
+                        ),
+                        showChevron: true,
+                        onTap: _chooseAddMethod,
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 24),
                 ],
               ),
+      ),
+    );
+  }
+
+  /// One entry point instead of two near-identical rows.
+  Future<void> _chooseAddMethod() async {
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _pickFromContacts();
+            },
+            child: const Text('From Contacts'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _addManually();
+            },
+            child: const Text('Type a phone number'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancel'),
+        ),
       ),
     );
   }
@@ -515,11 +537,14 @@ class _FavoriteDetailPageState extends State<FavoriteDetailPage> {
                         InsetTile(
                           title: msg.body,
                           maxTitleLines: 3,
-                          subtitle: msg.modeName != null
-                              ? 'Mode: ${msg.modeName}'
-                              : (msg.isSelected
-                                    ? 'Selected default'
-                                    : 'Tap to select'),
+                          subtitle: [
+                            if (msg.modeName != null)
+                              'Mode: ${msg.modeName}'
+                            else if (msg.isSelected)
+                              'Selected default'
+                            else
+                              'Tap to select',
+                          ].join(' · '),
                           leading: msg.modeId != null
                               ? GlyphBadge(
                                   icon: CupertinoIcons.sparkles,
@@ -681,7 +706,7 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
             children: [
               Flexible(
                 child: Text(
-                  _isNew ? 'New custom message' : 'Edit custom message',
+                  _isNew ? 'New message' : 'Edit message',
                   style: AppText.headline.copyWith(color: colors.label),
                 ),
               ),
@@ -699,12 +724,12 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
           const SizedBox(height: 14),
           MessageComposerField(
             controller: _controller,
-            placeholder: 'Custom message for this favorite contact',
+            placeholder: 'Message for this person',
             autofocus: true,
           ),
           const SizedBox(height: 12),
           Text(
-            'MAP TO MODE',
+            'USE FOR MODE',
             style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
           ),
           const SizedBox(height: 8),
@@ -752,7 +777,7 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
           ),
           const SizedBox(height: 14),
           PrimaryButton(
-            label: _isNew ? 'Save message' : 'Update message',
+            label: 'Save',
             busy: _saving,
             onPressed: _save,
           ),

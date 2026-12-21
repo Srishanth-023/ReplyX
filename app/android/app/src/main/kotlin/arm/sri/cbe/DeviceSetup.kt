@@ -45,7 +45,7 @@ object DeviceSetup {
         android.Manifest.permission.READ_CONTACTS to
             "Shows names instead of numbers, and powers the known/unknown caller rules.",
         android.Manifest.permission.ANSWER_PHONE_CALLS to
-            "Automatically ends an incoming call after 6 seconds when a schedule is active, then sends your SMS.",
+            "Automatically ends an incoming call after 6 seconds when a schedule is active.",
         android.Manifest.permission.SEND_SMS to
             "Sends the text reply silently, without opening the messaging app.",
         android.Manifest.permission.POST_NOTIFICATIONS to
@@ -88,12 +88,15 @@ object DeviceSetup {
     fun status(context: Context): JSONObject {
         val permissions = JSONArray()
         RUNTIME_PERMISSIONS.forEach { permission ->
+            val group = "core"
             permissions.put(
                 JSONObject()
                     .put("permission", permission)
                     .put("label", LABELS[permission] ?: permission)
                     .put("why", WHY[permission] ?: "")
                     .put("granted", isGranted(context, permission))
+                    .put("group", group)
+                    .put("optional", false)
             )
         }
 

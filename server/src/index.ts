@@ -6,6 +6,8 @@ import { deviceRoutes } from './routes/devices'
 import { sessionRoutes } from './routes/sessions'
 import { linkRoutes } from './routes/link'
 import { sessions } from './wa'
+import { rateLimit } from './ratelimit'
+import { migrateAuthKeys } from './vault'
 
 const logger = pino({ level: config.logLevel })
 
@@ -13,8 +15,17 @@ async function main(): Promise<void> {
   const app = Fastify({
     logger,
     // nginx terminates TLS in front of us; honour its forwarded headers.
-    trustProxy: true,
-    bodyLimit: 64 * 1024,
+    // Only the local nginx may set forwarded headers; anything else is spoofable.
+    trustProxy: '127.0.0.1',
+    bodyLimit: 16 * 1024,
+  })
+
+  app.addHook('onRequest', rateLimit('global', 300, 60_000))
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('Referrer-Policy', 'no-referrer')
+    reply.header('X-Frame-Options', 'DENY')
+    if (req.url.startsWith('/v1/')) reply.header('Cache-Control', 'no-store')
   })
 
   // Java's HttpURLConnection labels a bodyless POST as form-urlencoded, which Fastify
@@ -44,6 +55,9 @@ async function main(): Promise<void> {
 
   await app.listen({ host: config.host, port: config.port })
   logger.info({ host: config.host, port: config.port, publicUrl: config.publicUrl }, 'bridge up')
+
+  const migrated = migrateAuthKeys()
+  if (migrated > 0) logger.info({ migrated }, 'encrypted legacy auth keys at rest')
 
   // Bring previously linked sessions back online before anything tries to send.
   await sessions.resumeAll()

@@ -112,7 +112,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
       children: [
         if (_conflicts.isNotEmpty)
           InsetSection(
-            header: 'Rule conflicts detected',
+            header: 'Check these rules',
             children: [
               for (final warning in _conflicts)
                 InsetTile(
@@ -162,8 +162,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
             TutorialTarget(
               id: TutorialTargetId.rulesSimulatorTile,
               child: InsetTile(
-                title: 'Test rules (Rule Simulator)',
-                subtitle: 'Dry-run a missed call without sending any message',
+                title: 'Try a test call',
+                subtitle: 'See which rule would reply. Nothing is sent.',
                 leading: GlyphBadge(
                   icon: CupertinoIcons.lab_flask,
                   color: colors.tint,
@@ -352,7 +352,7 @@ class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Rule Simulator',
+                'Test call',
                 style: AppText.headline.copyWith(color: colors.label),
               ),
               CupertinoButton(
@@ -377,7 +377,7 @@ class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
             child: CupertinoTextField.borderless(
               controller: _numberController,
               keyboardType: TextInputType.phone,
-              placeholder: 'Caller phone number',
+              placeholder: 'Caller number',
               style: AppText.body.copyWith(color: colors.label),
               padding: const EdgeInsets.symmetric(vertical: 10),
             ),
@@ -406,7 +406,7 @@ class _RuleSimulatorSheetState extends State<_RuleSimulatorSheet> {
           ),
           const SizedBox(height: 10),
           InsetTile(
-            title: 'Simulated time',
+            title: 'Time of call',
             value: When.stamp(_when.millisecondsSinceEpoch),
             showChevron: true,
             onTap: () async {

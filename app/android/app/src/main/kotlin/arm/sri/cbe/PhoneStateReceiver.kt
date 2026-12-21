@@ -21,6 +21,14 @@ class PhoneStateReceiver : BroadcastReceiver() {
         if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
 
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
+
+        // This receiver must stay exported (the system sends PHONE_STATE from another uid), so
+        // any app can forge a RINGING broadcast to make us text an arbitrary number. A real
+        // ring means the telephony stack agrees; drop the forgery otherwise.
+        if (state == TelephonyManager.EXTRA_STATE_RINGING && !telephonyAgreesRinging(context)) {
+            AppLog.w(TAG, "ignored RINGING broadcast: telephony is not ringing")
+            return
+        }
         @Suppress("DEPRECATION")
         val number = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
 
@@ -209,6 +217,14 @@ class PhoneStateReceiver : BroadcastReceiver() {
             AlarmScheduler.scheduleDispatch(context, callId, effectiveDelaySeconds * 1000L)
             AppLog.i(TAG, "missed call #$callId recorded, dispatch in ${effectiveDelaySeconds}s")
         }
+    }
+
+    /** True when the framework reports an incoming call, or when it cannot be asked. */
+    private fun telephonyAgreesRinging(context: Context): Boolean = try {
+        val tm = context.getSystemService(TelephonyManager::class.java)
+        tm == null || tm.callState != TelephonyManager.CALL_STATE_IDLE
+    } catch (_: SecurityException) {
+        true
     }
 
     companion object {

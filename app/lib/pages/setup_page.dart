@@ -8,7 +8,11 @@ import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// First-run onboarding and re-openable permission/background checklist.
+/// First-run onboarding and enhanced re-openable permission/background checklist.
+///
+/// Features per-permission Grant buttons, a single required list,
+/// automatic "Open Settings" fallback when Android stops showing the system dialog,
+/// and live refresh whenever the user returns from system dialogs or settings.
 class SetupPage extends StatefulWidget {
   const SetupPage({
     super.key,
@@ -28,6 +32,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   bool _finishing = false;
   String? _requestingPermission;
   String _selectedMode = 'sms';
+  final Set<String> _triedAndStillDenied = {};
 
   @override
   void initState() {
@@ -52,9 +57,40 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   Future<void> _load() async {
     try {
       final status = await Native.setupStatus();
-      if (mounted) setState(() => _status = status);
+      if (!mounted) return;
+      for (final p in status.permissions) {
+        if (p.granted) _triedAndStillDenied.remove(p.permission);
+      }
+      setState(() => _status = status);
     } catch (e) {
       if (mounted) await showError(context, e);
+    }
+  }
+
+  Future<void> _requestSinglePermission(PermissionItem item) async {
+    if (_requestingPermission != null) return;
+    HapticFeedback.selectionClick();
+    if (_triedAndStillDenied.contains(item.permission)) {
+      await Native.openSystemPage('app_settings');
+      return;
+    }
+    setState(() => _requestingPermission = item.permission);
+    try {
+      await Native.requestPermissions(permission: item.permission);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      await _load();
+      final stillDenied =
+          _status?.permissions.any(
+            (p) => p.permission == item.permission && !p.granted,
+          ) ??
+          false;
+      if (stillDenied && mounted) {
+        setState(() => _triedAndStillDenied.add(item.permission));
+      }
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    } finally {
+      if (mounted) setState(() => _requestingPermission = null);
     }
   }
 
@@ -209,12 +245,6 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   Widget _permissionsSection(AppColors colors, SetupStatus status) =>
       InsetSection(
         header: 'Permissions',
-        margin: const EdgeInsetsDirectional.fromSTEB(
-          AppSpace.page,
-          AppSpace.section,
-          AppSpace.page,
-          0,
-        ),
         footer: status.allPermissionsGranted
             ? null
             : 'Required to detect missed calls and send SMS automatically.',
@@ -245,20 +275,6 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
             ),
         ],
       );
-
-  Future<void> _requestSinglePermission(PermissionItem item) async {
-    if (_requestingPermission != null) return;
-    HapticFeedback.selectionClick();
-    setState(() => _requestingPermission = item.permission);
-    try {
-      await Native.requestPermissions(permission: item.permission);
-      await _load();
-    } catch (e) {
-      if (mounted) await showError(context, e);
-    } finally {
-      if (mounted) setState(() => _requestingPermission = null);
-    }
-  }
 
   Widget _backgroundSection(
     AppColors colors,
@@ -307,10 +323,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
   );
 
   Widget _vendorSection(AppColors colors, SetupStatus status) => InsetSection(
-    header: '${status.manufacturer} background settings',
-    footer:
-        'These OEM settings control whether background receivers stay active on '
-        '${status.model}.',
+    header: '${status.manufacturer} extra steps',
     children: status.vendorSteps
         .map(
           (step) => InsetTile(
@@ -339,7 +352,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
             '${status.androidVersion}.',
         children: [
           InsetTile(
-            title: 'Open Android app info',
+            title: 'Open Android app settings',
             titleColor: colors.tint,
             showChevron: true,
             onTap: () => Native.openSystemPage('app_settings'),
@@ -350,9 +363,9 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
 
     final ready = status.ready;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpace.page, 28, AppSpace.page, 0),
+      padding: const EdgeInsets.fromLTRB(AppSpace.page, 24, AppSpace.page, 0),
       child: PrimaryButton(
-        label: ready ? 'Start watching for calls' : 'Complete required setup',
+        label: ready ? 'Get started' : 'Turn on required permissions',
         busy: _finishing,
         onPressed: ready ? _finish : null,
       ),

@@ -20,9 +20,11 @@ import java.util.concurrent.atomic.AtomicInteger
 class Db private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION) {
 
+    private val appContext: Context = context.applicationContext
+
     companion object {
         private const val NAME = "autoreply.db"
-        const val VERSION = 9
+        const val VERSION = 12
 
         @Volatile
         private var instance: Db? = null
@@ -102,6 +104,11 @@ class Db private constructor(context: Context) :
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
+        // WAL + NORMAL gives crash-safe durability with much faster writes and lower flash wear.
+        db.rawQuery("PRAGMA synchronous = NORMAL", null).close()
+        db.rawQuery("PRAGMA temp_store = MEMORY", null).close()
+        // Cap SQLite page cache at ~4 MiB for low RAM & steady performance.
+        db.rawQuery("PRAGMA cache_size = -4000", null).close()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -122,7 +129,11 @@ class Db private constructor(context: Context) :
               specific_numbers     TEXT,
               contact_filter       TEXT NOT NULL DEFAULT 'any',
               channel              TEXT NOT NULL,
-              delay_seconds        INTEGER
+              delay_seconds        INTEGER,
+              voicemail_enabled    INTEGER NOT NULL DEFAULT 1,
+              voicemail_greeting_mode TEXT NOT NULL DEFAULT 'inherit',
+              voicemail_text       TEXT,
+              voicemail_file_path  TEXT
             )
             """.trimIndent()
         )
@@ -241,10 +252,11 @@ class Db private constructor(context: Context) :
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS message_templates (
-              id         INTEGER PRIMARY KEY AUTOINCREMENT,
-              body       TEXT NOT NULL,
-              mode_id    INTEGER REFERENCES modes(id) ON DELETE SET NULL,
-              created_at INTEGER NOT NULL
+              id              INTEGER PRIMARY KEY AUTOINCREMENT,
+              body            TEXT NOT NULL,
+              mode_id         INTEGER REFERENCES modes(id) ON DELETE SET NULL,
+              voice_file_path TEXT,
+              created_at      INTEGER NOT NULL
             )
             """.trimIndent()
         )
@@ -257,9 +269,13 @@ class Db private constructor(context: Context) :
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS modes (
-              id         INTEGER PRIMARY KEY AUTOINCREMENT,
-              name       TEXT NOT NULL UNIQUE,
-              created_at INTEGER NOT NULL
+              id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+              name                    TEXT NOT NULL UNIQUE,
+              voicemail_enabled       INTEGER NOT NULL DEFAULT 1,
+              voicemail_greeting_mode TEXT NOT NULL DEFAULT 'inherit',
+              voicemail_text          TEXT,
+              voicemail_file_path     TEXT,
+              created_at              INTEGER NOT NULL
             )
             """.trimIndent()
         )
@@ -276,12 +292,14 @@ class Db private constructor(context: Context) :
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS favorite_messages (
-              id          INTEGER PRIMARY KEY AUTOINCREMENT,
-              favorite_id INTEGER NOT NULL REFERENCES favorites(id) ON DELETE CASCADE,
-              body        TEXT NOT NULL,
-              mode_id     INTEGER REFERENCES modes(id) ON DELETE SET NULL,
-              is_selected INTEGER NOT NULL DEFAULT 0,
-              created_at  INTEGER NOT NULL
+              id              INTEGER PRIMARY KEY AUTOINCREMENT,
+              favorite_id     INTEGER NOT NULL REFERENCES favorites(id) ON DELETE CASCADE,
+              body            TEXT NOT NULL,
+              mode_id         INTEGER REFERENCES modes(id) ON DELETE SET NULL,
+              is_selected     INTEGER NOT NULL DEFAULT 0,
+              voice_file_path TEXT,
+              voicemail_text  TEXT,
+              created_at      INTEGER NOT NULL
             )
             """.trimIndent()
         )
@@ -430,7 +448,10 @@ class Db private constructor(context: Context) :
             insertSettingIfAbsent(db, Settings.ACTIVE_MODE_ID, "0")
             insertSettingIfAbsent(db, Settings.FALLBACK_NAME, "there")
         }
-        if (oldVersion < 8) {
+        if (oldVersion < 11) {
+            removeLegacyVoicemail(db)
+        }
+        if (oldVersion < 12) {
             insertSettingIfAbsent(db, Settings.WHATSAPP_ENABLED, "1")
             insertSettingIfAbsent(db, Settings.WHATSAPP_FALLBACK_TO_SMS, "0")
             val hasExistingBridge = db.rawQuery(
@@ -438,13 +459,26 @@ class Db private constructor(context: Context) :
                 arrayOf(Settings.BRIDGE_TOKEN, Settings.BRIDGE_SESSION_ID),
             ).use { c -> c.moveToFirst() }
             insertSettingIfAbsent(db, Settings.BRIDGE_CONSENT_ACCEPTED, if (hasExistingBridge) "1" else "0")
-        }
-        if (oldVersion < 9) {
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_missed_occ_id ON missed_calls(occurred_at DESC, id DESC)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_missed_state_dispatched ON missed_calls(state, dispatched_at DESC)")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_health_time_kind ON health_events(created_at DESC, kind)")
         }
         invalidateSettingsCache()
+    }
+
+    /** Voicemail was removed: drop its table, settings and stored audio (unreachable without the UI). */
+    private fun removeLegacyVoicemail(db: SQLiteDatabase) {
+        try {
+            db.execSQL("DROP TABLE IF EXISTS voicemails")
+            db.execSQL("DELETE FROM settings WHERE key LIKE 'voicemail%'")
+        } catch (_: Exception) {
+        }
+        listOf("voicemails", "voicemail_greetings").forEach { name ->
+            try {
+                java.io.File(appContext.filesDir, name).deleteRecursively()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, definition: String) {
@@ -488,7 +522,7 @@ class Db private constructor(context: Context) :
         insertSettingIfAbsent(db, Settings.MAX_SMS_PER_DAY, "50")
         insertSettingIfAbsent(db, Settings.AUTO_RETRY_SMS, "1")
         insertSettingIfAbsent(db, Settings.NOTIFICATION_PRIVACY, Settings.PRIVACY_FULL)
-        insertSettingIfAbsent(db, Settings.HISTORY_RETENTION_DAYS, "0")
+        insertSettingIfAbsent(db, Settings.HISTORY_RETENTION_DAYS, "90")
     }
 
     /** A working configuration out of the box, so the app does something useful on day one. */
@@ -526,7 +560,7 @@ class Db private constructor(context: Context) :
             Settings.MAX_SMS_PER_DAY to "50",
             Settings.AUTO_RETRY_SMS to "1",
             Settings.NOTIFICATION_PRIVACY to Settings.PRIVACY_FULL,
-            Settings.HISTORY_RETENTION_DAYS to "0",
+            Settings.HISTORY_RETENTION_DAYS to "90",
             Settings.ACTIVE_MODE_ID to "0",
             Settings.WHATSAPP_ENABLED to "1",
             Settings.WHATSAPP_FALLBACK_TO_SMS to "0",
@@ -607,7 +641,17 @@ class Db private constructor(context: Context) :
         } finally {
             db.endTransaction()
         }
+        if (deleted > 0) compact(db)
         return deleted
+    }
+
+    /** Shrinks the WAL file and refreshes query stats after a large delete; failures are harmless. */
+    private fun compact(db: SQLiteDatabase) {
+        try {
+            db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).close()
+            db.rawQuery("PRAGMA optimize", null).close()
+        } catch (_: Exception) {
+        }
     }
 }
 

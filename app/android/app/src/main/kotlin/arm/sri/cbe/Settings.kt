@@ -45,7 +45,14 @@ object Settings {
     const val WHATSAPP_ENABLED = "whatsapp_enabled"
     const val WHATSAPP_FALLBACK_TO_SMS = "whatsapp_fallback_to_sms"
     const val BRIDGE_CONSENT_ACCEPTED = "bridge_consent_accepted"
-
+    const val CALENDAR_MODE_ENABLED = "calendar_mode_enabled"
+    const val CALENDAR_MODE_ID = "calendar_mode_id"
+    const val DRIVING_MODE_ENABLED = "driving_mode_enabled"
+    const val DRIVING_MODE_ID = "driving_mode_id"
+    const val DRIVING_BT_ADDRESS = "driving_bt_address"
+    const val DRIVING_BT_NAME = "driving_bt_name"
+    const val DRIVING_CONNECTED = "driving_connected"
+    const val AUTO_MODE_APPLIED = "auto_mode_applied"
     /** Counter reset modes — how far back "how many times has this person called" looks. */
     const val RESET_ON_ANSWERED = "answered"
     const val RESET_6H = "6h"

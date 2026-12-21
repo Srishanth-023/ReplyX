@@ -15,11 +15,15 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Call history and contacts are on screen: block screenshots, screen recording and
+        // the recents thumbnail. Remove this line if you want screenshots back.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val appContext = applicationContext
         AppExecutors.io.execute {
             CallState.syncFromTelephony(appContext)
             Notifications.ensureChannels(appContext)
             AlarmScheduler.rescheduleAll(appContext)
+            AutoModes.sync(appContext)
         }
         pendingRoute = sanitizeRoute(intent?.getStringExtra(EXTRA_ROUTE))
     }
@@ -76,6 +80,10 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    override fun onPause() {
+        super.onPause()
+    }
+
     companion object {
         const val EXTRA_ROUTE = "route"
         const val PERMISSION_REQUEST_CODE = 4201
@@ -83,7 +91,11 @@ class MainActivity : FlutterActivity() {
         internal fun sanitizeRoute(raw: String?): String? {
             if (raw.isNullOrBlank()) return null
             val trimmed = raw.trim()
-            if (trimmed == "/log" || trimmed == "/log?callbacks=1") return trimmed
+            if (trimmed == "/log" ||
+                trimmed == "/log?callbacks=1" ||
+                trimmed == "/modes" ||
+                trimmed == "/guide"
+            ) return trimmed
             if (Regex("^/log\\?day=\\d{1,16}$").matches(trimmed)) return trimmed
             if (Regex("^/log/outbox/\\d{1,12}$").matches(trimmed)) return trimmed
             return null

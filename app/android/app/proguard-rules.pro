@@ -1,15 +1,15 @@
-# Keep AndroidManifest entry points and their class names intact under R8.
--keep class arm.sri.cbe.MainActivity { *; }
--keep class arm.sri.cbe.PhoneStateReceiver { *; }
--keep class arm.sri.cbe.BootReceiver { *; }
--keep class arm.sri.cbe.TimeChangeReceiver { *; }
--keep class arm.sri.cbe.MissedCallAlarmReceiver { *; }
--keep class arm.sri.cbe.DailySummaryReceiver { *; }
--keep class arm.sri.cbe.SmsResultReceiver { *; }
--keep class arm.sri.cbe.WatchdogService { *; }
--keep class arm.sri.cbe.ReplyXTileService { *; }
--keep class arm.sri.cbe.AccessibilityTileService { *; }
--keep class arm.sri.cbe.ReplyXWidgetProvider { *; }
--keep class arm.sri.cbe.WhatsAppAutomationService { *; }
+# Manifest components (activities, receivers, services) are kept automatically by AGP,
+# so no blanket `-keep ... { *; }` here: member names stay obfuscated.
+
+# gomobile JNI bindings are looked up by name from native code.
 -keep class go.** { *; }
 -keep class wanative.** { *; }
+
+# Hardening: strip verbose/info/debug logging from release builds and flatten packages.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+-repackageclasses ''
+-allowaccessmodification

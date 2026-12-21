@@ -4,6 +4,7 @@ import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'auto_modes_page.dart';
 
 /// Prompts the user to create or rename a reply Mode, returning the updated payload if saved.
 Future<ModesPayload?> showModeEditorDialog(
@@ -85,7 +86,8 @@ Future<ModesPayload?> showModeEditorDialog(
   }
 }
 
-/// Manages reply Modes and picks the currently active Mode.
+/// Manages reply Modes, active Mode selection,
+/// and home-screen Mode widget pinning.
 class ModesPage extends StatefulWidget {
   const ModesPage({super.key});
 
@@ -174,6 +176,69 @@ class _ModesPageState extends State<ModesPage> {
     }
   }
 
+  Future<void> _pinModeWidget() async {
+    try {
+      final supported = await Native.requestPinModeWidget();
+      if (!mounted) return;
+      if (!supported) {
+        await showAppDialog<void>(
+          context: context,
+          title: 'Add widget manually',
+          content: const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Long-press an empty space on your home screen → Widgets → ReplyX → drag "ReplyX Mode" onto your screen.',
+            ),
+          ),
+          actionsBuilder: (ctx) => [
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        );
+      }
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
+  }
+
+  String _describeModeSubtitle(ModeItem mode) =>
+      mode.templateBody?.isNotEmpty == true
+      ? mode.templateBody!
+      : 'No message yet';
+
+  Future<void> _openModeActions(ModeItem mode) async {
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(mode.name),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _createOrEdit(existing: mode);
+            },
+            child: const Text('Rename'),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _deleteMode(mode);
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
@@ -200,11 +265,11 @@ class _ModesPageState extends State<ModesPage> {
                     margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                     header: 'Current mode',
                     footer:
-                        'When a mode is active, replies automatically use that mode\'s mapped template (or each favorite person\'s mode message) without changing schedules or default settings.',
+                        'Tap a mode to use it. Replies switch to that mode\'s message. Tap ⋯ to edit.',
                     children: [
                       InsetTile(
                         title: 'Normal (no mode)',
-                        subtitle: 'Uses schedules and default reply',
+                        subtitle: 'Uses schedules and your default reply',
                         leading: payload.activeModeId == 0
                             ? GlyphBadge(
                                 icon: CupertinoIcons.check_mark,
@@ -216,9 +281,7 @@ class _ModesPageState extends State<ModesPage> {
                       for (final mode in payload.modes)
                         InsetTile(
                           title: mode.name,
-                          subtitle: mode.templateBody?.isNotEmpty == true
-                              ? mode.templateBody!
-                              : 'No template mapped yet',
+                          subtitle: _describeModeSubtitle(mode),
                           maxSubtitleLines: 2,
                           leading: payload.activeModeId == mode.id
                               ? GlyphBadge(
@@ -226,34 +289,16 @@ class _ModesPageState extends State<ModesPage> {
                                   color: colors.tint,
                                 )
                               : const SizedBox(width: 22),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CupertinoButton(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                ),
-                                minimumSize: Size.zero,
-                                onPressed: () => _createOrEdit(existing: mode),
-                                child: Icon(
-                                  CupertinoIcons.pencil,
-                                  size: 18,
-                                  color: colors.secondaryLabel,
-                                ),
-                              ),
-                              CupertinoButton(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                                minimumSize: Size.zero,
-                                onPressed: () => _deleteMode(mode),
-                                child: Icon(
-                                  CupertinoIcons.trash,
-                                  size: 17,
-                                  color: colors.danger,
-                                ),
-                              ),
-                            ],
+                          // One "more" button instead of three icons to decode.
+                          trailing: CupertinoButton(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(32, 32),
+                            onPressed: () => _openModeActions(mode),
+                            child: Icon(
+                              CupertinoIcons.ellipsis,
+                              size: 20,
+                              color: colors.secondaryLabel,
+                            ),
                           ),
                           onTap: () => _selectMode(mode.id),
                         ),
@@ -264,6 +309,44 @@ class _ModesPageState extends State<ModesPage> {
                       ),
                     ],
                   ),
+                  InsetSection(
+                    header: 'Automatic',
+                    children: [
+                      InsetTile(
+                        title: 'Switch modes automatically',
+                        subtitle: 'During calendar events or in the car',
+                        leading: GlyphBadge(
+                          icon: CupertinoIcons.wand_stars,
+                          color: colors.tint,
+                        ),
+                        showChevron: true,
+                        onTap: () => Navigator.of(context).push(
+                          CupertinoPageRoute<void>(
+                            builder: (_) => const AutoModesPage(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  InsetSection(
+                    header: 'Quick switching',
+                    footer:
+                        'You can also add the "ReplyX Mode" tile to Android Quick Settings by pulling down the notification shade and tapping Edit.',
+                    children: [
+                      InsetTile(
+                        title: 'Add Mode widget to home screen',
+                        subtitle:
+                            'Cycle modes right from your home screen with zero battery drain',
+                        leading: GlyphBadge(
+                          icon: CupertinoIcons.square_grid_2x2_fill,
+                          color: colors.tint,
+                        ),
+                        showChevron: true,
+                        onTap: _pinModeWidget,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
                 ],
               ),
       ),

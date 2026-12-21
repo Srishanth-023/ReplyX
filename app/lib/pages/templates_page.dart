@@ -101,9 +101,7 @@ class _TemplatesPageState extends State<TemplatesPage> {
           children: [
             InsetSection(
               margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              header: 'Saved templates',
-              footer:
-                  'Tap a template to use it as your default reply, or tap the pencil to edit and map it to a Mode (1 mode ↔ 1 template).',
+              footer: 'Tap a message to use it as your default reply.',
               children: [
                 for (final template in app.templates)
                   InsetTile(
@@ -171,6 +169,8 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
   late List<ModeItem> _modes;
   int? _selectedModeId;
   bool _saving = false;
+  // Mode mapping is rarely needed; show it only when already set.
+  late bool _more = widget.template?.modeId != null;
 
   bool get _isNew => widget.template == null;
 
@@ -286,9 +286,17 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
             placeholder: 'Reusable reply template',
             autofocus: true,
           ),
-          const SizedBox(height: 12),
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: () => setState(() => _more = !_more),
+            child: Text(
+              _more ? 'Hide options' : 'More options',
+              style: AppText.subhead.copyWith(color: colors.tint),
+            ),
+          ),
+          if (_more) ...[
           Text(
-            'MAP TO MODE (OPTIONAL)',
+            'USE FOR MODE',
             style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
           ),
           const SizedBox(height: 8),
@@ -318,9 +326,10 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          ],
+          const SizedBox(height: 8),
           PrimaryButton(
-            label: 'Save & set default',
+            label: 'Save & use',
             busy: _saving,
             onPressed: () => _submit(secondary: false),
           ),
@@ -329,7 +338,7 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
             padding: const EdgeInsets.symmetric(vertical: 10),
             onPressed: _saving ? null : () => _submit(secondary: true),
             child: Text(
-              'Save template only',
+              'Just save',
               style: AppText.subhead.copyWith(
                 color: colors.secondaryLabel,
                 fontWeight: FontWeight.w500,

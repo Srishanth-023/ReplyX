@@ -32,18 +32,27 @@ class WatchdogService : Service() {
 
     @Volatile
     private var lastAutoCutSessionId: String? = null
+    @Volatile
+    private var lastStatusLine: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         Notifications.ensureChannels(this)
-        startForeground(Notifications.ID_WATCHDOG, Notifications.watchdog(this, statusLine()))
+        val line = statusLine()
+        lastStatusLine = line
+        startForeground(Notifications.ID_WATCHDOG, Notifications.watchdog(this, line))
+        Db.get(this).logHealth("watchdog_started")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId.set(startId)
-        startForeground(Notifications.ID_WATCHDOG, Notifications.watchdog(this, statusLine()))
+        val currentLine = statusLine()
+        if (currentLine != lastStatusLine) {
+            lastStatusLine = currentLine
+            startForeground(Notifications.ID_WATCHDOG, Notifications.watchdog(this, currentLine))
+        }
 
         when (intent?.action) {
             ACTION_DISPATCH -> {
@@ -99,14 +108,22 @@ class WatchdogService : Service() {
                     db.setSetting(Settings.PAUSE_UNTIL, (now + 60 * 60 * 1000L).toString())
                     AlarmScheduler.cancelPendingDispatches(this)
                 }
-                Notifications.updateWatchdog(this, statusLine())
+                val newLine = statusLine()
+                lastStatusLine = newLine
+                Notifications.updateWatchdog(this, newLine)
                 requestTileRefresh(this)
+                ModeSwitcher.requestModeTileRefresh(this)
                 ReplyXWidgetProvider.refreshAll(this)
+                ReplyXModeWidgetProvider.refreshAll(this)
                 stopIfIdle(startId)
             }
 
             ACTION_REFRESH -> {
-                Notifications.updateWatchdog(this, statusLine())
+                val newLine = statusLine()
+                if (newLine != lastStatusLine) {
+                    lastStatusLine = newLine
+                    Notifications.updateWatchdog(this, newLine)
+                }
                 stopIfIdle(startId)
             }
 
@@ -244,7 +261,9 @@ class WatchdogService : Service() {
             arrayOf(Db.STATUS_SENT, Db.STATUS_DELIVERED, Db.STATUS_PARTIALLY_DELIVERED, dayStart.toString()),
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
-        return if (sent == 0) "No replies sent today" else "$sent sent today"
+        val activeMode = ModeSwitcher.activeMode(this)
+        val countPart = if (sent == 0) "No replies sent today" else "$sent sent today"
+        return if (activeMode != null) "${activeMode.name} · $countPart" else countPart
     }
 
     override fun onDestroy() {
@@ -347,7 +366,9 @@ class WatchdogService : Service() {
             }
             Notifications.clearWatchdogCache()
             requestTileRefresh(context)
+            ModeSwitcher.requestModeTileRefresh(context)
             ReplyXWidgetProvider.refreshAll(context)
+            ReplyXModeWidgetProvider.refreshAll(context)
         }
 
         fun dispatch(context: Context, callId: Long) {

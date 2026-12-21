@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mode_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF0A0C12"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="12dp">
+
+    <Button
+        android:id="@+id/mode_widget_prev"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="#FF1A1E2A"
+        android:padding="0dp"
+        android:text="‹"
+        android:textColor="#FFF0F1F4"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:id="@+id/mode_widget_info"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/mode_widget_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Normal"
+            android:textColor="#FFF0F1F4"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/mode_widget_subtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Default reply &amp; schedules"
+            android:textColor="#FFA0A5B1"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/mode_widget_reset"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:layout_marginEnd="6dp"
+        android:background="#FF1A1E2A"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:text="Off"
+        android:textAllCaps="false"
+        android:textColor="#FFF0F1F4"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/mode_widget_next"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="#FFF0F1F4"
+        android:padding="0dp"
+        android:text="›"
+        android:textColor="#FF02030A"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+</LinearLayout>

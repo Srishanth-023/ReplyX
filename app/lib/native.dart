@@ -33,8 +33,13 @@ abstract interface class ReplyXBackend {
 
   Future<ModesPayload> modes();
   Future<ModesPayload> saveMode({int? id, required String name});
+  Future<bool> requestPinModeWidget();
   Future<ModesPayload> deleteMode(int id);
   Future<AppStatus> setActiveMode(int modeId);
+  Future<Map<String, dynamic>> autoModeStatus();
+  Future<List<Map<String, dynamic>>> bondedDevices();
+  Future<void> requestAutoPermission(String permission);
+  Future<Map<String, dynamic>> replyStats({int days = 7});
 
   Future<ContactsPayload> contacts({String? search});
   Future<List<FavoritePerson>> favorites();
@@ -88,6 +93,7 @@ abstract interface class ReplyXBackend {
 
   Future<SetupStatus> setupStatus();
   Future<void> requestPermissions({String? permission});
+  Future<Map<String, dynamic>> requestSinglePermission(String permission);
   Future<({bool disabled, AppStatus? status})> disableAccessibility();
   Future<void> openSystemPage(String key);
   Future<AppStatus> completeSetup({String? selectedMode});
@@ -299,6 +305,12 @@ class MethodChannelReplyXBackend implements ReplyXBackend {
       ModesPayload.fromJson(await _call('saveMode', {'id': id, 'name': name}));
 
   @override
+  Future<bool> requestPinModeWidget() async {
+    final json = await _call('requestPinModeWidget');
+    return json['supported'] as bool? ?? false;
+  }
+
+  @override
   Future<ModesPayload> deleteMode(int id) async =>
       ModesPayload.fromJson(await _call('deleteMode', {'id': id}));
 
@@ -460,6 +472,29 @@ class MethodChannelReplyXBackend implements ReplyXBackend {
         .toList();
   }
 
+  // ---- automatic modes & stats --------------------------------------------------
+
+  @override
+  Future<Map<String, dynamic>> autoModeStatus() => _call('getAutoModeStatus');
+
+  @override
+  Future<List<Map<String, dynamic>>> bondedDevices() async {
+    final json = await _call('getBondedDevices');
+    return ((json['devices'] as List?) ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  @override
+  Future<void> requestAutoPermission(String permission) =>
+      _call('requestAutoPermission', {'permission': permission});
+
+  @override
+  Future<Map<String, dynamic>> replyStats({int days = 7}) =>
+      _call('getReplyStats', {'days': days});
+
+  // ---- backup & diagnostics -----------------------------------------------------
+
   @override
   Future<Map<String, dynamic>> exportConfig({required String passphrase}) =>
       _call('exportConfig', {'passphrase': passphrase});
@@ -490,6 +525,10 @@ class MethodChannelReplyXBackend implements ReplyXBackend {
     'requestPermissions',
     permission == null ? null : {'permission': permission},
   );
+
+  @override
+  Future<Map<String, dynamic>> requestSinglePermission(String permission) =>
+      _call('requestSinglePermission', {'permission': permission});
 
   @override
   Future<({bool disabled, AppStatus? status})> disableAccessibility() async {
@@ -713,10 +752,25 @@ class Native {
   static Future<ModesPayload> saveMode({int? id, required String name}) =>
       _backend.saveMode(id: id, name: name);
 
+  static Future<bool> requestPinModeWidget() =>
+      _backend.requestPinModeWidget();
+
   static Future<ModesPayload> deleteMode(int id) => _backend.deleteMode(id);
 
   static Future<AppStatus> setActiveMode(int modeId) =>
       _backend.setActiveMode(modeId);
+
+  static Future<Map<String, dynamic>> autoModeStatus() =>
+      _backend.autoModeStatus();
+
+  static Future<List<Map<String, dynamic>>> bondedDevices() =>
+      _backend.bondedDevices();
+
+  static Future<void> requestAutoPermission(String permission) =>
+      _backend.requestAutoPermission(permission);
+
+  static Future<Map<String, dynamic>> replyStats({int days = 7}) =>
+      _backend.replyStats(days: days);
 
   // ---- favorites & contacts -----------------------------------------------------
 
@@ -830,6 +884,10 @@ class Native {
 
   static Future<void> requestPermissions({String? permission}) =>
       _backend.requestPermissions(permission: permission);
+
+  static Future<Map<String, dynamic>> requestSinglePermission(
+    String permission,
+  ) => _backend.requestSinglePermission(permission);
 
   static Future<({bool disabled, AppStatus? status})> disableAccessibility() =>
       _backend.disableAccessibility();
@@ -1772,18 +1830,24 @@ class PermissionItem {
     required this.label,
     required this.why,
     required this.granted,
+    this.group = 'core',
+    this.optional = false,
   });
 
   final String permission;
   final String label;
   final String why;
   final bool granted;
+  final String group;
+  final bool optional;
 
   factory PermissionItem.fromJson(Map<String, dynamic> json) => PermissionItem(
     permission: json['permission'] as String,
     label: json['label'] as String? ?? '',
     why: json['why'] as String? ?? '',
     granted: json['granted'] as bool? ?? false,
+    group: json['group'] as String? ?? 'core',
+    optional: json['optional'] as bool? ?? false,
   );
 }
 
@@ -1854,7 +1918,13 @@ class SetupStatus {
   );
 
   bool get allPermissionsGranted => permissions.every((p) => p.granted);
-  bool get ready => allPermissionsGranted && batteryUnrestricted && exactAlarms;
+  bool get allCoreGranted =>
+      permissions.where((p) => !p.optional).every((p) => p.granted);
+  int get grantedCount => permissions.where((p) => p.granted).length;
+  int get coreTotalCount => permissions.where((p) => !p.optional).length;
+  int get coreGrantedCount =>
+      permissions.where((p) => !p.optional && p.granted).length;
+  bool get ready => allCoreGranted && batteryUnrestricted && exactAlarms;
 }
 
 class BridgeState {

@@ -87,10 +87,10 @@ class _SchedulesPageState extends State<SchedulesPage> {
           children: [
             InsetSection(
               margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              header: 'Time schedules',
-              footer: (app.status?.autoCutOnSchedule ?? true)
-                  ? 'Incoming calls ring for 6 seconds during an active schedule, then cut and send your reply.'
-                  : 'Replies are sent for missed calls during enabled schedule windows.',
+              header: timeRules.isEmpty ? null : 'Your schedules',
+              footer: timeRules.isEmpty
+                  ? 'Pick a time window, like 22:00–07:00, and ReplyX sends your reply for calls you miss in it.'
+                  : 'Tap a schedule to edit it. Use the switch to turn it on or off.',
               children: [
                 for (final rule in timeRules)
                   InsetTile(
@@ -316,7 +316,7 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
             Padding(
               padding: const EdgeInsets.only(top: 6, left: 2),
               child: Text(
-                'Runs overnight past midnight',
+                'Ends the next day',
                 style: AppText.caption.copyWith(color: colors.secondaryLabel),
               ),
             ),
@@ -377,7 +377,7 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
           ),
           const SizedBox(height: 14),
           PrimaryButton(
-            label: _isNew ? 'Save schedule' : 'Update schedule',
+            label: 'Save',
             busy: _saving,
             onPressed: _save,
           ),

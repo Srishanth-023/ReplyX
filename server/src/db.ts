@@ -208,6 +208,8 @@ export const queries = {
 
 export function purgeExpiredLinkTokens(): void {
   db.prepare('DELETE FROM link_tokens WHERE expires_at < ?').run(now() - 24 * 60 * 60 * 1000)
+  // Recipient numbers are personal data; keep 30 days of audit trail, no more.
+  db.prepare('DELETE FROM sent_messages WHERE created_at < ?').run(now() - 30 * 24 * 60 * 60 * 1000)
 }
 
 export { path }

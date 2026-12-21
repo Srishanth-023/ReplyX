@@ -38,7 +38,9 @@ class BootReceiver : BroadcastReceiver() {
                 Db.get(appContext).logHealth("boot", actionName)
                 Notifications.ensureChannels(appContext)
                 AlarmScheduler.rescheduleAll(appContext)
+                AutoModes.sync(appContext)
                 ReplyXWidgetProvider.refreshAll(appContext)
+                ReplyXModeWidgetProvider.refreshAll(appContext)
             } finally {
                 pending.finish()
             }

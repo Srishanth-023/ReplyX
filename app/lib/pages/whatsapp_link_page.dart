@@ -150,7 +150,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
                   children: [
                     InsetSection(
                       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      header: 'Delivery mode',
+                      header: 'How to send',
                       footer: switch (mode) {
                         'bridge' =>
                           'Server bridge (Recommended for Google Pay & banking compatibility): sends via your linked server in the background without Android Accessibility.',
@@ -212,13 +212,12 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       _hero(
         colors,
         icon: CupertinoIcons.lock_shield_fill,
-        title: 'Link this phone directly',
-        message:
-            'Pair once via WhatsApp › Linked devices. Replies then send silently in the background with no external server — even when WhatsApp has fingerprint lock or your screen is off.',
+        title: 'Connect WhatsApp',
+        message: 'Link once. After that, replies send by themselves.',
       ),
       InsetSection(
         footer:
-            'Enter this phone\'s WhatsApp number with country code (e.g. +${status.countryCode} …).',
+            'Your WhatsApp number, with country code (e.g. +${status.countryCode} …).',
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -381,27 +380,18 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       _hero(
         colors,
         icon: CupertinoIcons.checkmark_seal_fill,
-        title: 'WhatsApp is linked on-device',
-        message:
-            'Replies send silently in the background directly from this phone — even when WhatsApp is fingerprint-locked or your screen is off.',
+        title: 'WhatsApp is connected',
+        message: 'Replies send by themselves, even when your phone is locked.',
         iconColor: colors.success,
       ),
       InsetSection(
         children: [
           InsetTile(
-            title: 'Status',
-            value: _localConnected ? 'Connected' : 'Ready (connects on send)',
+            title: accountLabel,
+            subtitle: _localConnected ? 'Connected' : 'Ready',
             leading: StatusDot(
               color: _localConnected ? colors.success : colors.tint,
               size: 11,
-            ),
-          ),
-          InsetTile(
-            title: 'Account',
-            value: accountLabel,
-            leading: GlyphBadge(
-              icon: CupertinoIcons.device_phone_portrait,
-              color: colors.tint,
             ),
           ),
           if (!_localConnected)
@@ -417,7 +407,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       ),
       InsetSection(
         footer:
-            'Unlinking removes ReplyX from WhatsApp › Linked devices on this phone. You can pair again any time.',
+            'You can connect again any time.',
         children: [
           InsetTile(
             title: 'Unlink WhatsApp',
@@ -447,8 +437,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       header: 'Optional on-screen automation',
       footer:
-          'Pausing replies inside ReplyX does not hide an enabled Accessibility Service from banking apps. Turn off Accessibility below whenever using Google Pay or UPI.',
-      children: [
+          'Pausing replies inside ReplyX does not hide an enabled Accessibility Service from banking apps. Turn off Accessibility below whenever using Google Pay or UPI.',      children: [
         InsetTile(
           title: 'WhatsApp installed',
           leading: GlyphBadge(
@@ -461,8 +450,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
           title: 'Accessibility service',
           subtitle: status.accessibilityEnabled
               ? 'Active — may cause Google Pay / banking apps to block transactions'
-              : 'Off — payment and banking apps are unaffected',
-          leading: GlyphBadge(
+              : 'Off — payment and banking apps are unaffected',          leading: GlyphBadge(
             icon: CupertinoIcons.hand_draw_fill,
             color: status.accessibilityEnabled
                 ? colors.warning

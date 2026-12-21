@@ -1,0 +1,131 @@
+﻿== device
+A142
+mt6886
+17
+== uid
+uid=2000(shell) gid=2000(shell) groups=2000(shell),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:shell:s0
+== alsa cards
+cat: /proc/asound/cards: Permission denied
+== alsa pcm
+cat: /proc/asound/pcm: Permission denied
+== alsa devices
+cat: /proc/asound/devices: Permission denied
+== mixer tools
+== audio HAL libs
+android.hardware.audio.effect.aidl-impl-mediatek.so
+android.hardware.bluetooth.audio@2.0-impl.so
+android.hardware.bluetooth.audio@2.1-impl.so
+audio.bluetooth.default.so
+audio.primary.default.so
+audio.primary.mediatek.so
+audio.primary.mt6886.so
+audio.r_submix.default.so
+audio.r_submix.mediatek.so
+audio.r_submix.mt6886.so
+audio.usb.default.so
+audio_policy.stub.so
+vendor.mediatek.hardware.audio-impl.so
+vendor.mediatek.hardware.bluetooth.audio@2.1-impl.so
+vendor.mediatek.hardware.bluetooth.audio@2.2-impl.so
+== audio policy: voice/telephony routes
+-- /vendor/etc/audio_policy_configuration.xml
+                <item>Voice Call In</item>
+                <item>Telephony Tx</item>
+                <mixPort name="voip_rx" role="source" flags="AUDIO_OUTPUT_FLAG_VOIP_RX">
+                <mixPort name="incall_music_uplink" role="source" flags="AUDIO_OUTPUT_FLAG_INCALL_MUSIC">
+                <mixPort name="voice tx" role="sink" maxOpenCount="1" maxActiveCount="1">
+                <mixPort name="voip_tx" role="sink" flags="AUDIO_INPUT_FLAG_VOIP_TX" maxOpenCount="1" maxActiveCount="1">
+                <devicePort tagName="Telephony Tx" type="AUDIO_DEVICE_OUT_TELEPHONY_TX" role="sink">
+                <devicePort tagName="Voice Call In" type="AUDIO_DEVICE_IN_VOICE_CALL" role="source">
+                       sources="primary output,deep_buffer,voip_rx,mmap_no_irq_out,fast,Voice Call In"/>
+                       sources="primary output,deep_buffer,fast,compress_offload,FM Tuner In,voip_rx,Voice Call In"/>
+                       sources="primary output,deep_buffer,mmap_no_irq_out,fast,compress_offload,FM Tuner In,voip_rx,Voice Call In"/>
+                       sources="primary output,deep_buffer,mmap_no_irq_out,fast,compress_offload,FM Tuner In,voip_rx,Voice Call In"/>
+                       sources="primary output,deep_buffer,fast,FM Tuner In,voip_rx,Voice Call In,hifi_playback"/>
+                       sources="primary output,deep_buffer,fast,FM Tuner In,voip_rx,Voice Call In,hifi_playback"/>
+                       sources="primary output,deep_buffer,fast,voip_rx,Voice Call In"/>
+                       sources="primary output,deep_buffer,fast,voip_rx,Voice Call In"/>
+                       sources="primary output,deep_buffer,fast,voip_rx,Voice Call In"/>
+                <route type="mix" sink="Telephony Tx"
+                       sources="Built-In Mic,Built-In Back Mic,Wired Headset Mic,BT SCO Headset Mic,USB Device In,USB Headset In,incall_music_uplink"/>
+                <route type="mix" sink="voice tx"
+                       sources="Voice Call In"/>
+                <route type="mix" sink="voip_tx"
+== mixer paths
+== dumpsys audio (routing)
+  AudioPlaybackConfiguration piid:63 deviceIds:[] type:android.media.SoundPool u/pid:1000/1884 state:idle attr:AudioAttributes: usage=USAGE_ASSISTANCE_SONIFICATION content=CONTENT_TYPE_SONIFICATION flags=0x800(FLAG_MUTE_HAPTIC)  tags= bundle=null sessionId:0 mutedState:none  FormatInfo{isSpatialized=false, channelMask=0x0, sampleRate=0}
+  AudioPlaybackConfiguration piid:71 deviceIds:[] type:android.media.SoundPool u/pid:10186/2287 state:idle attr:AudioAttributes: usage=USAGE_ASSISTANCE_SONIFICATION content=CONTENT_TYPE_SONIFICATION flags=0x800(FLAG_MUTE_HAPTIC)  tags= bundle=null sessionId:0 mutedState:none  FormatInfo{isSpatialized=false, channelMask=0x0, sampleRate=0}
+  AudioPlaybackConfiguration piid:85855 deviceIds:[2] type:android.media.MediaPlayer u/pid:10186/2287 state:stopped attr:AudioAttributes: usage=USAGE_VOICE_COMMUNICATION content=CONTENT_TYPE_SONIFICATION flags=0x800(FLAG_MUTE_HAPTIC)  tags= bundle=null sessionId:98593 mutedState:none  FormatInfo{isSpatialized=false, channelMask=0x3, sampleRate=44100}
+  AudioPlaybackConfiguration piid:85967 deviceIds:[3] type:android.media.MediaPlayer u/pid:1000/1884 state:stopped attr:AudioAttributes: usage=USAGE_ASSISTANCE_SONIFICATION content=CONTENT_TYPE_SONIFICATION flags=0x800(FLAG_MUTE_HAPTIC)  tags= bundle=null sessionId:98769 mutedState:none  FormatInfo{isSpatialized=false, channelMask=0x3, sampleRate=44100}
+  muted players (piids) awaiting device connection:
+12-20 21:26:36:785 player piid:86023 event:device updated deviceIds:[3]
+12-20 21:26:41:314 player piid:86031 event:device updated deviceIds:[3]
+12-20 21:26:49:601 player piid:86039 event:device updated deviceIds:[3]
+12-20 21:27:26:186 player piid:86087 event:device updated deviceIds:[3]
+12-20 21:27:26:963 player piid:86095 event:device updated deviceIds:[3]
+12-20 21:27:48:149 new player piid:86103 uid/pid:10160/29853 package:com.google.android.tts type:android.media.AudioTrack attr:AudioAttributes: usage=USAGE_VOICE_COMMUNICATION content=CONTENT_TYPE_SPEECH flags=0x800(FLAG_MUTE_HAPTIC)  tags= bundle=null session:98993
+12-20 21:27:48:328 player piid:86103 event:device updated deviceIds:[2]
+12-20 21:27:48:334 player piid:86103 event:device updated deviceIds:[2]
+12-20 21:27:51:519 new player piid:86111 uid/pid:10160/29853 package:com.google.android.tts type:android.media.AudioTrack attr:AudioAttributes: usage=USAGE_VOICE_COMMUNICATION content=CONTENT_TYPE_SPEECH flags=0x800(FLAG_MUTE_HAPTIC)  tags= bundle=null session:99001
+12-20 21:27:51:580 player piid:86111 event:device updated deviceIds:[2]
+12-20 21:27:52:714 player piid:86111 event:device updated deviceIds:[3]
+12-20 21:27:52:723 player piid:86111 event:device updated deviceIds:[3]
+12-20 21:27:55:292 player piid:86127 new AudioAttributes:AudioAttributes: usage=USAGE_VOICE_COMMUNICATION content=CONTENT_TYPE_SPEECH flags=0x800(FLAG_MUTE_HAPTIC)  tags= bundle=null
+12-20 21:27:55:578 player piid:86127 event:device updated deviceIds:[3]
+12-20 20:33:51:744 rec start riid:85839 uid:10505 session:98577 src:VOICE_COMMUNICATION silenced pack:arm.sri.cbe
+12-20 20:33:56:821 rec update riid:85839 uid:10505 session:98577 src:VOICE_COMMUNICATION silenced pack:arm.sri.cbe
+12-20 20:33:58:721 rec update riid:85839 uid:10505 session:98577 src:VOICE_COMMUNICATION silenced pack:arm.sri.cbe
+12-20 20:34:00:732 rec stop riid:85839 uid:10505 session:98577 src:VOICE_COMMUNICATION silenced pack:arm.sri.cbe
+12-20 21:27:55:081 rec update riid:86119 uid:10505 session:99017 src:VOICE_COMMUNICATION silenced pack:arm.sri.cbe
+12-20 21:27:55:408 rec stop riid:86119 uid:10505 session:99017 src:VOICE_COMMUNICATION silenced pack:arm.sri.cbe
+12-20 20:33:47:610 requestAudioFocus() from uid/pid 1000/1884 AA=USAGE_VOICE_COMMUNICATION/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@c7fe0a2 callingPack=com.android.server.telecom req=2 flags=0x4 sdk=37
+12-20 20:34:00:580 requestAudioFocus() from uid/pid 1000/1884 AA=USAGE_VOICE_COMMUNICATION/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@c7fe0a2 callingPack=com.android.server.telecom req=2 flags=0x4 sdk=37
+12-20 21:27:46:124 requestAudioFocus() from uid/pid 1000/1884 AA=USAGE_VOICE_COMMUNICATION/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@c7fe0a2 callingPack=com.android.server.telecom req=2 flags=0x4 sdk=37
+12-20 21:27:55:260 requestAudioFocus() from uid/pid 1000/1884 AA=USAGE_VOICE_COMMUNICATION/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@c7fe0a2 callingPack=com.android.server.telecom req=2 flags=0x4 sdk=37
+## AudioDeviceBroker
+== media.audio_policy
+  3. Port ID: 14; "Telephony Tx"; {AUDIO_DEVICE_OUT_TELEPHONY_TX, @:}
+  2. Port ID: 20; "Voice Call In"; {AUDIO_DEVICE_IN_TELEPHONY_RX, @:}
+  6. Port ID: 23; "Echo Ref In"; {AUDIO_DEVICE_IN_ECHO_REFERENCE, @:}
+      5. "voip_rx"; 0x8000 (AUDIO_OUTPUT_FLAG_VOIP_RX)
+        1. Port ID: 14; "Telephony Tx"; {AUDIO_DEVICE_OUT_TELEPHONY_TX, @:}
+      3. "voice tx"; 0x0000 (AUDIO_INPUT_FLAG_NONE)
+        1. Port ID: 20; "Voice Call In"; {AUDIO_DEVICE_IN_TELEPHONY_RX, @:}
+        2. Port ID: 23; "Echo Ref In"; {AUDIO_DEVICE_IN_ECHO_REFERENCE, @:}
+      5. "voip_tx"; 0x0020 (AUDIO_INPUT_FLAG_VOIP_TX)
+    14. Port ID: 14; "Telephony Tx"; {AUDIO_DEVICE_OUT_TELEPHONY_TX, @:}
+    21. Port ID: 20; "Voice Call In"; {AUDIO_DEVICE_IN_TELEPHONY_RX, @:}
+    26. Port ID: 23; "Echo Ref In"; {AUDIO_DEVICE_IN_ECHO_REFERENCE, @:}
+         Sources: "primary output", "deep_buffer", "voip_rx", "mmap_no_irq_out", "fast", "Voice Call In"
+         Sources: "primary output", "deep_buffer", "fast", "compress_offload", "FM Tuner In", "voip_rx", "Voice Call In"
+         Sources: "primary output", "deep_buffer", "mmap_no_irq_out", "fast", "compress_offload", "FM Tuner In", "voip_rx", "Voice Call In"
+         Sources: "primary output", "deep_buffer", "mmap_no_irq_out", "fast", "compress_offload", "FM Tuner In", "voip_rx", "Voice Call In"
+         Sources: "primary output", "deep_buffer", "fast", "FM Tuner In", "voip_rx", "Voice Call In", "hifi_playback"
+         Sources: "primary output", "deep_buffer", "fast", "FM Tuner In", "voip_rx", "Voice Call In", "hifi_playback"
+         Sources: "primary output", "deep_buffer", "fast", "voip_rx", "Voice Call In"
+         Sources: "primary output", "deep_buffer", "fast", "voip_rx", "Voice Call In"
+         Sources: "primary output", "deep_buffer", "fast", "voip_rx", "Voice Call In"
+      16. Mix; Sink: "Telephony Tx"
+      19. Mix; Sink: "voice tx"
+          Sources: "Voice Call In"
+          Sources: "FM Tuner In", "Echo Ref In"
+      22. Mix; Sink: "voip_tx"
+           Encoded formats: AUDIO_FORMAT_LDAC, AUDIO_FORMAT_LHDC, AUDIO_FORMAT_LHDC_LL, AUDIO_FORMAT_APTX, AUDIO_FORMAT_APTX_HD
+           Encoded formats: AUDIO_FORMAT_LDAC, AUDIO_FORMAT_LHDC, AUDIO_FORMAT_LHDC_LL, AUDIO_FORMAT_APTX, AUDIO_FORMAT_APTX_HD
+           Encoded formats: AUDIO_FORMAT_LDAC, AUDIO_FORMAT_LHDC, AUDIO_FORMAT_LHDC_LL, AUDIO_FORMAT_APTX, AUDIO_FORMAT_APTX_HD
+       Encoded formats: AUDIO_FORMAT_LDAC, AUDIO_FORMAT_LHDC, AUDIO_FORMAT_LHDC_LL, AUDIO_FORMAT_APTX, AUDIO_FORMAT_APTX_HD
+== audio effects (AEC/NS in call path)
+/vendor/etc/audio_effects.xml
+/vendor/etc/audio_effects_config.xml
+/vendor/etc/audio_effects.xml:         <effect name="aec" library="pre_processing" uuid="bb392ec0-8d4d-11e0-a896-0002a5d5c51b"/>
+/vendor/etc/audio_effects.xml:        <effect name="aec" library="pre_processing" uuid="9f35ed76-0b66-4330-8f79-e39ca266dc7c"/>
+/vendor/etc/audio_effects.xml:                <apply effect="aec"/>
+/vendor/etc/audio_effects_config.xml:        <library name="aecsw" path="libaecsw_mtk.so"/>
+/vendor/etc/audio_effects_config.xml:        <effect name="acoustic_echo_canceler" library="pre_processing" uuid="595f5152-3049-46b2-a2bc-7b15c65f4d4e"/>
+/vendor/etc/audio_effects_config.xml:        <effect name="noise_suppression" library="pre_processing" uuid="3bed20a2-5407-466c-aff0-11f7bafd5dec"/>
+/vendor/etc/audio_effects_config.xml:            <apply effect="acoustic_echo_canceler"/>
+/vendor/etc/audio_effects_config.xml:            <apply effect="noise_suppression"/>
+/vendor/etc/audio_effects_config.xml:                <apply effect="aec"/>
+== selinux
+Enforcing
+== done

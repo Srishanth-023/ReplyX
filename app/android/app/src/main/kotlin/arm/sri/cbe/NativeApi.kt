@@ -66,6 +66,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     WatchdogService.requestTileRefresh(context)
                     ReplyXWidgetProvider.refreshAll(context)
                 }
+                WatchdogService.requestTileRefresh(context)
+                ModeSwitcher.requestModeTileRefresh(context)
+                ReplyXWidgetProvider.refreshAll(context)
+                ReplyXModeWidgetProvider.refreshAll(context)
                 status()
             }
 
@@ -155,22 +159,48 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
 
             // ---- modes ------------------------------------------------------------
             "getModes" -> replyAsync(result) { modesPayload() }
+            "getAutoModeStatus" -> replyAsync(result) { autoModeStatus() }
+            "getBondedDevices" -> replyAsync(result) { bondedDevices() }
+            "requestAutoPermission" -> {
+                val permission = call.argument<String>("permission")
+                val activity = activity()
+                val allowed = setOf(
+                    android.Manifest.permission.READ_CALENDAR,
+                    android.Manifest.permission.BLUETOOTH_CONNECT,
+                )
+                if (permission == null || permission !in allowed) {
+                    result.error("invalid_input", "Unsupported permission", null)
+                } else if (activity == null) {
+                    result.error("no_activity", "The app window is not available", null)
+                } else {
+                    if (context.checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        activity.requestPermissions(arrayOf(permission), MainActivity.PERMISSION_REQUEST_CODE)
+                    }
+                    result.success(JSONObject().put("ok", true).toString())
+                }
+            }
+            "getReplyStats" -> replyAsync(result) { replyStats(call.argument<Number>("days")?.toInt() ?: 7) }
             "saveMode" -> replyAsync(result) {
                 val id = saveMode(
                     id = call.argument<Number>("id")?.toLong(),
                     name = call.argument<String>("name")!!,
                 )
+                ModeSwitcher.notifyAllSurfaces(context)
                 modesPayload().put("id", id)
             }
             "deleteMode" -> replyAsync(result) {
                 deleteMode(call.argument<Number>("id")!!.toLong())
+                ModeSwitcher.notifyAllSurfaces(context)
                 modesPayload()
             }
             "setActiveMode" -> replyAsync(result) {
                 val modeId = call.argument<Number>("modeId")?.toLong() ?: 0L
-                Db.get(context).setSetting(Settings.ACTIVE_MODE_ID, modeId.coerceAtLeast(0L).toString())
-                WatchdogService.ensureRunning(context)
+                ModeSwitcher.setActiveMode(context, modeId)
                 status()
+            }
+            "requestPinModeWidget" -> replyAsync(result) {
+                val ok = requestPinModeWidget()
+                JSONObject().put("supported", ok).put("ok", ok)
             }
 
             // ---- favorites & contacts ---------------------------------------------
@@ -200,8 +230,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 JSONObject().put("id", id).put("favorites", favoritesJson())
             }
             "deleteFavorite" -> replyAsync(result) {
+                val favId = call.argument<Number>("id")!!.toLong()
                 Db.get(context).writableDatabase.delete(
-                    "favorites", "id = ?", arrayOf(call.argument<Number>("id")!!.toLong().toString())
+                    "favorites", "id = ?", arrayOf(favId.toString())
                 )
                 JSONObject().put("favorites", favoritesJson())
             }
@@ -223,10 +254,11 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 JSONObject().put("favorites", favoritesJson())
             }
             "deleteFavoriteMessage" -> replyAsync(result) {
+                val msgId = call.argument<Number>("id")!!.toLong()
                 Db.get(context).writableDatabase.delete(
                     "favorite_messages",
                     "id = ?",
-                    arrayOf(call.argument<Number>("id")!!.toLong().toString()),
+                    arrayOf(msgId.toString()),
                 )
                 JSONObject().put("favorites", favoritesJson())
             }
@@ -353,6 +385,30 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                         )
                     }
                     result.success(JSONObject().put("requested", missing.isNotEmpty()).toString())
+                }
+            }
+            "requestSinglePermission" -> {
+                val permission = call.argument<String>("permission")
+                val activity = activity()
+                if (permission.isNullOrBlank() || permission !in DeviceSetup.RUNTIME_PERMISSIONS) {
+                    result.error("invalid_input", "Unsupported permission", null)
+                } else if (activity == null) {
+                    result.error("no_activity", "The app window is not available", null)
+                } else if (DeviceSetup.isGranted(context, permission)) {
+                    result.success(JSONObject().put("granted", true).put("requested", false).toString())
+                } else {
+                    val shouldShow = activity.shouldShowRequestPermissionRationale(permission)
+                    activity.requestPermissions(
+                        arrayOf(permission),
+                        MainActivity.PERMISSION_REQUEST_CODE,
+                    )
+                    result.success(
+                        JSONObject()
+                            .put("granted", false)
+                            .put("requested", true)
+                            .put("shouldShowRationale", shouldShow)
+                            .toString()
+                    )
                 }
             }
             "openSystemPage" -> reply(result) {
@@ -558,6 +614,64 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             .put("recent", logEntries(limit = 5, offset = 0, beforeOccurredAt = null, beforeId = null, dayStart = null, statusFilter = null, channelFilter = null, search = null, pendingCallbacksOnly = false))
     }
 
+    private fun autoModeStatus(): JSONObject = JSONObject()
+        .put("calendarGranted", AutoModes.calendarGranted(context))
+        .put("bluetoothGranted", AutoModes.bluetoothGranted(context))
+        .put("calendarBusy", AutoModes.calendarBusy(context))
+        .put("drivingConnected", Settings.bool(context, Settings.DRIVING_CONNECTED, false))
+        .put("appliedModeId", Settings.long(context, Settings.AUTO_MODE_APPLIED, 0L))
+
+    /** Paired Bluetooth devices, for picking the car. Empty without permission. */
+    @Suppress("MissingPermission")
+    private fun bondedDevices(): JSONObject {
+        val arr = JSONArray()
+        if (AutoModes.bluetoothGranted(context)) {
+            try {
+                context.getSystemService(android.bluetooth.BluetoothManager::class.java)
+                    ?.adapter?.bondedDevices?.sortedBy { it.name ?: it.address }?.forEach {
+                        arr.put(JSONObject().put("name", it.name ?: it.address).put("address", it.address))
+                    }
+            } catch (_: SecurityException) {
+            }
+        }
+        return JSONObject().put("devices", arr)
+    }
+
+    /** Replies sent and missed calls per day, plus the most frequent callers. */
+    private fun replyStats(daysIn: Int): JSONObject {
+        val days = daysIn.coerceIn(1, 90)
+        val dayMs = 24 * 60 * 60 * 1000L
+        val todayStart = Stats.startOfToday()
+        val from = todayStart - (days - 1) * dayMs
+        val db = Db.get(context).readableDatabase
+        val missed = IntArray(days)
+        val sent = IntArray(days)
+        fun bucket(ts: Long) = ((Stats.startOfDay(ts) - from) / dayMs).toInt().coerceIn(0, days - 1)
+        db.rawQuery("SELECT occurred_at FROM missed_calls WHERE occurred_at >= ?", arrayOf(from.toString()))
+            .use { c -> while (c.moveToNext()) missed[bucket(c.getLong(0))]++ }
+        db.rawQuery(
+            "SELECT scheduled_at FROM outbox WHERE scheduled_at >= ? AND status IN (?,?,?,?)",
+            arrayOf(from.toString(), Db.STATUS_SENT, Db.STATUS_DELIVERED, Db.STATUS_PARTIALLY_SENT, Db.STATUS_PARTIALLY_DELIVERED),
+        ).use { c -> while (c.moveToNext()) sent[bucket(c.getLong(0))]++ }
+        val perDay = JSONArray()
+        for (i in 0 until days) {
+            perDay.put(JSONObject().put("day", from + i * dayMs).put("missed", missed[i]).put("sent", sent[i]))
+        }
+        val top = JSONArray()
+        db.rawQuery(
+            "SELECT COALESCE(e164, number), MAX(contact_name), COUNT(*) AS n FROM missed_calls " +
+                "WHERE occurred_at >= ? AND COALESCE(e164, number) IS NOT NULL " +
+                "GROUP BY COALESCE(e164, number) ORDER BY n DESC LIMIT 5",
+            arrayOf(from.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                top.put(JSONObject().put("number", c.getString(0)).putOrNull("name", c.getString(1)).put("count", c.getInt(2)))
+            }
+        }
+        return JSONObject().put("days", perDay).put("topCallers", top)
+            .put("totalMissed", missed.sum()).put("totalSent", sent.sum())
+    }
+
     private fun applySetting(key: String, value: String) {
         val db = Db.get(context)
         db.setSetting(key, value)
@@ -595,10 +709,15 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             Settings.DAILY_SUMMARY_ENABLED, Settings.DAILY_SUMMARY_MINUTE ->
                 AlarmScheduler.scheduleDailySummary(context)
 
+            Settings.CALENDAR_MODE_ENABLED, Settings.CALENDAR_MODE_ID,
+            Settings.DRIVING_MODE_ENABLED, Settings.DRIVING_MODE_ID, Settings.DRIVING_BT_ADDRESS ->
+                AutoModes.sync(context)
+
             Settings.HISTORY_RETENTION_DAYS -> {
                 val days = value.toIntOrNull() ?: 0
                 if (days > 0) db.pruneExpiredHistory(days)
             }
+
         }
     }
 
@@ -749,11 +868,17 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         return out
     }
 
-    private fun saveTemplate(id: Long?, body: String, modeId: Long?): Long {
+    private fun saveTemplate(
+        id: Long?,
+        body: String,
+        modeId: Long?,
+    ): Long {
         val trimmed = body.trim()
         if (trimmed.isEmpty()) throw IllegalArgumentException("Template message cannot be empty")
         val cleanModeId = modeId?.takeIf { it > 0L }
+
         val db = Db.get(context).writableDatabase
+        val resultId: Long
         db.beginTransaction()
         try {
             if (cleanModeId != null) {
@@ -763,7 +888,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     arrayOf(cleanModeId, id ?: -1L),
                 )
             }
-            val resultId = if (id == null || id <= 0L) {
+            resultId = if (id == null || id <= 0L) {
                 db.insert("message_templates", null, ContentValues().apply {
                     put("body", trimmed)
                     if (cleanModeId != null) put("mode_id", cleanModeId) else putNull("mode_id")
@@ -782,10 +907,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 id
             }
             db.setTransactionSuccessful()
-            return resultId
         } finally {
             db.endTransaction()
         }
+        return resultId
     }
 
     private fun activeModeSummary(activeModeId: Long): Pair<String, String?>? {
@@ -810,7 +935,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         val arr = JSONArray()
         Db.get(context).readableDatabase.rawQuery(
             """
-            SELECT m.id, m.name, m.created_at, t.id AS template_id, t.body AS template_body
+            SELECT m.id, m.name, m.created_at,
+                   t.id AS template_id, t.body AS template_body
             FROM modes m
             LEFT JOIN message_templates t ON t.mode_id = m.id
             ORDER BY m.name COLLATE NOCASE ASC, m.id ASC
@@ -829,6 +955,13 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
         }
         return JSONObject().put("activeModeId", activeId).put("modes", arr)
+    }
+
+    private fun requestPinModeWidget(): Boolean {
+        val mgr = android.appwidget.AppWidgetManager.getInstance(context)
+        if (!mgr.isRequestPinAppWidgetSupported) return false
+        val provider = android.content.ComponentName(context, ReplyXModeWidgetProvider::class.java)
+        return mgr.requestPinAppWidget(provider, null, null)
     }
 
     private fun saveMode(id: Long?, name: String): Long {
@@ -868,7 +1001,8 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         val messagesByFav = mutableMapOf<Long, JSONArray>()
         db.rawQuery(
             """
-            SELECT fm.id, fm.favorite_id, fm.body, fm.mode_id, m.name AS mode_name, fm.is_selected, fm.created_at
+            SELECT fm.id, fm.favorite_id, fm.body, fm.mode_id,
+                   m.name AS mode_name, fm.is_selected, fm.created_at
             FROM favorite_messages fm
             LEFT JOIN modes m ON m.id = fm.mode_id
             ORDER BY fm.is_selected DESC, fm.id DESC
@@ -966,7 +1100,9 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
         val trimmed = body.trim()
         if (trimmed.isEmpty()) throw IllegalArgumentException("Message cannot be empty")
         val cleanModeId = modeId?.takeIf { it > 0L }
+
         val db = Db.get(context).writableDatabase
+        val resultId: Long
         db.beginTransaction()
         try {
             val hasAnyGeneral = db.rawQuery(
@@ -989,7 +1125,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 }
             }
 
-            val resultId = if (id == null || id <= 0L) {
+            resultId = if (id == null || id <= 0L) {
                 db.insert("favorite_messages", null, ContentValues().apply {
                     put("favorite_id", favoriteId)
                     put("body", trimmed)
@@ -1011,10 +1147,10 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 id
             }
             db.setTransactionSuccessful()
-            return resultId
         } finally {
             db.endTransaction()
         }
+        return resultId
     }
 
     private fun selectFavoriteMessage(favoriteId: Long, messageId: Long) {
@@ -1329,14 +1465,18 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             Settings.COUNTER_RESET_MODE, Settings.AUTO_CUT_ON_SCHEDULE,
             Settings.QUIET_ENABLED, Settings.QUIET_START, Settings.QUIET_END,
             Settings.DAILY_SUMMARY_ENABLED, Settings.DAILY_SUMMARY_MINUTE, Settings.THEME,
-            Settings.WHATSAPP_MODE, Settings.BRIDGE_URL, Settings.DEFAULT_COUNTRY_CODE,
+            // BRIDGE_URL is deliberately not importable: a crafted backup could redirect the
+            // bearer token to an attacker's host.
+            Settings.WHATSAPP_MODE, Settings.DEFAULT_COUNTRY_CODE,
             Settings.DEDUPE_MINUTES, Settings.LIST_MODE, Settings.SIM_SUBSCRIPTION_ID,
             Settings.REPLY_ON_REJECTED, Settings.REPLY_EXPIRY_MINUTES, Settings.RULE_PRIORITY_MODE,
             Settings.AVAILABILITY_REASON, Settings.FALLBACK_NAME, Settings.CALLBACK_ETA_MINUTES,
             Settings.MAX_REPLIES_PER_NUMBER_DAY, Settings.MAX_SMS_PER_DAY,
             Settings.AUTO_RETRY_SMS, Settings.NOTIFICATION_PRIVACY, Settings.HISTORY_RETENTION_DAYS,
             Settings.ACTIVE_MODE_ID, Settings.WHATSAPP_ENABLED, Settings.WHATSAPP_FALLBACK_TO_SMS,
-            Settings.BRIDGE_CONSENT_ACCEPTED,
+            Settings.BRIDGE_CONSENT_ACCEPTED, Settings.CALENDAR_MODE_ENABLED, Settings.CALENDAR_MODE_ID,
+            Settings.DRIVING_MODE_ENABLED, Settings.DRIVING_MODE_ID,
+            Settings.DRIVING_BT_ADDRESS, Settings.DRIVING_BT_NAME,
         )
 
         val db = Db.get(context).writableDatabase

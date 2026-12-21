@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { FastifyInstance, FastifyReply } from 'fastify'
@@ -5,6 +6,7 @@ import { config } from '../config'
 import { hashToken, now, queries, type SessionRow } from '../db'
 import { sessions } from '../wa'
 import { streamSession } from '../sse'
+import { rateLimit } from '../ratelimit'
 
 const pagePath = path.join(config.webDir, 'link.html')
 
@@ -43,12 +45,17 @@ function notFound(reply: FastifyReply): FastifyReply {
 }
 
 export async function linkRoutes(app: FastifyInstance): Promise<void> {
+  // Link tokens are bearer secrets in a URL: throttle guessing per IP.
+  app.addHook('onRequest', rateLimit('link', 60, 60_000))
+
   app.get<{ Params: { token: string } }>('/link/:token', async (req, reply) => {
     const session = resolveToken(req.params.token)
     if (!session) return notFound(reply)
 
+    const nonce = crypto.randomBytes(16).toString('base64')
     const html = fs
       .readFileSync(pagePath, 'utf8')
+      .replaceAll('__NONCE__', nonce)
       .replaceAll('__TOKEN__', encodeURIComponent(req.params.token))
       .replaceAll('__PHONE__', escapeHtml(formatPhone(session.phone)))
 
@@ -57,7 +64,7 @@ export async function linkRoutes(app: FastifyInstance): Promise<void> {
       .header('Cache-Control', 'no-store')
       .header(
         'Content-Security-Policy',
-        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+        `default-src 'none'; img-src 'self' data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       )
       .header('Referrer-Policy', 'no-referrer')
       .send(html)
@@ -84,9 +91,8 @@ export async function linkRoutes(app: FastifyInstance): Promise<void> {
     try {
       const code = await sessions.requestPairingCode(session.id)
       return reply.send({ code, pending: code === null })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      return reply.code(503).send({ error: 'pairing_code_failed', message })
+    } catch {
+      return reply.code(503).send({ error: 'pairing_code_failed', message: 'Could not get a pairing code' })
     }
   })
 }

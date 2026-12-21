@@ -1038,6 +1038,42 @@ class TutorialSandbox extends ChangeNotifier implements ReplyXBackend {
   );
 
   @override
+  Future<bool> requestPinModeWidget() async => false;
+
+  @override
+  Future<Map<String, dynamic>> autoModeStatus() async => const {
+    'calendarGranted': false,
+    'bluetoothGranted': false,
+    'calendarBusy': false,
+    'drivingConnected': false,
+    'appliedModeId': 0,
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> bondedDevices() async => const [];
+
+  @override
+  Future<void> requestAutoPermission(String permission) async {
+    _prohibitedOpAudit.add('blocked:requestAutoPermission');
+  }
+
+  @override
+  Future<Map<String, dynamic>> replyStats({int days = 7}) async => const {
+    'days': <Map<String, dynamic>>[],
+    'topCallers': <Map<String, dynamic>>[],
+    'totalMissed': 0,
+    'totalSent': 0,
+  };
+
+  @override
+  Future<Map<String, dynamic>> requestSinglePermission(
+    String permission,
+  ) async {
+    _prohibitedOpAudit.add('blocked:requestSinglePermission');
+    return const {'granted': true, 'requested': false};
+  }
+
+  @override
   Future<void> requestPermissions({String? permission}) async {
     _prohibitedOpAudit.add('blocked:requestPermissions');
     _statusNotice = 'Practice mode: real permission prompts are disabled.';

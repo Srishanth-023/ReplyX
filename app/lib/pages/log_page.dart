@@ -204,22 +204,6 @@ class _LogPageState extends State<LogPage> {
                   ),
                 ),
               ),
-            if (_entries != null && _entries!.isNotEmpty)
-              SliverToBoxAdapter(
-                child: InsetSection(
-                  children: [
-                    InsetTile(
-                      title: 'Clear log history',
-                      titleColor: colors.danger,
-                      leading: GlyphBadge(
-                        icon: CupertinoIcons.trash,
-                        color: colors.danger,
-                      ),
-                      onTap: _confirmClear,
-                    ),
-                  ],
-                ),
-              ),
             SliverToBoxAdapter(
               child: SizedBox(
                 height: MediaQuery.paddingOf(context).bottom + 36,

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTPS only, and only the system CA store: user-installed CAs (the usual way to MITM an
+  app's traffic with a proxy) are not trusted. Debug builds keep user CAs for tooling.
+  To pin the bridge, add a <domain-config> with <pin-set expiration=...> and a backup pin.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user"/>
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

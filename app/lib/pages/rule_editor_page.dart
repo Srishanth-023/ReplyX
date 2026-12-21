@@ -19,6 +19,8 @@ class RuleEditorPage extends StatefulWidget {
 
 class _RuleEditorPageState extends State<RuleEditorPage> {
   late Rule _rule;
+  // Existing rules open expanded so nothing set is hidden.
+  late bool _showMore = widget.rule != null;
   late final TextEditingController _nameController;
   late final TextEditingController _numbersController;
   final List<TextEditingController> _messageControllers = [];
@@ -89,10 +91,25 @@ class _RuleEditorPageState extends State<RuleEditorPage> {
               _nameSection(colors),
               _conditionSection(colors),
               _timeSection(colors),
-              _callerSection(colors),
-              _delayAndQuietSection(colors),
               _channelSection(colors),
               _messagesSection(colors),
+              InsetSection(
+                children: [
+                  InsetTile(
+                    title: _showMore ? 'Hide more options' : 'More options',
+                    subtitle: 'Caller, delay, quiet hours',
+                    leading: const GlyphBadge(
+                      icon: CupertinoIcons.slider_horizontal_3,
+                    ),
+                    showChevron: true,
+                    onTap: () => setState(() => _showMore = !_showMore),
+                  ),
+                ],
+              ),
+              if (_showMore) ...[
+                _callerSection(colors),
+                _delayAndQuietSection(colors),
+              ],
               if (!_isNew) _deleteSection(colors),
               const SizedBox(height: 40),
             ],
