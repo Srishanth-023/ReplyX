@@ -5,53 +5,114 @@
     android:layout_height="match_parent"
     android:background="#FF0A0C12"
     android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:padding="14dp">
+    android:orientation="vertical"
+    android:padding="12dp">
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/widget_title"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="ReplyX"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="ReplyX"
+                android:textColor="#FFF0F1F4"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Active · 0 missed · 0 sent"
+                android:textColor="#FFA0A5B1"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/widget_toggle"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:background="#FFF0F1F4"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="Turn off"
+            android:textAllCaps="false"
+            android:textColor="#FF02030A"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/widget_mode_prev"
+            android:layout_width="34dp"
+            android:layout_height="32dp"
+            android:background="#FF1A1E2A"
+            android:padding="0dp"
+            android:text="‹"
             android:textColor="#FFF0F1F4"
-            android:textSize="14sp"
+            android:textSize="17sp"
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/widget_status"
-            android:layout_width="wrap_content"
+            android:id="@+id/widget_mode_name"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Active"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="Mode: Normal"
+            android:textColor="#FFF0F1F4"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/widget_mode_reset"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_marginEnd="6dp"
+            android:background="#FF1A1E2A"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:text="Normal"
+            android:textAllCaps="false"
             android:textColor="#FFA0A5B1"
-            android:textSize="12sp" />
+            android:textSize="11sp"
+            android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/widget_summary"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="0 missed · 0 sent today"
-            android:textColor="#FF7A808D"
-            android:textSize="11sp" />
+        <Button
+            android:id="@+id/widget_mode_next"
+            android:layout_width="34dp"
+            android:layout_height="32dp"
+            android:background="#FF1A1E2A"
+            android:padding="0dp"
+            android:text="›"
+            android:textColor="#FFF0F1F4"
+            android:textSize="17sp"
+            android:textStyle="bold" />
     </LinearLayout>
-
-    <Button
-        android:id="@+id/widget_toggle"
-        android:layout_width="wrap_content"
-        android:layout_height="34dp"
-        android:background="#FFF0F1F4"
-        android:paddingLeft="12dp"
-        android:paddingRight="12dp"
-        android:text="Pause 1h"
-        android:textAllCaps="false"
-        android:textColor="#FF02030A"
-        android:textSize="12sp"
-        android:textStyle="bold" />
 </LinearLayout>

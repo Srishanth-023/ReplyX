@@ -21,24 +21,38 @@ class ReplyXModeWidgetProvider : AppWidgetProvider() {
                 AppLog.w("ReplyXModeWidget", "ignored mode action without our secret")
                 return
             }
-            try {
-                when (action) {
-                    ACTION_MODE_NEXT -> ModeSwitcher.cycle(context, step = 1)
-                    ACTION_MODE_PREV -> ModeSwitcher.cycle(context, step = -1)
-                    else -> ModeSwitcher.setActiveMode(context, 0L)
+            val appContext = context.applicationContext
+            val pending = goAsync()
+            AppExecutors.io.execute {
+                try {
+                    val result = when (action) {
+                        ACTION_MODE_NEXT -> AutomationState.cycleMode(appContext, step = 1)
+                        ACTION_MODE_PREV -> AutomationState.cycleMode(appContext, step = -1)
+                        else -> AutomationState.selectMode(appContext, 0L)
+                    }
+                    if (!result.ok && result.reason == "permissions_missing") {
+                        val fixIntent = Intent(appContext, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            putExtra(MainActivity.EXTRA_ROUTE, "/permissions")
+                            data = android.net.Uri.parse("replyx://nav/permissions")
+                        }
+                        appContext.startActivity(fixIntent)
+                    }
+                } catch (e: Exception) {
+                    AppLog.e("ReplyXModeWidget", "mode action failed", e)
+                } finally {
+                    pending.finish()
                 }
-            } catch (e: Exception) {
-                AppLog.e("ReplyXModeWidget", "mode action failed", e)
             }
-            refreshAll(context)
             return
         }
         super.onReceive(context, intent)
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val snap = AutomationState.evaluate(context)
         for (id in appWidgetIds) {
-            updateOne(context, appWidgetManager, id)
+            updateOne(context, appWidgetManager, id, snap)
         }
     }
 
@@ -55,23 +69,31 @@ class ReplyXModeWidgetProvider : AppWidgetProvider() {
             try {
                 val mgr = AppWidgetManager.getInstance(context)
                 val ids = mgr.getAppWidgetIds(ComponentName(context, ReplyXModeWidgetProvider::class.java))
+                if (ids.isEmpty()) return
+                val snap = AutomationState.evaluate(context)
                 for (id in ids) {
-                    updateOne(context, mgr, id)
+                    updateOne(context, mgr, id, snap)
                 }
             } catch (_: Throwable) {
                 // Safe no-op in unit tests or devices without widget host.
             }
         }
 
-        private fun updateOne(context: Context, mgr: AppWidgetManager, widgetId: Int) {
-            val active = ModeSwitcher.activeMode(context)
-            val totalModes = ModeSwitcher.listModes(context).size
+        private fun updateOne(
+            context: Context,
+            mgr: AppWidgetManager,
+            widgetId: Int,
+            snap: AutomationState.Snapshot,
+        ) {
+            val active = snap.activeMode
+            val totalModes = snap.modes.size
 
             val modeLabel = active?.name ?: "Normal"
             val subtitle = when {
+                !snap.corePermissionsGranted || !snap.smsReady -> "Permissions needed"
                 totalModes == 0 -> "Create a mode in ReplyX"
-                active != null -> "Active mode"
-                else -> "Default reply & schedules"
+                active != null -> "${snap.statusLabel} · Active mode"
+                else -> "${snap.statusLabel} · $totalModes modes"
             }
 
             val views = RemoteViews(context.packageName, R.layout.replyx_mode_widget)
