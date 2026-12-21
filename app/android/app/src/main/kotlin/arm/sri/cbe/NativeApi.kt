@@ -70,6 +70,7 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                 ModeSwitcher.requestModeTileRefresh(context)
                 ReplyXWidgetProvider.refreshAll(context)
                 ReplyXModeWidgetProvider.refreshAll(context)
+                AutomationState.notifyAllSurfaces(context)
                 status()
             }
 
@@ -195,7 +196,16 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
             }
             "setActiveMode" -> replyAsync(result) {
                 val modeId = call.argument<Number>("modeId")?.toLong() ?: 0L
-                ModeSwitcher.setActiveMode(context, modeId)
+                val outcome = AutomationState.selectMode(context, modeId)
+                if (!outcome.ok) {
+                    val message = when (outcome.reason) {
+                        "permissions_missing" ->
+                            "Grant Phone, Call log, and SMS permissions before activating a mode."
+                        "mode_not_found" -> "That mode no longer exists."
+                        else -> "Could not activate mode."
+                    }
+                    throw IllegalStateException(message)
+                }
                 status()
             }
             "requestPinModeWidget" -> replyAsync(result) {

@@ -13,12 +13,18 @@ object ModeSwitcher {
     data class ModeChoice(
         val id: Long,
         val name: String,
+        val templateBody: String? = null,
     )
 
     fun listModes(context: Context): List<ModeChoice> {
         val out = mutableListOf<ModeChoice>()
         Db.get(context).readableDatabase.rawQuery(
-            "SELECT id, name FROM modes ORDER BY name COLLATE NOCASE ASC, id ASC",
+            """
+            SELECT m.id, m.name, t.body
+            FROM modes m
+            LEFT JOIN message_templates t ON t.mode_id = m.id
+            ORDER BY m.name COLLATE NOCASE ASC, m.id ASC
+            """.trimIndent(),
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -26,6 +32,7 @@ object ModeSwitcher {
                     ModeChoice(
                         id = c.getLong(0),
                         name = c.getString(1),
+                        templateBody = if (c.isNull(2)) null else c.getString(2),
                     )
                 )
             }
@@ -37,42 +44,30 @@ object ModeSwitcher {
         val activeId = Settings.long(context, Settings.ACTIVE_MODE_ID, 0L)
         if (activeId <= 0L) return null
         return Db.get(context).readableDatabase.rawQuery(
-            "SELECT id, name FROM modes WHERE id = ? LIMIT 1",
+            """
+            SELECT m.id, m.name, t.body
+            FROM modes m
+            LEFT JOIN message_templates t ON t.mode_id = m.id
+            WHERE m.id = ?
+            LIMIT 1
+            """.trimIndent(),
             arrayOf(activeId.toString()),
         ).use { c ->
             if (!c.moveToFirst()) null
-            else ModeChoice(c.getLong(0), c.getString(1))
+            else ModeChoice(c.getLong(0), c.getString(1), if (c.isNull(2)) null else c.getString(2))
         }
     }
 
     fun setActiveMode(context: Context, modeId: Long) {
-        Db.get(context).setSetting(Settings.ACTIVE_MODE_ID, modeId.coerceAtLeast(0L).toString())
-        notifyAllSurfaces(context)
+        AutomationState.selectMode(context, modeId)
     }
 
     /** Cycles through: Normal (0) -> Mode 1 -> Mode 2 -> ... -> Normal (0). */
-    fun cycle(context: Context, step: Int = 1): ModeChoice? {
-        val options = listOf<ModeChoice?>(null) + listModes(context)
-        if (options.size <= 1) {
-            setActiveMode(context, 0L)
-            return null
-        }
-        val currentId = Settings.long(context, Settings.ACTIVE_MODE_ID, 0L)
-        val currentIndex = options.indexOfFirst { (it?.id ?: 0L) == currentId }.let {
-            if (it < 0) 0 else it
-        }
-        val nextIndex = ((currentIndex + step) % options.size + options.size) % options.size
-        val next = options[nextIndex]
-        setActiveMode(context, next?.id ?: 0L)
-        return next
-    }
+    fun cycle(context: Context, step: Int = 1): ModeChoice? =
+        AutomationState.cycleMode(context, step).activeMode
 
     fun notifyAllSurfaces(context: Context) {
-        WatchdogService.ensureRunning(context)
-        WatchdogService.requestTileRefresh(context)
-        requestModeTileRefresh(context)
-        ReplyXWidgetProvider.refreshAll(context)
-        ReplyXModeWidgetProvider.refreshAll(context)
+        AutomationState.notifyAllSurfaces(context)
     }
 
     fun requestModeTileRefresh(context: Context) {

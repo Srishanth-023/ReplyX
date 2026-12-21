@@ -24,6 +24,7 @@ class TimeChangeReceiver : BroadcastReceiver() {
             try {
                 AppLog.i(TAG, "clock/timezone changed ($action); rescheduling alarms")
                 AlarmScheduler.rescheduleAll(appContext)
+                AutomationState.notifyAllSurfaces(appContext)
             } finally {
                 pending.finish()
             }

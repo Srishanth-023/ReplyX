@@ -52,6 +52,15 @@ object DeviceSetup {
             "Shows the daily summary and warns you when a reply could not be sent.",
     )
 
+    val CORE_REQUIRED_PERMISSIONS = listOf(
+        android.Manifest.permission.READ_PHONE_STATE,
+        android.Manifest.permission.READ_CALL_LOG,
+        android.Manifest.permission.SEND_SMS,
+    )
+
+    fun hasCorePermissions(context: Context): Boolean =
+        CORE_REQUIRED_PERMISSIONS.all { isGranted(context, it) }
+
     fun isGranted(context: Context, permission: String): Boolean {
         if (permission == android.Manifest.permission.POST_NOTIFICATIONS &&
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU

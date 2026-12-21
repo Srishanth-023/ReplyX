@@ -2,16 +2,19 @@ package arm.sri.cbe
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterActivity(), AutomationState.Listener {
 
     private var channel: MethodChannel? = null
     private var api: NativeApi? = null
     private var tutorialChannel: TutorialChannel? = null
     private var pendingRoute: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +61,13 @@ class MainActivity : FlutterActivity() {
         val tutorial = TutorialChannel(applicationContext)
         tutorial.register(flutterEngine.dartExecutor.binaryMessenger)
         tutorialChannel = tutorial
+        AutomationState.addListener(this)
+    }
+
+    override fun onStateChanged() {
+        mainHandler.post {
+            channel?.invokeMethod("stateChanged", null)
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -67,10 +77,13 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != PERMISSION_REQUEST_CODE) return
+        AutomationState.notifyAllSurfaces(applicationContext)
         channel?.invokeMethod("permissionsChanged", null)
     }
 
     override fun onDestroy() {
+        AutomationState.removeListener(this)
+        mainHandler.removeCallbacksAndMessages(null)
         tutorialChannel?.unregister()
         tutorialChannel = null
         channel?.setMethodCallHandler(null)
@@ -94,7 +107,9 @@ class MainActivity : FlutterActivity() {
             if (trimmed == "/log" ||
                 trimmed == "/log?callbacks=1" ||
                 trimmed == "/modes" ||
-                trimmed == "/guide"
+                trimmed == "/guide" ||
+                trimmed == "/permissions" ||
+                trimmed == "/whatsapp"
             ) return trimmed
             if (Regex("^/log\\?day=\\d{1,16}$").matches(trimmed)) return trimmed
             if (Regex("^/log/outbox/\\d{1,12}$").matches(trimmed)) return trimmed
