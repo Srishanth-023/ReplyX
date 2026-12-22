@@ -1,0 +1,117 @@
+{
+  "bomFormat": "ReplyX-SBOM",
+  "specVersion": "1.0",
+  "timestamp": "2026-12-22T11:25:00Z",
+  "application": {
+    "name": "ReplyX",
+    "packageId": "arm.sri.cbe",
+    "minSdk": 26
+  },
+  "components": [
+    {
+      "ecosystem": "flutter",
+      "name": "flutter",
+      "version": "3.44.5",
+      "license": "BSD-3-Clause",
+      "scope": "runtime"
+    },
+    {
+      "ecosystem": "pub",
+      "name": "cupertino_icons",
+      "version": "^1.0.8",
+      "license": "MIT",
+      "scope": "runtime"
+    },
+    {
+      "ecosystem": "pub",
+      "name": "flutter_lints",
+      "version": "^6.0.0",
+      "license": "BSD-3-Clause",
+      "scope": "dev"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "com.googlecode.libphonenumber:libphonenumber",
+      "version": "9.0.45",
+      "license": "Apache-2.0",
+      "scope": "runtime"
+    },
+    {
+      "ecosystem": "local-aar",
+      "name": "wanative.aar",
+      "version": "bundled",
+      "license": "Embedded Go whatsmeow module",
+      "scope": "runtime"
+    },
+    {
+      "ecosystem": "font",
+      "name": "Inter",
+      "version": "18pt static subset (400/500/600/700)",
+      "license": "OFL-1.1",
+      "scope": "runtime"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "junit:junit",
+      "version": "4.13.2",
+      "license": "EPL-1.0",
+      "scope": "test"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "org.robolectric:robolectric",
+      "version": "4.18.1",
+      "license": "MIT",
+      "scope": "test"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "fastify",
+      "version": "^4.28.1",
+      "license": "MIT",
+      "scope": "server"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "baileys",
+      "version": "6.7.24",
+      "license": "MIT",
+      "scope": "server"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "better-sqlite3",
+      "version": "^11.10.0",
+      "license": "MIT",
+      "scope": "server"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@fastify/static",
+      "version": "^7.0.4",
+      "license": "MIT",
+      "scope": "server"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@hapi/boom",
+      "version": "^10.0.1",
+      "license": "BSD-3-Clause",
+      "scope": "server"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "pino",
+      "version": "^9.6.0",
+      "license": "MIT",
+      "scope": "server"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "qrcode",
+      "version": "^1.5.4",
+      "license": "MIT",
+      "scope": "server"
+    }
+  ]
+}
