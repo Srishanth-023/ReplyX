@@ -66,10 +66,6 @@ class NativeApi(private val context: Context, private val activity: () -> Activi
                     WatchdogService.requestTileRefresh(context)
                     ReplyXWidgetProvider.refreshAll(context)
                 }
-                WatchdogService.requestTileRefresh(context)
-                ModeSwitcher.requestModeTileRefresh(context)
-                ReplyXWidgetProvider.refreshAll(context)
-                ReplyXModeWidgetProvider.refreshAll(context)
                 AutomationState.notifyAllSurfaces(context)
                 status()
             }

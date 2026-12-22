@@ -21,7 +21,7 @@ Android exposes the system list of active `AccessibilityService` components to a
 
 ## Disabling Accessibility Safely
 
-1. Open **ReplyX › Settings › Communication**, scroll to **Accessibility service**, and tap **Turn off Accessibility** (`disableSelf()`), **OR** add the **ReplyX Access.** Quick Settings tile to toggle Accessibility off in one tap before making a payment.
+1. Open **ReplyX › Settings › Communication**, scroll to **Accessibility service**, and tap **Turn off Accessibility** (`disableSelf()`), **OR** tap the **ReplyX** Quick Settings tile and press **Turn off** under On-screen Accessibility before making a payment.
 2. Pausing automation inside ReplyX *only* stops sending replies—it does **not** disable the Android Accessibility permission. To restore Google Pay compatibility, Accessibility itself must show **Off**.
 3. ReplyX never re-enables Android Accessibility automatically. If you ever choose On-Screen mode again, enable it manually in **Settings › Accessibility**.
 

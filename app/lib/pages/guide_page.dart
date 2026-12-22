@@ -95,8 +95,10 @@ class _GuidePageState extends State<GuidePage> {
                     showChevron: true,
                     onTap: () => Navigator.of(context).push(
                       CupertinoPageRoute<void>(
-                        builder: (_) =>
-                            SetupPage(reviewMode: true, onFinished: () async {}),
+                        builder: (_) => SetupPage(
+                          reviewMode: true,
+                          onFinished: () async {},
+                        ),
                       ),
                     ),
                   ),
@@ -119,7 +121,7 @@ class _GuidePageState extends State<GuidePage> {
                 icon: CupertinoIcons.square_grid_2x2_fill,
                 steps: const [
                   'Long-press your home screen, tap Widgets, then pick ReplyX or ReplyX Mode.',
-                  'Swipe down from the top, tap the pencil, and drag in the ReplyX tiles.',
+                  'Swipe down from the top, tap the pencil, and drag in the ReplyX Quick Access tile.',
                 ],
               ),
               _guideSection(

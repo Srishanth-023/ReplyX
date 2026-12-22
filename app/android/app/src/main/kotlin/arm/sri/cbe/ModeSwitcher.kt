@@ -1,8 +1,6 @@
 package arm.sri.cbe
 
-import android.content.ComponentName
 import android.content.Context
-import android.service.quicksettings.TileService
 
 /**
  * Shared helper for switching or cycling the active Reply Mode from the app UI,
@@ -71,13 +69,6 @@ object ModeSwitcher {
     }
 
     fun requestModeTileRefresh(context: Context) {
-        try {
-            TileService.requestListeningState(
-                context,
-                ComponentName(context, ReplyXModeTileService::class.java),
-            )
-        } catch (_: Exception) {
-            // Safe no-op when Quick Settings tile is unsupported or unpinned.
-        }
+        ReplyXTileService.requestRefresh(context)
     }
 }

@@ -1,13 +1,11 @@
 package arm.sri.cbe
 
 import android.app.Service
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.service.quicksettings.TileService
 import android.telecom.TelecomManager
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -111,10 +109,7 @@ class WatchdogService : Service() {
                 val newLine = statusLine()
                 lastStatusLine = newLine
                 Notifications.updateWatchdog(this, newLine)
-                requestTileRefresh(this)
-                ModeSwitcher.requestModeTileRefresh(this)
-                ReplyXWidgetProvider.refreshAll(this)
-                ReplyXModeWidgetProvider.refreshAll(this)
+                AutomationState.notifyAllSurfaces(this)
                 stopIfIdle(startId)
             }
 
@@ -316,14 +311,7 @@ class WatchdogService : Service() {
         }
 
         fun requestTileRefresh(context: Context) {
-            try {
-                TileService.requestListeningState(
-                    context,
-                    ComponentName(context, ReplyXTileService::class.java),
-                )
-            } catch (_: Exception) {
-                // Ignore if Quick Settings tile is not supported or not added.
-            }
+            ReplyXTileService.requestRefresh(context)
         }
 
         private fun startOrFallback(
@@ -365,8 +353,7 @@ class WatchdogService : Service() {
                 // Service may not be running.
             }
             Notifications.clearWatchdogCache()
-            requestTileRefresh(context)
-            ModeSwitcher.requestModeTileRefresh(context)
+            ReplyXTileService.requestRefresh(context)
             ReplyXWidgetProvider.refreshAll(context)
             ReplyXModeWidgetProvider.refreshAll(context)
         }

@@ -37,12 +37,12 @@ class WhatsAppAutomationService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         Log.i(TAG, "accessibility service connected")
-        AccessibilityTileService.requestRefresh(this)
+        ReplyXTileService.requestRefresh(this)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         releaseResources()
-        AccessibilityTileService.requestRefresh(this)
+        ReplyXTileService.requestRefresh(this)
         return super.onUnbind(intent)
     }
 
@@ -189,7 +189,7 @@ class WhatsAppAutomationService : AccessibilityService() {
                 return try {
                     service.disableSelf()
                     instance = null
-                    AccessibilityTileService.requestRefresh(context)
+                    ReplyXTileService.requestRefresh(context)
                     Log.i(TAG, "accessibility service disabled cleanly via disableSelf()")
                     true
                 } catch (e: Exception) {
@@ -197,7 +197,7 @@ class WhatsAppAutomationService : AccessibilityService() {
                     false
                 }
             }
-            AccessibilityTileService.requestRefresh(context)
+            ReplyXTileService.requestRefresh(context)
             return !isEnabled(context)
         }
 

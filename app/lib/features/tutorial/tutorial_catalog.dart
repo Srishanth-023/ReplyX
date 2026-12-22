@@ -428,7 +428,7 @@ class TutorialCatalog {
           id: 'qc_pause',
           title: 'In-app pause & tiles overview',
           description:
-              'In addition to Pause temporarily, ReplyX provides Android Quick Settings tiles ("ReplyX" auto-reply toggle & "ReplyX Access." turn-off tile), notification Pause/Resume/Reply actions, and a Home screen widget.',
+              'In addition to Pause temporarily and Quick access, ReplyX provides a single "ReplyX" Quick Settings tile (auto-reply toggle, 1h pause, all modes, and Accessibility turn-off), notification actions, and adaptive Home screen widgets.',
           route: TutorialRouteTarget.home,
           targetId: TutorialTargetId.homePauseControl,
         ),

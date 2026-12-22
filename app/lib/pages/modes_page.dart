@@ -750,7 +750,7 @@ class _ModesPageState extends State<ModesPage> {
                   InsetSection(
                     header: 'Quick switching',
                     footer:
-                        'You can also add the "ReplyX Mode" tile to Android Quick Settings by pulling down the notification shade and tapping Edit.',
+                        'You can also add the single "ReplyX" Quick Access tile to Android Quick Settings by pulling down the notification shade and tapping Edit.',
                     children: [
                       InsetTile(
                         title: 'Add Mode widget to home screen',

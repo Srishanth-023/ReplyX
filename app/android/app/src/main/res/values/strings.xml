@@ -2,6 +2,5 @@
 <resources>
     <string name="app_name">ReplyX</string>
     <string name="shortcut_log">View Log</string>
-    <string name="qs_accessibility_tile">ReplyX Access.</string>
     <string name="whatsapp_automation_description">Optional on-screen delivery only: taps Send in WhatsApp for configured auto-replies when On-screen mode is active. Not needed for SMS or Server Bridge. Some payment and banking apps (including Google Pay) may block transactions while any Accessibility Service is enabled.</string>
 </resources>

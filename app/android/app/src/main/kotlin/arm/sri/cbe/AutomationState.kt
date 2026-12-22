@@ -261,9 +261,7 @@ object AutomationState {
 
     fun notifyAllSurfaces(context: Context) {
         WatchdogService.ensureRunning(context)
-        WatchdogService.requestTileRefresh(context)
-        ModeSwitcher.requestModeTileRefresh(context)
-        AccessibilityTileService.requestRefresh(context)
+        ReplyXTileService.requestRefresh(context)
         ReplyXWidgetProvider.refreshAll(context)
         ReplyXModeWidgetProvider.refreshAll(context)
         listeners.forEach { listener ->

@@ -13,9 +13,7 @@ All home-screen widgets and Quick Settings tiles are **event-driven** (`android:
 | **ReplyX Status Widget** | `AppWidgetProvider` | [`ReplyXWidgetProvider.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/ReplyXWidgetProvider.kt) | Shows active/paused status, active mode, today's missed/sent counts, and 1-tap `Pause 1h` / `Resume` toggle |
 | **ReplyX Mode Widget** | `AppWidgetProvider` | [`ReplyXModeWidgetProvider.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/ReplyXModeWidgetProvider.kt) | Displays current reply mode and cycles (`‹` / `›`), resets (`Off`), or opens `/modes` |
 | **Widget Action Auth** | Security helper | [`WidgetAuth.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/WidgetAuth.kt) | Signs and verifies widget broadcast `PendingIntent`s using a per-install secret |
-| **ReplyX Tile** | `TileService` | [`ReplyXTileService.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/ReplyXTileService.kt) | Quick Settings tile to pause/resume auto-reply (unlocks device if locked) |
-| **ReplyX Mode Tile** | `TileService` | [`ReplyXModeTileService.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/ReplyXModeTileService.kt) | Quick Settings tile to cycle `Normal -> Mode 1 -> Mode 2 -> ... -> Normal` |
-| **ReplyX Access. Tile** | `TileService` | [`AccessibilityTileService.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/AccessibilityTileService.kt) | Quick Settings tile to disable `WhatsAppAutomationService` in 1 tap (or open Accessibility settings) |
+| **ReplyX Tile** | `TileService` | [`ReplyXTileService.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/ReplyXTileService.kt) | Unified Quick Settings tile opening the Quick Access popup (Auto-reply On/Off, 1h Pause, all Modes, and Accessibility turn-off) |
 | **Mode Sync Hub** | Kotlin singleton | [`ModeSwitcher.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/ModeSwitcher.kt) | Lists/cycles modes and fans out refreshes to all tiles and widgets |
 | **View Log Shortcut** | Static App Shortcut | [`shortcuts.xml`](../app/android/app/src/main/res/xml/shortcuts.xml) | Long-press app icon shortcut opening `MainActivity` at `/log` |
 | **Notification Action** | `Notification.Action` | [`Notifications.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/Notifications.kt) | Ongoing dispatch notification action (`Pause 1h` / `Resume`) handled by `WatchdogService` |
@@ -42,7 +40,7 @@ All home-screen widgets and Quick Settings tiles are **event-driven** (`android:
   1. Verifies `WidgetAuth.isTrusted(context, intent)`; ignores untrusted broadcasts.
   2. If paused: sets `Settings.MASTER_ENABLED = "1"`, `Settings.PAUSE_UNTIL = "0"`, and runs `AlarmScheduler.rescheduleAll(context)`.
   3. If active: sets `Settings.PAUSE_UNTIL` to `now + 60 * 60 * 1000L` (1 hour) and runs `AlarmScheduler.cancelPendingDispatches(context)`.
-  4. Refreshes `WatchdogService.requestTileRefresh(context)`, `ModeSwitcher.requestModeTileRefresh(context)`, `ReplyXModeWidgetProvider.refreshAll(context)`, and `ReplyXWidgetProvider.refreshAll(context)`.
+  4. Refreshes `ReplyXTileService.requestRefresh(context)`, `ReplyXModeWidgetProvider.refreshAll(context)`, and `ReplyXWidgetProvider.refreshAll(context)`.
 
 ### 2.2 `ReplyXModeWidgetProvider` (Mode Switcher Widget)
 
@@ -73,15 +71,13 @@ Because `AppWidgetProvider` receivers must declare `android:exported="true"` so 
 
 ---
 
-## 3. Quick Settings Tiles (`TileService`)
+## 3. Unified Quick Settings Tile (`ReplyXTileService`)
 
-All three Quick Settings tiles require `android.permission.BIND_QUICK_SETTINGS_TILE` and declare `android.service.quicksettings.action.QS_TILE` in [`AndroidManifest.xml`](../app/android/app/src/main/AndroidManifest.xml).
+ReplyX exposes a single exported Quick Settings tile (`android.permission.BIND_QUICK_SETTINGS_TILE` + `android.service.quicksettings.action.QS_TILE`) in [`AndroidManifest.xml`](../app/android/app/src/main/AndroidManifest.xml):
 
 | Tile Class | Label | Subtitle (API 29+) | Click Behavior | Lockscreen Handling |
 |---|---|---|---|---|
-| [`ReplyXTileService`](../app/android/app/src/main/kotlin/arm/sri/cbe/ReplyXTileService.kt) | `ReplyX` (`@string/app_name`) | `Paused` / `<mode.name>` / `Active` | Toggles `MASTER_ENABLED` (`"1"`/`"0"`), clears `PAUSE_UNTIL`, calls `AlarmScheduler.rescheduleAll` or `AlarmScheduler.cancelPendingWork` + `WatchdogService.stop`, and refreshes mode tile & widgets | `if (isLocked) unlockAndRun { toggle() }` (credential-encrypted DB protection) |
-| [`ReplyXModeTileService`](../app/android/app/src/main/kotlin/arm/sri/cbe/ReplyXModeTileService.kt) | `<active.name>` or `ReplyX Mode` | `Active` / `Normal (tap)` / `No modes yet` | Calls `ModeSwitcher.cycle(this, step = 1)` and re-syncs tile state | `if (isLocked) unlockAndRun { cycle() }` |
-| [`AccessibilityTileService`](../app/android/app/src/main/kotlin/arm/sri/cbe/AccessibilityTileService.kt) | `ReplyX Access.` (`@string/qs_accessibility_tile`) | `On (tap to turn off)` / `Off (Pay safe)` | If enabled, calls `WhatsAppAutomationService.disableAccessibility(this)` (`disableSelf()`); falls back to Accessibility Settings if needed. If off, opens Accessibility Settings | Opens Android Accessibility settings via `startActivityAndCollapse(...)` when user interaction is required |
+| [`ReplyXTileService`](../app/android/app/src/main/kotlin/arm/sri/cbe/ReplyXTileService.kt) | `ReplyX` (`@string/app_name`) | `Active` / `Active · <mode.name>` / `Paused until …` / `Permissions needed` | Opens a compact monochrome `TileService.showDialog(...)` Quick Access sheet with Auto-reply `Turn on`/`Turn off`, `Pause 1h`/`Resume`, **all** modes from `ModeSwitcher`, and a 1-tap `Turn off` button for `WhatsAppAutomationService` (`disableSelf()`) | `if (isLocked) unlockAndRun { showQuickAccessDialog() }` (credential-encrypted DB protection) |
 
 ---
 
@@ -105,7 +101,7 @@ All three Quick Settings tiles require `android.permission.BIND_QUICK_SETTINGS_T
 ### 4.3 Ongoing Notification Quick Action ([`Notifications.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/Notifications.kt) & [`WatchdogService.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/WatchdogService.kt))
 
 - When `WatchdogService` displays the active-dispatch ongoing notification (`ID_WATCHDOG`), `Notifications.watchdog` attaches an action button (`"Resume"` if paused, `"Pause 1h"` if active) targeting `WatchdogService.ACTION_TOGGLE_PAUSE` (`"arm.sri.cbe.TOGGLE_PAUSE"`).
-- Handling `ACTION_TOGGLE_PAUSE` updates `MASTER_ENABLED`/`PAUSE_UNTIL`, cancels pending dispatches when pausing, refreshes notification text, and calls `requestTileRefresh`, `ModeSwitcher.requestModeTileRefresh`, `ReplyXWidgetProvider.refreshAll`, and `ReplyXModeWidgetProvider.refreshAll` before stopping cleanly (`stopIfIdle`).
+- Handling `ACTION_TOGGLE_PAUSE` updates `MASTER_ENABLED`/`PAUSE_UNTIL`, cancels pending dispatches when pausing, refreshes notification text, and calls `AutomationState.notifyAllSurfaces(this)` before stopping cleanly (`stopIfIdle`).
 
 ---
 
@@ -117,16 +113,15 @@ All three Quick Settings tiles require `android.permission.BIND_QUICK_SETTINGS_T
 - `cycle(context, step)`: Walks `[null (Normal)] + listModes(context)` with wrap-around for forward (`+1`) and backward (`-1`) stepping.
 - `setActiveMode(context, modeId)`: Persists `Settings.ACTIVE_MODE_ID` and calls `notifyAllSurfaces(context)`, which runs:
   1. `WatchdogService.ensureRunning(context)` *(no-op while idle unless `MASTER_ENABLED` is off, preserving event-driven battery residency)*
-  2. `WatchdogService.requestTileRefresh(context)` (`ReplyXTileService`)
-  3. `ModeSwitcher.requestModeTileRefresh(context)` (`ReplyXModeTileService`)
-  4. `ReplyXWidgetProvider.refreshAll(context)`
-  5. `ReplyXModeWidgetProvider.refreshAll(context)`
+  2. `ReplyXTileService.requestRefresh(context)`
+  3. `ReplyXWidgetProvider.refreshAll(context)`
+  4. `ReplyXModeWidgetProvider.refreshAll(context)`
 
 Other callers triggering widget/tile sync:
 - [`BootReceiver.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/BootReceiver.kt): On boot/unlock/package-replace (via `goAsync()` + `AppExecutors.io`), runs `AutoModes.sync` and refreshes both widgets.
 - [`AutoModes.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/AutoModes.kt): Calls `ModeSwitcher.setActiveMode` when calendar events or car Bluetooth state changes.
 - [`NativeApi.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/NativeApi.kt): Refreshes tiles and widgets on `setPause`, `applySetting` (`MASTER_ENABLED`, `PAUSE_UNTIL`, auto-mode keys), `saveMode`, `deleteMode`, `setActiveMode`, `completeSetup`, and `importConfig`.
-- [`WhatsAppAutomationService.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/WhatsAppAutomationService.kt): Calls `AccessibilityTileService.requestRefresh` on service connect, destroy, interrupt, and `disableAccessibility`.
+- [`WhatsAppAutomationService.kt`](../app/android/app/src/main/kotlin/arm/sri/cbe/WhatsAppAutomationService.kt): Calls `ReplyXTileService.requestRefresh` on service connect, unbind, and `disableAccessibility`.
 
 ---
 
