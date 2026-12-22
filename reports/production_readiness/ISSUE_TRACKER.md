@@ -1,0 +1,12 @@
+# ReplyX — Production Readiness Issue Tracker
+
+| ID | Severity | Component | Root Cause | Proposed Resolution | Status | Verification Method | Commit |
+|---|---|---|---|---|---|---|---|
+| `PR-01` | P1 High | `AutoModeReceiver.kt` | Runs `AutoModes.sync` (Calendar query + SQLite + AlarmManager) synchronously on BroadcastReceiver main thread without `goAsync()` or `isUserUnlocked` check | Guard `UserManager.isUserUnlocked` and offload to `goAsync()` + `AppExecutors.io` | Open | Robolectric unit test + Kotlin review | Pending |
+| `PR-02` | P2 Medium | `DailySummaryReceiver.kt` | Runs `AlarmScheduler.scheduleDailySummary`, `Stats.today`, and `Notifications.dailySummary` on main thread without `goAsync()` or `isUserUnlocked` | Guard `UserManager.isUserUnlocked` and offload to `goAsync()` + `AppExecutors.io` | Open | Robolectric unit test | Pending |
+| `PR-03` | P2 Medium | `MissedCallAlarmReceiver.kt` | Reads `Settings.isEffectivelyPaused` and writes `Db.logHealth` synchronously on receiver main thread before starting `WatchdogService` | Guard `UserManager.isUserUnlocked` and offload alarm pre-checks + dispatch handoff to `goAsync()` + `AppExecutors.io` | Open | `CallAndDispatchSuiteTest` + new receiver test | Pending |
+| `PR-04` | P2 Medium | `ReplyXWidgetProvider.kt`, `ReplyXModeWidgetProvider.kt` | Widget `onUpdate`/`refreshAll` could touch credential-encrypted SQLite if invoked while device is locked before first unlock | Guard with `UserManager.isUserUnlocked` before `AutomationState.evaluate` | Open | Kotlin unit test | Pending |
+| `PR-05` | P3 Low | `LocalWhatsAppClient.kt` | Uses `android.util.Log.w` directly instead of `AppLog.w` | Route through `AppLog.w` for uniform release logging | Open | Static inspection + Kotlin tests | Pending |
+| `PR-06` | P3 Low | `app/lib/`, `app/test/` | `9` Dart files drifted from `dart format` (`--set-exit-if-changed` fails) | Run `dart format` across `lib` and `test` and enforce in CI/release checks | Open | `dart format --output=none --set-exit-if-changed lib test` | Pending |
+| `PR-07` | P3 Low | `reports/production_readiness/` | Engineering audit reports and `SBOM.json` not yet generated | Generate complete evidence-backed reports and `SBOM.json` | In Progress | File inspection & cross-check | Pending |
+| `PR-EXT-01` | Blocker (External) | Physical Android Hardware | No physical Android device/SIM attached (`adb devices` empty) | Document manual carrier SMS, Doze/OEM, and physical profiling checklist | Blocked (External) | Manual device QA | N/A |
