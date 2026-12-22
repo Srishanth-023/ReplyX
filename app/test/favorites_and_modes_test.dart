@@ -131,9 +131,9 @@ void main() {
     expect(find.text('Driving now, call you soon'), findsNothing);
     // Templates now lives in Settings; open it directly.
     unawaited(
-      Navigator.of(tester.element(find.byType(HomePage))).push(
-        CupertinoPageRoute<void>(builder: (_) => const TemplatesPage()),
-      ),
+      Navigator.of(
+        tester.element(find.byType(HomePage)),
+      ).push(CupertinoPageRoute<void>(builder: (_) => const TemplatesPage())),
     );
     await tester.pumpAndSettle();
     await tester.pumpAndSettle();

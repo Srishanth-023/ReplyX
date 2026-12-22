@@ -814,9 +814,9 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: 'How to use modes, widgets & tiles',
             leading: const GlyphBadge(icon: CupertinoIcons.book_fill),
             showChevron: true,
-            onTap: () => Navigator.of(context).push(
-              CupertinoPageRoute<void>(builder: (_) => const GuidePage()),
-            ),
+            onTap: () => Navigator.of(
+              context,
+            ).push(CupertinoPageRoute<void>(builder: (_) => const GuidePage())),
           ),
           InsetTile(
             title: 'ReplyX',

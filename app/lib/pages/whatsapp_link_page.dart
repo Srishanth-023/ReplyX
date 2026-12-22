@@ -406,8 +406,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
         ],
       ),
       InsetSection(
-        footer:
-            'You can connect again any time.',
+        footer: 'You can connect again any time.',
         children: [
           InsetTile(
             title: 'Unlink WhatsApp',
@@ -437,7 +436,8 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       header: 'Optional on-screen automation',
       footer:
-          'Pausing replies inside ReplyX does not hide an enabled Accessibility Service from banking apps. Turn off Accessibility below whenever using Google Pay or UPI.',      children: [
+          'Pausing replies inside ReplyX does not hide an enabled Accessibility Service from banking apps. Turn off Accessibility below whenever using Google Pay or UPI.',
+      children: [
         InsetTile(
           title: 'WhatsApp installed',
           leading: GlyphBadge(
@@ -450,7 +450,8 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
           title: 'Accessibility service',
           subtitle: status.accessibilityEnabled
               ? 'Active — may cause Google Pay / banking apps to block transactions'
-              : 'Off — payment and banking apps are unaffected',          leading: GlyphBadge(
+              : 'Off — payment and banking apps are unaffected',
+          leading: GlyphBadge(
             icon: CupertinoIcons.hand_draw_fill,
             color: status.accessibilityEnabled
                 ? colors.warning

@@ -776,11 +776,7 @@ class _FavoriteMessageSheetState extends State<_FavoriteMessageSheet> {
             ],
           ),
           const SizedBox(height: 14),
-          PrimaryButton(
-            label: 'Save',
-            busy: _saving,
-            onPressed: _save,
-          ),
+          PrimaryButton(label: 'Save', busy: _saving, onPressed: _save),
           if (!_isNew) ...[
             const SizedBox(height: 6),
             CupertinoButton(

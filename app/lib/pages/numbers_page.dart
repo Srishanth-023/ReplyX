@@ -96,7 +96,8 @@ class _NumbersPageState extends State<NumbersPage> {
                         0,
                       ),
                       footer: switch (status.listMode) {
-                        'blocklist' => 'Everyone gets a reply except these numbers.',
+                        'blocklist' =>
+                          'Everyone gets a reply except these numbers.',
                         'allowlist' => 'Only these numbers get a reply.',
                         _ => 'Everyone gets a reply.',
                       },

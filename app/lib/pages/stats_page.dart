@@ -43,7 +43,8 @@ class _StatsPageState extends State<StatsPage> {
     final sent = (data?['totalSent'] as num?)?.toInt() ?? 0;
     final peak = days.fold<int>(
       1,
-      (m, d) => (d['missed'] as num).toInt() > m ? (d['missed'] as num).toInt() : m,
+      (m, d) =>
+          (d['missed'] as num).toInt() > m ? (d['missed'] as num).toInt() : m,
     );
 
     return CupertinoPageScaffold(
@@ -61,10 +62,7 @@ class _StatsPageState extends State<StatsPage> {
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                     child: CupertinoSlidingSegmentedControl<int>(
                       groupValue: _days,
-                      children: const {
-                        7: Text('7 days'),
-                        30: Text('30 days'),
-                      },
+                      children: const {7: Text('7 days'), 30: Text('30 days')},
                       onValueChanged: (v) {
                         if (v == null) return;
                         setState(() => _days = v);
@@ -92,25 +90,30 @@ class _StatsPageState extends State<StatsPage> {
                               for (final d in days)
                                 Expanded(
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 1),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 1,
+                                    ),
                                     child: Column(
                                       mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
                                         Container(
-                                          height: 4 +
+                                          height:
+                                              4 +
                                               72 * (d['missed'] as num) / peak,
                                           decoration: BoxDecoration(
                                             color: colors.tint,
-                                            borderRadius: BorderRadius.circular(3),
+                                            borderRadius: BorderRadius.circular(
+                                              3,
+                                            ),
                                           ),
                                         ),
                                         if (_days == 7) ...[
                                           const SizedBox(height: 4),
                                           Text(
-                                            _weekdays[DateTime
-                                                    .fromMillisecondsSinceEpoch(
-                                                        (d['day'] as num).toInt())
-                                                .weekday - 1],
+                                            _weekdays[DateTime.fromMillisecondsSinceEpoch(
+                                                  (d['day'] as num).toInt(),
+                                                ).weekday -
+                                                1],
                                             style: AppText.caption.copyWith(
                                               color: colors.secondaryLabel,
                                             ),

@@ -295,37 +295,39 @@ class _TemplateEditorSheetState extends State<_TemplateEditorSheet> {
             ),
           ),
           if (_more) ...[
-          Text(
-            'USE FOR MODE',
-            style: AppText.sectionHeader.copyWith(color: colors.secondaryLabel),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              _modeChip(colors, label: 'None', modeId: null),
-              for (final m in _modes)
-                _modeChip(colors, label: m.name, modeId: m.id),
-              CupertinoButton(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                minimumSize: const Size(0, 32),
-                color: colors.fill,
-                borderRadius: BorderRadius.circular(AppRadius.chip),
-                onPressed: _createModeInline,
-                child: Text(
-                  '+ New mode',
-                  style: AppText.caption.copyWith(
-                    color: colors.tint,
-                    fontWeight: FontWeight.w600,
+            Text(
+              'USE FOR MODE',
+              style: AppText.sectionHeader.copyWith(
+                color: colors.secondaryLabel,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _modeChip(colors, label: 'None', modeId: null),
+                for (final m in _modes)
+                  _modeChip(colors, label: m.name, modeId: m.id),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  color: colors.fill,
+                  borderRadius: BorderRadius.circular(AppRadius.chip),
+                  onPressed: _createModeInline,
+                  child: Text(
+                    '+ New mode',
+                    style: AppText.caption.copyWith(
+                      color: colors.tint,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           ],
           const SizedBox(height: 8),
           PrimaryButton(

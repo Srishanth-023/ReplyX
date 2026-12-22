@@ -40,7 +40,10 @@ class _AutoModesPageState extends State<AutoModesPage>
 
   Future<void> _load() async {
     try {
-      final results = await Future.wait([Native.modes(), Native.autoModeStatus()]);
+      final results = await Future.wait([
+        Native.modes(),
+        Native.autoModeStatus(),
+      ]);
       if (!mounted) return;
       setState(() {
         _modes = results[0] as ModesPayload;
@@ -89,7 +92,10 @@ class _AutoModesPageState extends State<AutoModesPage>
     final devices = await Native.bondedDevices();
     if (!mounted) return;
     if (devices.isEmpty) {
-      await showError(context, 'No paired Bluetooth devices. Pair your car first.');
+      await showError(
+        context,
+        'No paired Bluetooth devices. Pair your car first.',
+      );
       return;
     }
     final picked = await showOptionPicker<String>(
@@ -97,7 +103,8 @@ class _AutoModesPageState extends State<AutoModesPage>
       title: 'Car Bluetooth',
       options: [for (final d in devices) d['address'] as String],
       labels: [for (final d in devices) d['name'] as String],
-      current: (app.status?.settings['driving_bt_address']) ??
+      current:
+          (app.status?.settings['driving_bt_address']) ??
           devices.first['address'] as String,
     );
     if (picked == null) return;
@@ -140,15 +147,23 @@ class _AutoModesPageState extends State<AutoModesPage>
                     children: [
                       InsetTile(
                         title: 'Switch mode during events',
-                        leading: const GlyphBadge(icon: CupertinoIcons.calendar),
+                        leading: const GlyphBadge(
+                          icon: CupertinoIcons.calendar,
+                        ),
                         trailing: BrandSwitch(
                           value: calOn && calGranted,
                           onChanged: (v) async {
                             if (v && !calGranted) {
-                              await Native.requestAutoPermission(_calendarPermission);
+                              await Native.requestAutoPermission(
+                                _calendarPermission,
+                              );
                               return;
                             }
-                            await _set(app, 'calendar_mode_enabled', v ? '1' : '0');
+                            await _set(
+                              app,
+                              'calendar_mode_enabled',
+                              v ? '1' : '0',
+                            );
                           },
                         ),
                       ),
@@ -157,8 +172,12 @@ class _AutoModesPageState extends State<AutoModesPage>
                           title: 'Mode',
                           value: _modeName(id('calendar_mode_id')),
                           showChevron: true,
-                          onTap: () => _pickMode(app, 'calendar_mode_id',
-                              'Mode during events', id('calendar_mode_id')),
+                          onTap: () => _pickMode(
+                            app,
+                            'calendar_mode_id',
+                            'Mode during events',
+                            id('calendar_mode_id'),
+                          ),
                         ),
                     ],
                   ),
@@ -169,7 +188,9 @@ class _AutoModesPageState extends State<AutoModesPage>
                     children: [
                       InsetTile(
                         title: 'Switch mode in the car',
-                        leading: const GlyphBadge(icon: CupertinoIcons.car_detailed),
+                        leading: const GlyphBadge(
+                          icon: CupertinoIcons.car_detailed,
+                        ),
                         trailing: BrandSwitch(
                           value: carOn,
                           onChanged: (v) =>
@@ -187,8 +208,12 @@ class _AutoModesPageState extends State<AutoModesPage>
                           title: 'Mode',
                           value: _modeName(id('driving_mode_id')),
                           showChevron: true,
-                          onTap: () => _pickMode(app, 'driving_mode_id',
-                              'Mode in the car', id('driving_mode_id')),
+                          onTap: () => _pickMode(
+                            app,
+                            'driving_mode_id',
+                            'Mode in the car',
+                            id('driving_mode_id'),
+                          ),
                         ),
                       ],
                     ],

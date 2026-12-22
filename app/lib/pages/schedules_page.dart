@@ -376,11 +376,7 @@ class _TimeScheduleSheetState extends State<TimeScheduleSheet> {
             maxLines: 4,
           ),
           const SizedBox(height: 14),
-          PrimaryButton(
-            label: 'Save',
-            busy: _saving,
-            onPressed: _save,
-          ),
+          PrimaryButton(label: 'Save', busy: _saving, onPressed: _save),
           if (!_isNew) ...[
             const SizedBox(height: AppSpace.sm),
             CupertinoButton(
