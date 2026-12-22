@@ -4,43 +4,50 @@ import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.UserManager
 import android.provider.Settings as AndroidSettings
 
 /**
  * Offloads scheduled missed-call dispatches and bounded SMS retries to [WatchdogService],
- * short-circuiting paused, disabled, or airplane-mode dispatches before starting a foreground service.
+ * short-circuiting paused, disabled, or airplane-mode dispatches off the main thread.
  */
 class MissedCallAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            ACTION_RETRY_OUTBOX -> {
-                val outboxId = intent.getLongExtra(EXTRA_OUTBOX_ID, -1L)
-                if (outboxId < 0) return
-                val airplaneOn = AndroidSettings.Global.getInt(
-                    context.contentResolver,
-                    AndroidSettings.Global.AIRPLANE_MODE_ON,
-                    0,
-                ) != 0
-                if (airplaneOn ||
-                    !Settings.bool(context, Settings.AUTO_RETRY_SMS, true) ||
-                    Settings.isEffectivelyPaused(context)
-                ) {
-                    AppLog.i(TAG, "skipping retry alarm for outbox $outboxId (paused/airplane)")
-                    return
-                }
-                AppLog.i(TAG, "retry alarm fired for outbox $outboxId")
-                WatchdogService.autoRetry(context, outboxId)
-            }
+        val um = context.getSystemService(UserManager::class.java)
+        if (um != null && !um.isUserUnlocked) return
 
-            else -> {
-                val callId = intent.getLongExtra(EXTRA_CALL_ID, -1L)
-                if (callId < 0) return
-                if (Settings.isEffectivelyPaused(context)) {
-                    val pending = goAsync()
-                    AppExecutors.io.execute {
-                        try {
-                            Db.get(context).writableDatabase.update(
+        val action = intent.action
+        val outboxId = intent.getLongExtra(EXTRA_OUTBOX_ID, -1L)
+        val callId = intent.getLongExtra(EXTRA_CALL_ID, -1L)
+        val appContext = context.applicationContext
+
+        val pending = goAsync()
+        AppExecutors.io.execute {
+            try {
+                when (action) {
+                    ACTION_RETRY_OUTBOX -> {
+                        if (outboxId < 0) return@execute
+                        val airplaneOn = AndroidSettings.Global.getInt(
+                            appContext.contentResolver,
+                            AndroidSettings.Global.AIRPLANE_MODE_ON,
+                            0,
+                        ) != 0
+                        if (airplaneOn ||
+                            !Settings.bool(appContext, Settings.AUTO_RETRY_SMS, true) ||
+                            Settings.isEffectivelyPaused(appContext)
+                        ) {
+                            AppLog.i(TAG, "skipping retry alarm for outbox $outboxId (paused/airplane)")
+                            return@execute
+                        }
+                        AppLog.i(TAG, "retry alarm fired for outbox $outboxId")
+                        WatchdogService.autoRetry(appContext, outboxId)
+                    }
+
+                    else -> {
+                        if (callId < 0) return@execute
+                        if (Settings.isEffectivelyPaused(appContext)) {
+                            Db.get(appContext).writableDatabase.update(
                                 "missed_calls",
                                 ContentValues().apply {
                                     put("state", Db.STATE_CANCELLED)
@@ -50,15 +57,15 @@ class MissedCallAlarmReceiver : BroadcastReceiver() {
                                 "id = ? AND state = ?",
                                 arrayOf(callId.toString(), Db.STATE_SCHEDULED),
                             )
-                        } finally {
-                            pending.finish()
+                            return@execute
                         }
+                        AppLog.i(TAG, "alarm fired for missed call $callId")
+                        Db.get(appContext).logHealth("alarm_fired", callId.toString())
+                        WatchdogService.dispatch(appContext, callId)
                     }
-                    return
                 }
-                AppLog.i(TAG, "alarm fired for missed call $callId")
-                Db.get(context).logHealth("alarm_fired", callId.toString())
-                WatchdogService.dispatch(context, callId)
+            } finally {
+                pending.finish()
             }
         }
     }

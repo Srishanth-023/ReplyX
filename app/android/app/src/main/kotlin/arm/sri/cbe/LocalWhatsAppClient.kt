@@ -1,7 +1,6 @@
 package arm.sri.cbe
 
 import android.content.Context
-import android.util.Log
 import go.Seq
 import org.json.JSONObject
 import wanative.Wanative
@@ -54,7 +53,7 @@ object LocalWhatsAppClient {
                 // Native JNI library is absent when running Robolectric unit tests on desktop JVM.
                 emptyStatus()
             } else {
-                Log.w(TAG, "status check failed", t)
+                AppLog.w(TAG, "status check failed", t)
                 emptyStatus(lastError = t.message.orEmpty())
             }
         }

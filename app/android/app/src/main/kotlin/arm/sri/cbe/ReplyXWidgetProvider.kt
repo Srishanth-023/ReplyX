@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.UserManager
 import android.view.View
 import android.widget.RemoteViews
 
@@ -67,6 +68,8 @@ class ReplyXWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val um = context.getSystemService(UserManager::class.java)
+        if (um != null && !um.isUserUnlocked) return
         val snap = AutomationState.evaluate(context)
         for (id in appWidgetIds) {
             updateOne(context, appWidgetManager, id, snap)
@@ -80,6 +83,8 @@ class ReplyXWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val um = context.getSystemService(UserManager::class.java)
+        if (um != null && !um.isUserUnlocked) return
         updateOne(context, appWidgetManager, appWidgetId, AutomationState.evaluate(context), newOptions)
     }
 
@@ -111,6 +116,8 @@ class ReplyXWidgetProvider : AppWidgetProvider() {
 
         fun refreshAll(context: Context) {
             try {
+                val um = context.getSystemService(UserManager::class.java)
+                if (um != null && !um.isUserUnlocked) return
                 val mgr = AppWidgetManager.getInstance(context)
                 val ids = mgr.getAppWidgetIds(ComponentName(context, ReplyXWidgetProvider::class.java))
                 if (ids.isEmpty()) return

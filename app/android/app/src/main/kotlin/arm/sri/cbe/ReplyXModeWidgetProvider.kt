@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.UserManager
 import android.widget.RemoteViews
 
 /**
@@ -50,6 +51,8 @@ class ReplyXModeWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val um = context.getSystemService(UserManager::class.java)
+        if (um != null && !um.isUserUnlocked) return
         val snap = AutomationState.evaluate(context)
         for (id in appWidgetIds) {
             updateOne(context, appWidgetManager, id, snap)
@@ -67,6 +70,8 @@ class ReplyXModeWidgetProvider : AppWidgetProvider() {
 
         fun refreshAll(context: Context) {
             try {
+                val um = context.getSystemService(UserManager::class.java)
+                if (um != null && !um.isUserUnlocked) return
                 val mgr = AppWidgetManager.getInstance(context)
                 val ids = mgr.getAppWidgetIds(ComponentName(context, ReplyXModeWidgetProvider::class.java))
                 if (ids.isEmpty()) return
