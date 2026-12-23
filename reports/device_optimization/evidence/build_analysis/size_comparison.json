@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-23",
+  "version": "1.0.1+2",
+  "baselineSource": "releases/build-v1.0.1/",
+  "optimizedSource": "app/build/app/outputs/",
+  "artifacts": {
+    "aab": { "baselineBytes": 89352501, "optimizedBytes": 88842040, "deltaBytes": -510461, "deltaPct": -0.57 },
+    "universalApk": { "baselineBytes": 107024463, "optimizedBytes": 106501530, "deltaBytes": -522933, "deltaPct": -0.49 },
+    "arm64Apk": { "baselineBytes": 36908622, "optimizedBytes": 36385691, "deltaBytes": -522931, "deltaPct": -1.42 },
+    "armv7Apk": { "baselineBytes": 33901335, "optimizedBytes": 33378394, "deltaBytes": -522941, "deltaPct": -1.54 },
+    "x86_64Apk": { "baselineBytes": 39308450, "optimizedBytes": 38785503, "deltaBytes": -522947, "deltaPct": -1.33 },
+    "estimatedArm64PlayDownload": { "baselineBytes": 15136498, "optimizedBytes": 14616091, "deltaBytes": -520407, "deltaPct": -3.44 },
+    "interFontsUncompressed": { "baselineBytes": 1373860, "optimizedBytes": 292492, "deltaBytes": -1081368, "deltaPct": -78.71 },
+    "interFontsCompressed": { "baselineBytes": 671533, "optimizedBytes": 148818, "deltaBytes": -522715, "deltaPct": -77.84 },
+    "icon256Png": { "baselineBytes": 10658, "optimizedBytes": 10436, "deltaBytes": -222, "deltaPct": -2.08 }
+  },
+  "experiments": {
+    "aabDebugSymbolLevelNoneBytes": 43217706,
+    "aabDebugSymbolLevelNoneNote": "Reverted to SYMBOL_TABLE because flutter build appbundle post-check requires debug symbols metadata."
+  }
+}
