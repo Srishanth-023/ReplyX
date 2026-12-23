@@ -100,6 +100,11 @@ android {
             }
             isMinifyEnabled = true
             isShrinkResources = true
+            // Keep Dart split debug symbols and R8 mapping outside the AAB;
+            // use SYMBOL_TABLE so Flutter's bundleRelease check succeeds while trimming full DWARF.
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
