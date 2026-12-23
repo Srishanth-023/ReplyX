@@ -5,6 +5,7 @@ import 'package:ctm/native.dart';
 import 'package:ctm/pages/configuration_page.dart';
 import 'package:ctm/pages/detail_page.dart';
 import 'package:ctm/pages/home_page.dart';
+import 'package:ctm/pages/legal_page.dart';
 import 'package:ctm/pages/numbers_page.dart';
 import 'package:ctm/pages/rule_editor_page.dart';
 import 'package:ctm/pages/settings_page.dart';
@@ -1051,6 +1052,8 @@ void main() {
         -250,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('SMS only'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('SMS only'));
       await tester.pumpAndSettle();
       expect(find.text('Optional Accessibility access'), findsNothing);
@@ -1059,6 +1062,8 @@ void main() {
         250,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Get started'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Get started'));
       await tester.pumpAndSettle();
       expect(setupSelectedMode, 'sms');
@@ -1258,6 +1263,94 @@ void main() {
       await tester.pumpAndSettle();
 
       controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'PrivacyPolicyPage and OpenSourceLicensesPage render cleanly without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const CupertinoApp(home: PrivacyPolicyPage()));
+      await tester.pumpAndSettle();
+      expect(find.text('Privacy policy'), findsOneWidget);
+      expect(find.text('Summary'), findsOneWidget);
+      expect(find.text('Data stored on your device'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Permissions & why they are used'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Permissions & why they are used'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(
+        const CupertinoApp(home: OpenSourceLicensesPage()),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Open-source licenses'), findsOneWidget);
+      expect(
+        find.text('libphonenumber (com.googlecode.libphonenumber)'),
+        findsOneWidget,
+      );
+      expect(find.text('whatsmeow / wanative.aar'), findsOneWidget);
+      expect(find.text('Inter Typeface'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SetupPage displays data access disclosure and opens PrivacyPolicyPage',
+    (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(native, (call) async {
+        if (call.method == 'getSetupStatus') {
+          return jsonEncode({
+            'permissions': [
+              {
+                'permission': 'READ_PHONE_STATE',
+                'label': 'Phone state',
+                'why': 'Detect calls',
+                'granted': false,
+              },
+            ],
+            'vendorSteps': [],
+            'batteryUnrestricted': true,
+            'exactAlarms': true,
+            'isXiaomi': false,
+            'manufacturer': 'Google',
+            'model': 'Pixel',
+            'androidVersion': '15',
+            'whatsappInstalled': false,
+            'accessibilityEnabled': false,
+          });
+        }
+        return '{}';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+
+      await tester.pumpWidget(
+        CupertinoApp(home: SetupPage(onFinished: () async {})),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Data access & privacy'), findsOneWidget);
+      final link = find.text('Read privacy policy');
+      await tester.scrollUntilVisible(
+        link,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(link);
+      await tester.pumpAndSettle();
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Privacy policy'), findsOneWidget);
+      expect(find.text('Summary'), findsOneWidget);
     },
   );
 }
