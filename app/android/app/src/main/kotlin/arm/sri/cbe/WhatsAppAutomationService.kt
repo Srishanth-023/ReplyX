@@ -127,12 +127,15 @@ class WhatsAppAutomationService : AccessibilityService() {
     }
 
     private fun findByDescription(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        val desc = node.contentDescription?.toString()?.trim()?.lowercase()
-        if ((desc == "send" || desc == "send message") &&
-            node.isEnabled &&
-            clickableSelfOrParent(node) != null
-        ) {
-            return node
+        val rawDesc = node.contentDescription
+        if (rawDesc != null && node.isEnabled) {
+            val desc = rawDesc.toString().trim()
+            if ((desc.equals("send", ignoreCase = true) ||
+                    desc.equals("send message", ignoreCase = true)) &&
+                clickableSelfOrParent(node) != null
+            ) {
+                return node
+            }
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue

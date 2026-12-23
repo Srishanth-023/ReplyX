@@ -336,7 +336,13 @@ object RuleEngine {
             true
         } else {
             val cc = Settings.countryCode(context)
-            db.rawQuery("SELECT e164 FROM number_list", null).use { c ->
+            val tail = e164.filter { it.isDigit() }.takeLast(4)
+            val cursor = if (tail.length == 4) {
+                db.rawQuery("SELECT e164 FROM number_list WHERE e164 LIKE ?", arrayOf("%$tail"))
+            } else {
+                db.rawQuery("SELECT e164 FROM number_list", null)
+            }
+            cursor.use { c ->
                 var match = false
                 while (c.moveToNext()) {
                     val candidate = c.getString(0)

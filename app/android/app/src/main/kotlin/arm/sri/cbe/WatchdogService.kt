@@ -128,20 +128,29 @@ class WatchdogService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun updateWatchdogIfChanged() {
+        val line = statusLine()
+        if (line != lastStatusLine) {
+            lastStatusLine = line
+            Notifications.updateWatchdog(this, line)
+        }
+    }
+
     private fun enqueueWithWakeLock(tag: String, timeoutMs: Long, block: () -> Unit) {
         activeJobs.incrementAndGet()
-        Notifications.updateWatchdog(this, statusLine())
+        updateWatchdogIfChanged()
         serialWorker.execute {
             try {
                 runWithWakeLock(this, tag, timeoutMs, block)
             } finally {
                 if (activeJobs.decrementAndGet() <= 0) {
                     activeJobs.set(0)
+                    lastStatusLine = null
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     Notifications.clearWatchdogCache()
                     stopSelfResult(lastStartId.get())
                 } else {
-                    Notifications.updateWatchdog(this, statusLine())
+                    updateWatchdogIfChanged()
                 }
             }
         }
@@ -173,7 +182,7 @@ class WatchdogService : Service() {
             .coerceIn(0L, Settings.AUTO_CUT_DELAY_MS)
 
         activeJobs.incrementAndGet()
-        Notifications.updateWatchdog(this, statusLine())
+        updateWatchdogIfChanged()
 
         val pm = getSystemService(PowerManager::class.java)
         val lock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autoreply:autocut-$sessionId")?.apply {
@@ -194,11 +203,12 @@ class WatchdogService : Service() {
                 }
                 if (activeJobs.decrementAndGet() <= 0) {
                     activeJobs.set(0)
+                    lastStatusLine = null
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     Notifications.clearWatchdogCache()
                     stopSelfResult(lastStartId.get())
                 } else {
-                    Notifications.updateWatchdog(this, statusLine())
+                    updateWatchdogIfChanged()
                 }
             }
         }, delayMs, TimeUnit.MILLISECONDS)
@@ -262,8 +272,10 @@ class WatchdogService : Service() {
     }
 
     override fun onDestroy() {
-        autoCutScheduler?.shutdownNow()
-        autoCutScheduler = null
+        synchronized(this) {
+            autoCutScheduler?.shutdownNow()
+            autoCutScheduler = null
+        }
         super.onDestroy()
     }
 

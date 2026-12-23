@@ -22,7 +22,8 @@ class WhatsAppLinkPage extends StatefulWidget {
   State<WhatsAppLinkPage> createState() => _WhatsAppLinkPageState();
 }
 
-class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
+class _WhatsAppLinkPageState extends State<WhatsAppLinkPage>
+    with WidgetsBindingObserver {
   final TextEditingController _inviteController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _localPhoneController = TextEditingController();
@@ -41,11 +42,13 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
   String _localError = '';
 
   Timer? _poll;
+  bool? _pollLocal;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshStatus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -64,8 +67,29 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final local = _pollLocal;
+    if (local == null) return;
+    if (state == AppLifecycleState.resumed) {
+      if (_poll == null || !_poll!.isActive) {
+        _poll = Timer.periodic(
+          const Duration(seconds: 2),
+          (_) => local ? _refreshLocal() : _refreshBridge(),
+        );
+      }
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      _poll?.cancel();
+      _poll = null;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
+    _poll = null;
     _inviteController.dispose();
     _phoneController.dispose();
     _localPhoneController.dispose();
@@ -95,6 +119,8 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       });
       if (linked && connected) {
         _poll?.cancel();
+        _poll = null;
+        _pollLocal = null;
         if (mounted) await AppScope.of(context).refresh();
       }
     } catch (_) {
@@ -109,6 +135,8 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
       setState(() => _sessionState = json['status'] as String? ?? 'none');
       if (_sessionState == 'connected') {
         _poll?.cancel();
+        _poll = null;
+        _pollLocal = null;
         if (mounted) await AppScope.of(context).refresh();
       }
     } catch (_) {
@@ -118,6 +146,7 @@ class _WhatsAppLinkPageState extends State<WhatsAppLinkPage> {
 
   void _startPolling({required bool local}) {
     _poll?.cancel();
+    _pollLocal = local;
     _poll = Timer.periodic(
       const Duration(seconds: 2),
       (_) => local ? _refreshLocal() : _refreshBridge(),

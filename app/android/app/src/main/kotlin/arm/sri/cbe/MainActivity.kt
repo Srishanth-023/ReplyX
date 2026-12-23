@@ -22,10 +22,13 @@ class MainActivity : FlutterActivity(), AutomationState.Listener {
         // the recents thumbnail. Remove this line if you want screenshots back.
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val appContext = applicationContext
+        val isFreshLaunch = savedInstanceState == null
         AppExecutors.io.execute {
             CallState.syncFromTelephony(appContext)
             Notifications.ensureChannels(appContext)
-            AlarmScheduler.rescheduleAll(appContext)
+            if (isFreshLaunch) {
+                AlarmScheduler.rescheduleAll(appContext)
+            }
             AutoModes.sync(appContext)
         }
         pendingRoute = sanitizeRoute(intent?.getStringExtra(EXTRA_ROUTE))
@@ -91,10 +94,6 @@ class MainActivity : FlutterActivity(), AutomationState.Listener {
         api?.shutdown()
         api = null
         super.onDestroy()
-    }
-
-    override fun onPause() {
-        super.onPause()
     }
 
     companion object {
