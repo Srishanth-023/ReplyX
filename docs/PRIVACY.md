@@ -4,7 +4,7 @@
 ReplyX runs locally on your Android device without user accounts, advertising SDKs, or analytics SDKs.
 - **Stored locally in `autoreply.db`**: Automation rules, templates, block/allow list numbers, settings, missed-call logs, SMS outbox status, and bounded diagnostic health events (last 500 entries). Protected on-disk by Android's File-Based Encryption (`allowBackup="false"`).
 - **Encrypted Configuration Backups**: Configuration exports are passphrase-encrypted locally using AES-256-GCM + PBKDF2-HMAC-SHA256 before copying to clipboard and strip all bridge session/device credentials.
-- **Retention & deletion**: History is kept according to your **Keep call history** setting (`Forever` by default, or auto-pruned after 7, 30, 90, or 365 days). You can clear all call and SMS history at any time from **Log > Clear**.
+- **Retention & deletion**: History is kept according to your **Keep call history** setting (`90 days` by default, or configurable to 7, 30, 90, 365 days, or Forever). You can clear all call and SMS history at any time from **Log > Clear**.
 - **Lock-screen privacy**: Enable **Settings > Privacy & Backup > Hide details on lock screen** to mask caller identities and message previews on locked devices (`VISIBILITY_PRIVATE`).
 
 ## Permissions Used

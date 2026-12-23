@@ -7,6 +7,7 @@ import '../features/tutorial/tutorial_target_registry.dart';
 import '../native.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'legal_page.dart';
 
 /// First-run onboarding and enhanced re-openable permission/background checklist.
 ///
@@ -118,6 +119,7 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
                       _communicationChoice(colors),
                     ],
                     _permissionsSection(colors, status),
+                    _privacyDisclosureSection(colors),
                     _backgroundSection(colors, status),
                     if (!widget.reviewMode && _selectedMode == 'device')
                       _optionalAccessibilitySection(colors, status),
@@ -275,6 +277,37 @@ class _SetupPageState extends State<SetupPage> with WidgetsBindingObserver {
             ),
         ],
       );
+
+  Widget _privacyDisclosureSection(AppColors colors) => InsetSection(
+    header: 'Data access & privacy',
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.page,
+          vertical: 12,
+        ),
+        child: Text(
+          'ReplyX reads phone state, call log, and contacts locally to detect '
+          'missed calls, show caller names, and send SMS replies when you are '
+          'unavailable. In SMS-only mode this data stays on your device. You '
+          'can revoke access or clear saved history anytime in Settings.',
+          style: AppText.footnote.copyWith(
+            color: colors.secondaryLabel,
+            height: 1.38,
+          ),
+        ),
+      ),
+      InsetTile(
+        title: 'Read privacy policy',
+        subtitle: 'Storage, optional WhatsApp transports & deletion',
+        leading: const GlyphBadge(icon: CupertinoIcons.hand_raised_fill),
+        showChevron: true,
+        onTap: () => Navigator.of(context).push(
+          CupertinoPageRoute<void>(builder: (_) => const PrivacyPolicyPage()),
+        ),
+      ),
+    ],
+  );
 
   Widget _backgroundSection(
     AppColors colors,

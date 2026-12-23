@@ -14,6 +14,7 @@ import '../widgets.dart';
 import 'configuration_page.dart';
 import 'favorites_page.dart';
 import 'guide_page.dart';
+import 'legal_page.dart';
 import 'modes_page.dart';
 import 'numbers_page.dart';
 import 'setup_page.dart';
@@ -817,6 +818,28 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: () => Navigator.of(
               context,
             ).push(CupertinoPageRoute<void>(builder: (_) => const GuidePage())),
+          ),
+          InsetTile(
+            title: 'Privacy policy',
+            subtitle: 'Local storage, permissions & data deletion',
+            leading: const GlyphBadge(icon: CupertinoIcons.hand_raised_fill),
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(
+                builder: (_) => const PrivacyPolicyPage(),
+              ),
+            ),
+          ),
+          InsetTile(
+            title: 'Open-source licenses',
+            subtitle: 'Third-party notices and attributions',
+            leading: const GlyphBadge(icon: CupertinoIcons.doc_plaintext),
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(
+                builder: (_) => const OpenSourceLicensesPage(),
+              ),
+            ),
           ),
           InsetTile(
             title: 'ReplyX',
